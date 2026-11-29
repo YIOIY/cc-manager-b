@@ -14,11 +14,11 @@ function readStoredLocale(): AppLocale {
   } catch {
     /* private mode / SSR */
   }
-  // First visit fallback: infer from browser language when no saved preference.
+  // First visit fallback: infer from the browser's primary language when no preference is saved.
   if (typeof navigator !== 'undefined') {
-    const picks = [...(navigator.languages || []), navigator.language].filter(Boolean)
-    const hasEnglish = picks.some((item) => String(item).toLowerCase().startsWith('en'))
-    if (hasEnglish) return 'en-US'
+    const primary = String(navigator.languages?.[0] || navigator.language || '').toLowerCase()
+    if (primary.startsWith('zh')) return 'zh-CN'
+    if (primary.startsWith('en')) return 'en-US'
   }
   return DEFAULT_LOCALE
 }

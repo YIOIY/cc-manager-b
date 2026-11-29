@@ -10,27 +10,29 @@
     @update:model-value="emit('update:modelValue', $event)"
   >
     <ErrorNotice :error="notice" compact closable @close="notice = null" />
-    <el-form label-position="right" label-width="100px" class="account-form" @submit.prevent="save">
+    <el-form label-position="right" label-width="100px" class="account-form proxy-form" @submit.prevent="save">
       <el-form-item :label="t('components.proxyForm.name')"
         ><el-input v-model="form.name" :placeholder="t('components.proxyForm.namePlaceholder')"
       /></el-form-item>
       <div class="form-grid two">
-        <el-form-item :label="t('components.proxyForm.scheme')" :error="fieldErrors.scheme">
-          <el-select v-model="form.scheme">
-            <el-option v-for="scheme in proxySchemes" :key="scheme" :label="scheme" :value="scheme" />
-          </el-select>
+        <el-form-item :label="t('components.proxyForm.host')" :error="fieldErrors.host" required>
+          <el-input
+            v-model="form.host"
+            clearable
+            :placeholder="t('components.proxyForm.hostPlaceholder')"
+            @update:model-value="recognizeAddress"
+          />
         </el-form-item>
-        <el-form-item :label="t('components.proxyForm.port')" :error="fieldErrors.port"
-          ><el-input-number v-model="form.port" :min="1" :max="65535"
+        <el-form-item :label="t('components.proxyForm.port')" :error="fieldErrors.port" required
+          ><el-input-number v-model="form.port" :min="1" :max="65535" controls-position="right"
         /></el-form-item>
       </div>
-      <el-form-item :label="t('components.proxyForm.host')" :error="fieldErrors.host">
-        <el-input
-          v-model="form.host"
-          :placeholder="t('components.proxyForm.hostPlaceholder')"
-          @update:model-value="recognizeAddress"
-        />
-        <small v-if="recognized" class="muted proxy-recognized">{{ recognized }}</small>
+      <p v-if="recognized" class="muted proxy-recognized">{{ recognized }}</p>
+      <p v-else class="muted proxy-host-hint">{{ t('components.proxyForm.hostHint') }}</p>
+      <el-form-item :label="t('components.proxyForm.scheme')" :error="fieldErrors.scheme">
+        <el-select v-model="form.scheme">
+          <el-option v-for="scheme in proxySchemes" :key="scheme" :label="scheme" :value="scheme" />
+        </el-select>
       </el-form-item>
       <el-form-item :label="t('components.proxyForm.username')" :error="fieldErrors.username"
         ><el-input v-model="form.username" :placeholder="t('components.proxyForm.usernamePlaceholder')"
@@ -201,13 +203,22 @@ async function save() {
 }
 .proxy-recognized {
   display: block;
-  margin-top: 4px;
+  margin: -6px 0 12px 100px;
   font-size: 12px;
   color: var(--accent-dark);
+}
+.proxy-host-hint {
+  display: block;
+  margin: -6px 0 12px 100px;
+  font-size: 12px;
+  line-height: 1.4;
 }
 .proxy-create-hint {
   margin: 0 0 4px 100px;
   font-size: 12px;
   line-height: 1.4;
+}
+.proxy-form .el-input-number {
+  width: 100%;
 }
 </style>

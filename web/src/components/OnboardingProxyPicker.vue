@@ -1,32 +1,32 @@
 <template>
   <div class="onboarding-proxy-picker">
     <div class="proxy-source" role="radiogroup" :aria-label="t('components.onboardingProxy.sourceAria')">
-      <label
-        ><input type="radio" :name="radioName" value="auto" disabled />{{ t('components.onboardingProxy.autoAssign') }}
-        <small>{{ t('components.onboardingProxy.comingSoon') }}</small></label
+      <button
+        type="button"
+        class="proxy-source-tab"
+        :class="{ 'is-active': mode === 'existing' }"
+        :disabled="disabled || saving"
+        :aria-pressed="mode === 'existing'"
+        @click="changeMode('existing')"
       >
-      <label
-        ><input
-          type="radio"
-          :name="radioName"
-          value="existing"
-          :checked="mode === 'existing'"
-          :disabled="disabled || saving"
-          @change="changeMode('existing')"
-        />{{ t('components.onboardingProxy.pickExisting') }}</label
+        {{ t('components.onboardingProxy.pickExisting') }}
+      </button>
+      <button
+        type="button"
+        class="proxy-source-tab"
+        :class="{ 'is-active': mode === 'new' }"
+        :disabled="disabled || saving || !canCreate"
+        :aria-pressed="mode === 'new'"
+        :title="canCreate ? undefined : t('components.onboardingProxy.noCreatePerm')"
+        @click="changeMode('new')"
       >
-      <label
-        ><input
-          type="radio"
-          :name="radioName"
-          value="new"
-          :checked="mode === 'new'"
-          :disabled="disabled || saving || !canCreate"
-          @change="changeMode('new')"
-        />{{ t('components.onboardingProxy.createNew') }}</label
+        {{ t('components.onboardingProxy.createNew') }}
+      </button>
+      <span class="proxy-source-soon"
+        >{{ t('components.onboardingProxy.autoAssign') }} · {{ t('components.onboardingProxy.comingSoon') }}</span
       >
     </div>
-    <template v-if="mode === 'existing'">
+    <div v-if="mode === 'existing'" class="proxy-existing">
       <el-select
         :model-value="modelValue"
         filterable
@@ -51,31 +51,76 @@
             : t('components.onboardingProxy.hintEmpty')
         }}
       </p>
-    </template>
+    </div>
     <div v-else class="proxy-inline-create">
-      <label for="onboarding-proxy-address">{{ t('components.onboardingProxy.address') }}</label>
+      <label class="proxy-field-label" for="onboarding-proxy-host">{{ t('components.onboardingProxy.host') }}</label>
       <el-input
-        id="onboarding-proxy-address"
-        v-model="address"
+        id="onboarding-proxy-host"
+        v-model="form.host"
         data-proxy-address
+        clearable
         autocomplete="off"
         :disabled="saving || disabled"
-        :placeholder="t('components.onboardingProxy.addressPlaceholder')"
+        :placeholder="t('components.onboardingProxy.hostPlaceholder')"
+        @update:model-value="recognizeAddress"
       />
-      <p v-if="parsed" class="field-hint">
-        {{
-          t('components.onboardingProxy.parsed', {
-            scheme: parsed.scheme || 'http',
-            host: parsed.host,
-            port: parsed.port,
-            auth: parsed.username ? t('components.onboardingProxy.parsedAuth') : '',
-          })
-        }}
-      </p>
+      <p v-if="recognized" class="field-hint proxy-recognized">{{ recognized }}</p>
+      <p v-else class="field-hint">{{ t('components.onboardingProxy.hostHint') }}</p>
+      <div class="proxy-inline-grid">
+        <div>
+          <label class="proxy-field-label" for="onboarding-proxy-port">{{
+            t('components.onboardingProxy.port')
+          }}</label>
+          <el-input-number
+            id="onboarding-proxy-port"
+            v-model="form.port"
+            :min="1"
+            :max="65535"
+            controls-position="right"
+            :disabled="saving || disabled"
+          />
+        </div>
+        <div>
+          <label class="proxy-field-label" for="onboarding-proxy-scheme">{{
+            t('components.onboardingProxy.scheme')
+          }}</label>
+          <el-select id="onboarding-proxy-scheme" v-model="form.scheme" :disabled="saving || disabled">
+            <el-option v-for="scheme in proxySchemes" :key="scheme" :label="scheme" :value="scheme" />
+          </el-select>
+        </div>
+      </div>
+      <div class="proxy-inline-grid">
+        <div>
+          <label class="proxy-field-label" for="onboarding-proxy-username">{{
+            t('components.onboardingProxy.username')
+          }}</label>
+          <el-input
+            id="onboarding-proxy-username"
+            v-model="form.username"
+            autocomplete="off"
+            :disabled="saving || disabled"
+            :placeholder="t('components.onboardingProxy.usernamePlaceholder')"
+          />
+        </div>
+        <div>
+          <label class="proxy-field-label" for="onboarding-proxy-password">{{
+            t('components.onboardingProxy.password')
+          }}</label>
+          <el-input
+            id="onboarding-proxy-password"
+            v-model="form.password"
+            type="password"
+            show-password
+            autocomplete="new-password"
+            :disabled="saving || disabled"
+            :placeholder="t('components.onboardingProxy.passwordPlaceholder')"
+          />
+        </div>
+      </div>
       <details>
         <summary>{{ t('components.onboardingProxy.nameOptional') }}</summary>
         <el-input
-          v-model="name"
+          v-model="form.name"
           :aria-label="t('components.onboardingProxy.nameAria')"
           :disabled="saving || disabled"
           :placeholder="t('components.onboardingProxy.namePlaceholder')"
@@ -85,7 +130,7 @@
         <el-button
           data-save-proxy
           :loading="saving"
-          :disabled="disabled || !canCreate || !address.trim()"
+          :disabled="disabled || !canCreate || !form.host.trim()"
           @click="save"
           >{{
             saving ? t('components.onboardingProxy.testingSave') : t('components.onboardingProxy.testSave')
@@ -99,10 +144,11 @@
   </div>
 </template>
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, useId, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { api } from '../api'
 import { can } from '../composables/useSession'
+import { getLocale } from '../i18n'
 import { parseProxyAddress } from '../model/proxy-address'
 import type { ProxyOption } from '../types/api'
 import ErrorNotice from './ErrorNotice.vue'
@@ -116,47 +162,98 @@ const emit = defineEmits<{
   dirty: [dirty: boolean]
   pending: [pending: boolean]
 }>()
-const radioName = useId()
+const proxySchemes = ['http', 'https', 'socks5', 'socks5h'] as const
 const canCreate = computed(() => can('proxies.create'))
 const mode = ref<'existing' | 'new'>(
   !props.modelValue && !props.proxies.some((p) => p.enabled) && can('proxies.create') ? 'new' : 'existing',
 )
-const address = ref('')
-const name = ref('')
+const blank = () => ({
+  name: '',
+  scheme: 'http' as (typeof proxySchemes)[number],
+  host: '',
+  port: 8080,
+  username: '',
+  password: '',
+})
+const form = ref(blank())
 const saving = ref(false)
 const created = ref(false)
 const notice = ref<unknown>(null)
+const recognized = ref('')
 let disposed = false
-const parsed = computed(() => {
-  const text = address.value.trim()
-  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(text) && !/^(https?|socks5h?|socks):\/\//i.test(text)) return null
-  const value = parseProxyAddress(text)
-  return value?.host && value.port ? value : null
-})
-watch([address, name], () => emit('dirty', !!address.value || !!name.value))
 const chosenNew = ref(false)
+const dirty = computed(
+  () =>
+    !!form.value.host.trim() ||
+    !!form.value.username.trim() ||
+    !!form.value.password ||
+    !!form.value.name.trim() ||
+    form.value.port !== 8080 ||
+    form.value.scheme !== 'http',
+)
+watch(dirty, (value) => emit('dirty', value), { immediate: true })
 watch(
-  () => mode.value === 'new' && (chosenNew.value || !!address.value.trim()),
+  () => mode.value === 'new' && (chosenNew.value || !!form.value.host.trim()),
   (pending) => emit('pending', pending),
 )
 function changeMode(value: 'existing' | 'new') {
   if (props.disabled || saving.value || (value === 'new' && !canCreate.value)) return
+  if (mode.value === value) return
   mode.value = value
   chosenNew.value = value === 'new'
   notice.value = null
+  recognized.value = ''
   emit('update:modelValue', '')
+}
+/** Splits a pasted full address into the separate fields. */
+function recognizeAddress(value: string) {
+  const text = value.trim()
+  // Reject unknown schemes (e.g. ftp://) so the user can correct them.
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(text) && !/^(https?|socks5h?|socks):\/\//i.test(text)) {
+    recognized.value = ''
+    return
+  }
+  const parsed = parseProxyAddress(text)
+  if (!parsed) {
+    recognized.value = ''
+    return
+  }
+  const filled: string[] = []
+  const sep = getLocale() === 'zh-CN' ? '、' : ', '
+  form.value.host = parsed.host
+  if (parsed.scheme) {
+    form.value.scheme = parsed.scheme
+    filled.push(t('components.onboardingProxy.recognizedScheme'))
+  }
+  if (parsed.port !== undefined) {
+    form.value.port = parsed.port
+    filled.push(t('components.onboardingProxy.recognizedPort'))
+  }
+  if (parsed.username !== undefined) {
+    form.value.username = parsed.username
+    form.value.password = parsed.password ?? ''
+    filled.push(t('components.onboardingProxy.recognizedAuth'))
+  }
+  recognized.value = filled.length ? t('components.onboardingProxy.recognized', { fields: filled.join(sep) }) : ''
 }
 async function save() {
   if (saving.value || props.disabled || !canCreate.value) return
-  if (!parsed.value) {
+  const host = form.value.host.trim()
+  if (!host) {
+    notice.value = new Error(t('components.onboardingProxy.hostRequired'))
+    return
+  }
+  if (!form.value.port || form.value.port < 1 || form.value.port > 65535) {
     notice.value = new Error(t('components.onboardingProxy.invalidAddress'))
     return
   }
   const value = {
-    ...parsed.value,
-    scheme: parsed.value.scheme || 'http',
-    name: name.value.trim(),
-    port: parsed.value.port!,
+    scheme: form.value.scheme,
+    host,
+    port: form.value.port,
+    name: form.value.name.trim(),
+    ...(form.value.username.trim() ? { username: form.value.username.trim() } : {}),
+    ...(form.value.password ? { password: form.value.password } : {}),
   }
   saving.value = true
   emit('busy', true)
@@ -174,8 +271,8 @@ async function save() {
     }
     emit('created', proxy)
     emit('update:modelValue', data.id)
-    address.value = ''
-    name.value = ''
+    form.value = blank()
+    recognized.value = ''
     mode.value = 'existing'
     emit('pending', false)
     created.value = true
@@ -193,31 +290,65 @@ onBeforeUnmount(() => {
 })
 </script>
 <style scoped>
+.onboarding-proxy-picker {
+  width: 100%;
+}
 .proxy-source {
   display: flex;
-  gap: 10px 18px;
   flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
   margin-bottom: 12px;
 }
-.proxy-source label {
-  display: flex;
-  align-items: center;
-  gap: 6px;
+.proxy-source-tab {
+  border: 1px solid var(--line);
+  background: var(--surface-soft, #f5f6f8);
+  color: var(--ink-mid, #606266);
+  border-radius: 6px;
+  padding: 6px 12px;
+  font: inherit;
   font-size: 13px;
+  cursor: pointer;
 }
-.proxy-source input {
-  accent-color: var(--accent);
+.proxy-source-tab.is-active {
+  background: var(--surface, #fff);
+  color: var(--accent-dark);
+  border-color: var(--accent);
+  font-weight: 600;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 12%, transparent);
 }
-.proxy-source small {
+.proxy-source-tab:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+.proxy-source-soon {
   color: var(--muted);
+  font-size: 12px;
 }
+.proxy-existing,
 .proxy-inline-create {
   display: grid;
   gap: 8px;
+  width: 100%;
 }
-.proxy-inline-create label {
+.proxy-field-label {
+  display: block;
+  margin-bottom: 4px;
   font-size: 12px;
+  font-weight: 600;
   color: var(--ink-soft);
+}
+.proxy-inline-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.proxy-inline-grid .el-input-number,
+.proxy-inline-grid .el-select {
+  width: 100%;
+}
+.proxy-recognized {
+  color: var(--accent-dark);
 }
 .proxy-inline-create summary {
   font-size: 12px;
@@ -233,12 +364,9 @@ onBeforeUnmount(() => {
   align-items: center;
   flex-wrap: wrap;
 }
-.onboarding-proxy-picker {
-  width: 100%;
-}
 @media (max-width: 600px) {
-  .proxy-source label {
-    min-height: 36px;
+  .proxy-inline-grid {
+    grid-template-columns: 1fr;
   }
 }
 </style>

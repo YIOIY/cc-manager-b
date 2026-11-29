@@ -492,7 +492,7 @@ test('an unsaved new proxy blocks advancing even when the saved credential alrea
     credentials_configured: true,
     password_configured: true,
   } as Account)
-  await w.get('input[value="new"]').setValue()
+  await w.get('.proxy-source-tab:not(.is-active)').trigger('click')
   await w.get('[data-proxy-address]').setValue('host:8080')
   await next(w)
   expect(w.find('[data-review]').exists()).toBe(false)
@@ -998,7 +998,7 @@ test('a proxy saved inside the wizard becomes the selection and enables login fo
   await flushPromises()
   expect(w.get('.fake-oauth').attributes('disabled')).toBeDefined()
   fetchMock.mockResolvedValueOnce(response({ id: 'px3' }))
-  await w.get('input[value="new"]').setValue()
+  await w.get('.proxy-source-tab:not(.is-active)').trigger('click')
   await w.get('[data-proxy-address]').setValue('http://proxy.example.com:8080')
   // The picker reports busy while it saves, then hands over the new id as the
   // selection; the busy signal must not swallow that selection.
