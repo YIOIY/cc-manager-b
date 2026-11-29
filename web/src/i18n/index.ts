@@ -14,6 +14,12 @@ function readStoredLocale(): AppLocale {
   } catch {
     /* private mode / SSR */
   }
+  // First visit fallback: infer from browser language when no saved preference.
+  if (typeof navigator !== 'undefined') {
+    const picks = [...(navigator.languages || []), navigator.language].filter(Boolean)
+    const hasEnglish = picks.some((item) => String(item).toLowerCase().startsWith('en'))
+    if (hasEnglish) return 'en-US'
+  }
   return DEFAULT_LOCALE
 }
 

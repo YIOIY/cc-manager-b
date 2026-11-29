@@ -1,12 +1,14 @@
 <template>
   <div class="login">
-    <div class="login-locale">
-      <LocaleSwitcher />
-    </div>
     <div class="login-panel">
       <div class="login-card">
-        <div class="brand">
-          <span class="brand-mark"><KeyRound :size="15" /></span><span class="brand-word">CCMAX <b>MANAGER</b></span>
+        <div class="login-card-top">
+          <div class="brand">
+            <span class="brand-mark"><KeyRound :size="15" /></span><span class="brand-word">CCMAX <b>MANAGER</b></span>
+          </div>
+          <div class="login-locale">
+            <LocaleSwitcher />
+          </div>
         </div>
         <h1>{{ t('login.title') }}</h1>
         <p class="login-subtitle">{{ t('login.subtitle') }}</p>
@@ -132,21 +134,10 @@ onMounted(() => {
   display: grid;
   place-items: center;
   background: #f5f6f8;
-  position: relative;
-}
-
-.login-locale {
-  position: absolute;
-  top: 16px;
-  right: 16px;
-  z-index: 2;
-  color: #6b7075;
 }
 
 .login-panel {
   width: min(420px, calc(100vw - 32px));
-  position: relative;
-  z-index: 1;
 }
 
 .login-card {
@@ -156,6 +147,18 @@ onMounted(() => {
   padding: 36px 32px 28px;
   box-shadow: 0 4px 14px rgba(28, 31, 35, 0.06);
   animation: login-card-in 0.35s ease both;
+}
+
+.login-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.login-locale {
+  flex-shrink: 0;
+  color: #6b7075;
 }
 
 .login-card h1 {
