@@ -37,9 +37,12 @@ type webConsoleStub struct {
 	lists        atomic.Int32
 	reasons      atomic.Int32
 	billHits     atomic.Int32
+	modelHits    atomic.Int32
 	tokenSeq     atomic.Int32
 	// listStatus, when non-zero, makes every account listing fail with it.
 	listStatus int
+	// modelsBody overrides GET /models; empty uses the default Claude catalog.
+	modelsBody string
 	// updates records every PUT /supplier/accounts/{id} payload; the stub
 	// also applies remark and the cpa_* fields to its account so a later
 	// listing reflects the change. updateResponse overrides the reply.
@@ -204,6 +207,15 @@ func (s *webConsoleStub) handle(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
 		body := s.bills(strings.Split(q.Get("account_ids"), ","), q.Get("start_ds"), q.Get("end_ds"))
 		s.mu.Unlock()
+		fmt.Fprint(w, body)
+	case path == "/models":
+		s.modelHits.Add(1)
+		s.mu.Lock()
+		body := s.modelsBody
+		s.mu.Unlock()
+		if body == "" {
+			body = `{"list":[{"model_name":"claude/cc-max-20x","provider":"claude","value":"claude/cc-max-20x-claude"},{"model_name":"claude/cc-max-5x","provider":"claude","value":"claude/cc-max-5x-claude"},{"model_name":"claude/cc-Team Premium","provider":"claude","value":"claude/cc-Team Premium-claude"},{"model_name":"other","provider":"openai","value":"other-gpt"}]}`
+		}
 		fmt.Fprint(w, body)
 	default:
 		w.WriteHeader(404)

@@ -92,6 +92,12 @@ type WebBillRow struct {
 	CostFen                int64
 }
 
+// WebModel is one catalog entry from GET /api/models. Plan submission uses
+// ModelName (not the console's value field with a -provider suffix).
+type WebModel struct {
+	ModelName, Provider, Tip string
+}
+
 // WebHTTPError is a console response the client could not use.
 type WebHTTPError struct {
 	Status        int
@@ -418,6 +424,39 @@ func reasonText(v any) string {
 }
 
 var dayPattern = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
+
+// ListModels returns the console's Claude (and other) plan catalog. Callers
+// that feed the onboarding plan picker should keep provider=claude entries
+// and use ModelName as the OpenAPI plan value.
+func (c *WebClient) ListModels(ctx context.Context) ([]WebModel, error) {
+	data, err := c.get(ctx, "/supplier-account/api/models", nil)
+	if err != nil {
+		return nil, err
+	}
+	var body struct {
+		List []struct {
+			ModelName string `json:"model_name"`
+			Provider  string `json:"provider"`
+			Tip       string `json:"tip"`
+		} `json:"list"`
+	}
+	if err = json.Unmarshal(data, &body); err != nil {
+		return nil, &WebHTTPError{Status: 200, Summary: "models response is not JSON"}
+	}
+	out := make([]WebModel, 0, len(body.List))
+	for _, item := range body.List {
+		name := strings.TrimSpace(item.ModelName)
+		if name == "" {
+			continue
+		}
+		out = append(out, WebModel{
+			ModelName: name,
+			Provider:  strings.TrimSpace(item.Provider),
+			Tip:       strings.TrimSpace(item.Tip),
+		})
+	}
+	return out, nil
+}
 
 // QueryModelBills returns per-day, per-model costs for up to 50 delivery ids
 // between start and end (YYYY-MM-DD, inclusive). Rows outside the window are

@@ -1,4 +1,4 @@
-import { plans } from '../list-model.ts'
+import { planAliases } from '../list-model.ts'
 
 export const hasValue = (value: unknown): boolean => value !== '' && value !== null && value !== undefined
 
@@ -40,5 +40,5 @@ export function formatPercent(value: unknown, missing = '—'): string {
 }
 
 export function planLabel(value: unknown): string {
-  return plans.find((p) => p.value === value)?.label || String(value ?? '')
+  return planAliases.find((p) => p.value === value)?.label || String(value ?? '')
 }

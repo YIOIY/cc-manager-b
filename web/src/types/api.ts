@@ -129,7 +129,8 @@ export interface ApiErrorBody {
   error: { code: string; message: string }
 }
 
-export type Plan = 'claude/cc-max-20x' | 'claude/cc-max-5x' | 'claude/cc-pro'
+/** Upstream console model_name used as the OpenAPI plan value. */
+export type Plan = string
 
 export type OnboardingState = 'pending' | 'submitting' | 'linked' | 'failed' | 'unknown'
 

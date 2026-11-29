@@ -402,3 +402,53 @@ func TestDashboardSpendFields(t *testing.T) {
 		t.Fatalf("cost_by_account=%v", accounts)
 	}
 }
+
+func TestConnectionModelsListsClaudePlans(t *testing.T) {
+	a, stub, admin := routesFixture(t)
+	var out struct {
+		Data []struct{ Label, Value string }
+	}
+	res := admin.do(http.MethodGet, "/api/v1/platform-connections/conn/models", "")
+	_ = jsonDecode(res, &out)
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("status=%d", res.StatusCode)
+	}
+	if stub.modelHits.Load() != 1 {
+		t.Fatalf("upstream hits=%d", stub.modelHits.Load())
+	}
+	if len(out.Data) != 3 {
+		t.Fatalf("plans=%+v, want 3 claude model_name values", out.Data)
+	}
+	if out.Data[0].Value != "claude/cc-max-20x" || out.Data[0].Label != out.Data[0].Value {
+		t.Fatalf("first=%+v", out.Data[0])
+	}
+	if out.Data[2].Value != "claude/cc-Team Premium" {
+		t.Fatalf("team=%+v", out.Data[2])
+	}
+	assertEnvelope(t, admin.do(http.MethodGet, "/api/v1/platform-connections/missing/models", ""), http.StatusNotFound, "NOT_FOUND")
+	stub.mu.Lock()
+	stub.modelsBody = `{not-json`
+	stub.mu.Unlock()
+	res = admin.do(http.MethodGet, "/api/v1/platform-connections/conn/models", "")
+	_ = jsonDecode(res, &out)
+	if res.StatusCode != http.StatusOK || len(out.Data) != 3 || out.Data[0].Value != "claude/cc-max-20x" || out.Data[1].Value != "claude/cc-max-5x" || out.Data[2].Value != "claude/cc-Team Premium" {
+		t.Fatalf("upstream failure fallback=%+v status=%d", out.Data, res.StatusCode)
+	}
+	if _, err := a.DB.Exec(`UPDATE platform_connections SET web_username='' WHERE id='conn'`); err != nil {
+		t.Fatal(err)
+	}
+	a.dropWebClient("conn")
+	res = admin.do(http.MethodGet, "/api/v1/platform-connections/conn/models", "")
+	_ = jsonDecode(res, &out)
+	if res.StatusCode != http.StatusOK || len(out.Data) != 3 || out.Data[2].Value != "claude/cc-Team Premium" {
+		t.Fatalf("web-not-configured fallback=%+v status=%d", out.Data, res.StatusCode)
+	}
+}
+
+func TestAccountCreateAcceptsUpstreamTeamPremium(t *testing.T) {
+	_, _, admin := routesFixture(t)
+	res := admin.do(http.MethodPost, "/api/v1/accounts", `{"account":"team@example.test","plan":"claude/cc-Team Premium"}`)
+	if res.StatusCode != http.StatusCreated {
+		t.Fatalf("status=%d body=%s", res.StatusCode, res.Body)
+	}
+}

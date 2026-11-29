@@ -44,7 +44,7 @@ POST /supplier-account/api/openapi/claude/accounts
 
 | 字段 | 类型 | 必填 | 文档约束 |
 | --- | --- | --- | --- |
-| `plan` | string | 是 | 已授权套餐；当前列出 `claude/cc-max-20x`、`claude/cc-max-5x`、`claude/cc-pro` |
+| `plan` | string | 是 | 已授权套餐；取值以上游 `GET /api/models` 的 `model_name` 为准（本系统经网页会话拉取，仅 `provider=claude`） |
 | `account` | string | 是 | 登录 ID / 邮箱，不含空格；同一账号不可重复上号 |
 | `password` | string | 是 | 账号密码 |
 | `auth_json` | object 或 JSON string | 是 | 本项目统一使用 object 传输，见下表 |
@@ -249,6 +249,7 @@ OpenAPI 查询接口对当前令牌返回 404 期间，系统用供应商网页�
 | `GET /supplier/accounts?status=all&page&page_size=100` | 账号列表 | `counts` 各状态数量、`total`；每项 `id`（交付 ID）、`a1_id`（平台账号 ID）、`ext_status`、`is_locked`、`project_id`（邮箱）、`auth_config`（JSON 字符串：套餐、注册/套餐日期、注册地、余量、支付方式、设备、质保期、标签；密码已脱敏）、`extra`（JSON 字符串：`cpa_usage.cost` 百万分之一元、`input_tokens`/`output_tokens`、`utilization.five_hour_used_percent`/`week_used_percent`（0–1）与 `*_reset_at`（Unix 秒）） |
 | `GET /supplier/accounts/{id}/check-fail-reason`、`.../claude-status-reason` | 失败/封禁原因 | 响应结构未固定，本地保留原文并取第一个可读文本 |
 | `GET /bill/query?account_ids=&start_ds=YYYYMMDD&end_ds=YYYYMMDD` | 按模型账单 | 一次可查多账号、7 天含当天；`list[{account_id, ds, model_name, bill_model_name, cost}]`，`range` 原样回显；只有金额 |
+| `GET /models` | 套餐/模型目录 | `list[{model_name, provider, value, …}]`；上号套餐选项用 `model_name`（不要用带 `-claude` 后缀的 `value`） |
 
 不接入：`/metrics/query`（网页端同样 404）、`record-log-*`（对本供应商恒为 0）。
 

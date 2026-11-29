@@ -6,9 +6,22 @@ import type { Account, PlatformInfo } from '../src/types/api'
 
 const fetchMock = vi.fn()
 const wrappers: VueWrapper[] = []
+const catalogPlans = [
+  { label: 'claude/cc-max-20x', value: 'claude/cc-max-20x' },
+  { label: 'claude/cc-max-5x', value: 'claude/cc-max-5x' },
+  { label: 'claude/cc-Team Premium', value: 'claude/cc-Team Premium' },
+]
 beforeEach(() => {
   session.value = { authenticated: true, csrf_token: 'csrf' } as never
   vi.stubGlobal('fetch', fetchMock)
+  fetchMock.mockImplementation((url: RequestInfo) => {
+    if (String(url).includes('/models')) {
+      return Promise.resolve(new Response(JSON.stringify({ data: catalogPlans }), { status: 200 }))
+    }
+    return Promise.resolve(
+      new Response(JSON.stringify({ error: { code: 'UNEXPECTED', message: String(url) } }), { status: 500 }),
+    )
+  })
 })
 afterEach(() => {
   wrappers.splice(0).forEach((w) => w.unmount())
@@ -113,7 +126,17 @@ function account(): Account {
     platform_alias: 'claude-益充汇-20261111002',
     platform_status: 'using',
     platform_observed_at: '2026-11-11T13:20:00Z',
-    platform_links: [{ connection_id: 'conn', connection_name: 'tx', upstream_id: '428802' } as never],
+    platform_links: [
+      {
+        connection_id: 'conn',
+        connection_name: 'tx',
+        upstream_id: '428802',
+        platform_account_id: '20204',
+        alias: '',
+        status: 'using',
+        ingestion_state: 'accepted',
+      },
+    ],
     platform: platform(),
     onboarding_state: 'linked',
   } as Account
@@ -150,8 +173,9 @@ test('the form starts from the platform values and the local fill only changes w
   )
   await button(w, '提交到平台').trigger('click')
   await flushPromises()
-  expect(fetchMock.mock.calls[0]![0]).toContain('/api/v1/accounts/acc-1/platform-profile')
-  const body = JSON.parse(fetchMock.mock.calls[0]![1].body)
+  const profileCall = fetchMock.mock.calls.find((c) => String(c[0]).includes('/platform-profile'))!
+  expect(profileCall[0]).toContain('/api/v1/accounts/acc-1/platform-profile')
+  const body = JSON.parse(profileCall[1].body)
   expect(body.changes).toEqual({ plan_end_time: '2026-12-31' })
   expect(body.base).toEqual({
     plan: 'claude/cc-max-20x',
@@ -175,7 +199,7 @@ test('without any change the submit step cannot be sent', async () => {
   await flushPromises()
   expect(w.text()).toContain('没有改动')
   expect((button(w, '提交到平台').element as HTMLButtonElement).disabled).toBe(true)
-  expect(fetchMock).not.toHaveBeenCalled()
+  expect(fetchMock.mock.calls.every((c) => String(c[0]).includes('/models'))).toBe(true)
 })
 
 test('a stale snapshot asks the user to reopen the dialog', async () => {

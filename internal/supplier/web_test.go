@@ -83,12 +83,14 @@ type consoleStub struct {
 	logins        atomic.Int32
 	reasons       atomic.Int32
 	billCalls     atomic.Int32
+	modelHits     atomic.Int32
 	pages         map[int]string // page -> JSON array of accounts
 	total         int
 	tokenSeq      atomic.Int32
 	rejectPage    func(page int, token string, attempt int) bool
 	pageHits      map[int]int
 	billBody      func(r *http.Request) string
+	modelsBody    string
 	reasonBody    string
 	loginOverride func(w http.ResponseWriter)
 	// emptyLoginKey makes the login response omit public_key, the way an
@@ -191,6 +193,13 @@ func (s *consoleStub) handle(w http.ResponseWriter, r *http.Request) {
 		case r.URL.Path == "/supplier-account/api/bill/query":
 			s.billCalls.Add(1)
 			fmt.Fprint(w, s.billBody(r))
+		case r.URL.Path == "/supplier-account/api/models":
+			s.modelHits.Add(1)
+			if s.modelsBody != "" {
+				fmt.Fprint(w, s.modelsBody)
+				return
+			}
+			fmt.Fprint(w, `{"list":[{"bill_name":"claude/cc-max-20x","id":624,"label":"claude/cc-max-20x-claude","model_name":"claude/cc-max-20x","provider":"claude","tip":"请正确选择 claude 套餐","value":"claude/cc-max-20x-claude"},{"bill_name":"claude/cc-max-5x","id":762,"label":"claude/cc-max-5x-claude","model_name":"claude/cc-max-5x","provider":"claude","tip":"","value":"claude/cc-max-5x-claude"},{"bill_name":"claude/cc-Team Premium","id":764,"label":"claude/cc-Team Premium-claude","model_name":"claude/cc-Team Premium","provider":"claude","tip":"","value":"claude/cc-Team Premium-claude"},{"bill_name":"other","id":1,"label":"other-gpt","model_name":"other","provider":"openai","value":"other-gpt"},{"bill_name":"","id":2,"label":"empty","model_name":"","provider":"claude","value":"empty-claude"}]}`)
 		default:
 			w.WriteHeader(404)
 			fmt.Fprint(w, `{"detail":"not found"}`)
@@ -370,6 +379,37 @@ func TestWebClientLoginClassifiesNon401(t *testing.T) {
 		if !errors.As(err, &we) || we.UpstreamCode() != tc.code {
 			t.Fatalf("status %d: err=%v", tc.status, err)
 		}
+	}
+}
+
+func TestWebClientListModels(t *testing.T) {
+	stub := newConsoleStub(t)
+	c, err := NewWebClient(stub.server.URL, "zhuxiangkezhi-cpa", "secret")
+	if err != nil {
+		t.Fatal(err)
+	}
+	models, err := c.ListModels(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stub.modelHits.Load() != 1 {
+		t.Fatalf("model hits=%d", stub.modelHits.Load())
+	}
+	if len(models) != 4 {
+		t.Fatalf("models=%d want 4 (empty model_name dropped): %+v", len(models), models)
+	}
+	if models[0].ModelName != "claude/cc-max-20x" || models[0].Provider != "claude" || models[0].Tip == "" {
+		t.Fatalf("first=%+v", models[0])
+	}
+	if models[2].ModelName != "claude/cc-Team Premium" {
+		t.Fatalf("team=%+v", models[2])
+	}
+	if models[3].Provider != "openai" {
+		t.Fatalf("openai entry=%+v", models[3])
+	}
+	stub.modelsBody = `{not-json`
+	if _, err = c.ListModels(context.Background()); err == nil {
+		t.Fatal("invalid JSON accepted")
 	}
 }
 

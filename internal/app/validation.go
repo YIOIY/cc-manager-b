@@ -236,8 +236,9 @@ func validateAuth(auth map[string]any) []string {
 
 // Shared vocabularies. Every handler that accepts an account must agree on
 // these; keeping them in one place removes the four copies that drifted apart.
-var allowedPlans = map[string]bool{"claude/cc-max-20x": true, "claude/cc-max-5x": true, "claude/cc-pro": true}
-
+// Plan values come from the console GET /api/models model_name list (may
+// include spaces, e.g. "claude/cc-Team Premium"); any non-empty trimmed
+// string is accepted locally and the upstream rejects unauthorized SKUs.
 var allowedProxySchemes = map[string]bool{"http": true, "https": true, "socks5": true, "socks5h": true}
 
 // optionalMetadataKeys are the supplier-defined optional fields stored in
@@ -246,7 +247,7 @@ var optionalMetadataKeys = []string{"balance", "tags", "remark", "payment_method
 
 const supportedRegisterLocation = "US"
 
-func validPlan(plan string) bool { return allowedPlans[plan] }
+func validPlan(plan string) bool { return strings.TrimSpace(plan) != "" }
 
 func validProxyScheme(scheme string) bool { return allowedProxySchemes[strings.ToLower(scheme)] }
 
@@ -344,10 +345,8 @@ func validateAccountFields(in map[string]any, requireDates bool) []errs.FieldErr
 	if p := accountIdentityField(str(in, "account")); p != nil {
 		f.Add(p.Field, p.Code, p.Message)
 	}
-	if plan := str(in, "plan"); plan == "" {
+	if plan := str(in, "plan"); !validPlan(plan) {
 		f.Required("plan")
-	} else if !validPlan(plan) {
-		f.Add("plan", errs.FieldUnsupportedValue, "套餐不在允许范围内")
 	}
 	if loc := str(in, "register_location"); (requireDates || loc != "") && loc != supportedRegisterLocation {
 		f.Add("register_location", errs.FieldUnsupportedValue, "注册地区当前仅支持美国（US）")

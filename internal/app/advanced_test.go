@@ -91,7 +91,7 @@ func TestImportKeepsOptionalMetadataAndRejectsSecrets(t *testing.T) {
 
 func TestImportPreviewIssuesAreStructured(t *testing.T) {
 	_, admin := rbacApp(t)
-	res := admin.do(http.MethodPost, "/api/v1/imports/preview", `{"format":"accounts","content":"[{\"account\":\"a@example.com\",\"password\":\"\",\"plan\":\"nope\"}]"}`)
+	res := admin.do(http.MethodPost, "/api/v1/imports/preview", `{"format":"accounts","content":"[{\"account\":\"a@example.com\",\"password\":\"\",\"plan\":\"\"}]"}`)
 	if res.StatusCode != http.StatusOK {
 		t.Fatalf("status=%d", res.StatusCode)
 	}
@@ -110,7 +110,7 @@ func TestImportPreviewIssuesAreStructured(t *testing.T) {
 	for _, i := range env.Data.Rows[0].Issues {
 		got[i.Code] = [2]string{i.Field, i.Message}
 	}
-	if got["PASSWORD_REQUIRED"] != [2]string{"password", "缺少密码"} || got["PLAN_INVALID"][0] != "plan" || got["PLAN_INVALID"][1] == "" {
+	if got["PASSWORD_REQUIRED"] != [2]string{"password", "缺少密码"} || got["PLAN_REQUIRED"][0] != "plan" || got["PLAN_REQUIRED"][1] == "" {
 		t.Fatalf("issues=%+v", env.Data.Rows[0].Issues)
 	}
 }

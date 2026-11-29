@@ -15,7 +15,7 @@
     <template v-if="step === 1">
       <el-form label-width="110px" @submit.prevent>
         <el-form-item label="套餐">
-          <el-select v-model="form.plan" placeholder="选择套餐">
+          <el-select v-model="form.plan" placeholder="选择套餐" filterable :loading="plansLoading">
             <el-option v-for="p in planOptions" :key="p.value" :label="p.label" :value="p.value" />
           </el-select>
         </el-form-item>
@@ -86,7 +86,7 @@
 import { computed, ref, watch } from 'vue'
 import { api, ApiError } from '../api'
 import ErrorNotice from './ErrorNotice.vue'
-import { plans } from '../list-model'
+import type { Choice } from '../list-model'
 import type { Account, PlatformProfileResult } from '../types/api'
 import { shortPlatformAlias } from '../model/platform-card'
 
@@ -165,6 +165,8 @@ const saving = ref(false)
 const notice = ref<unknown | null>(null)
 const conflict = ref('')
 const localFilled = ref(false)
+const catalogPlans = ref<Choice[]>([])
+const plansLoading = ref(false)
 
 const balance = computed({
   get: () => (form.value.balance === '' ? undefined : Number(form.value.balance)),
@@ -173,13 +175,35 @@ const balance = computed({
   },
 })
 
-// The platform's current plan is offered even when this system does not
-// know it, so an unusual plan is never silently rewritten.
+function linkedConnectionId(account: Account | null): string {
+  return (
+    account?.platform_links?.find((l) => l.ingestion_state === 'accepted')?.connection_id ||
+    account?.platform_links?.[0]?.connection_id ||
+    ''
+  )
+}
+
+// The platform's current plan is offered even when the catalog omits it, so
+// an unusual plan is never silently rewritten.
 const planOptions = computed(() => {
   const current = base.value.plan
-  if (!current || plans.some((p) => p.value === current)) return plans
-  return [{ label: current, value: current }, ...plans]
+  if (!current || catalogPlans.value.some((p) => p.value === current)) return catalogPlans.value
+  return [{ label: current, value: current }, ...catalogPlans.value]
 })
+
+async function loadPlans(connectionId: string) {
+  catalogPlans.value = []
+  if (!connectionId) return
+  plansLoading.value = true
+  try {
+    const res = await api<Choice[]>('/platform-connections/' + encodeURIComponent(connectionId) + '/models')
+    catalogPlans.value = res.data || []
+  } catch (e) {
+    notice.value = e
+  } finally {
+    plansLoading.value = false
+  }
+}
 
 // Element Plus date pickers emit undefined when cleared; treat that as empty.
 const valueOf = (k: (typeof fieldOrder)[number]) => String(form.value[k] ?? '').trim()
@@ -200,6 +224,7 @@ watch(
     localFilled.value = false
     base.value = snapshotOf(props.account)
     form.value = { ...base.value }
+    void loadPlans(linkedConnectionId(props.account))
   },
   { immediate: true },
 )

@@ -93,8 +93,8 @@ func (a *App) importPreview(w http.ResponseWriter, r *http.Request) {
 		} else if validAccountIdentity(account) != nil {
 			add("ACCOUNT_EMAIL_INVALID", "account")
 		}
-		if plan := str(m, "plan"); plan != "" && !validPlan(plan) {
-			add("PLAN_INVALID", "plan")
+		if plan := str(m, "plan"); !validPlan(plan) {
+			add("PLAN_REQUIRED", "plan")
 		}
 		if location := str(m, "register_location"); location != "" && location != supportedRegisterLocation {
 			add("REGISTER_LOCATION_INVALID", "register_location")

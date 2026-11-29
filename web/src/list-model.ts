@@ -47,11 +47,15 @@ const created: FilterField[] = [
   { key: 'created_from', label: '创建日期起', field: 'created_at', type: 'date', operator: 'min' },
   { key: 'created_to', label: '创建日期止', field: 'created_at', type: 'date', operator: 'max' },
 ]
-export const plans = [
+/** Optional friendly labels for known model_name values; live options come from GET /platform-connections/{id}/models. */
+export const planAliases: Choice[] = [
   { label: 'CC Max 20x', value: 'claude/cc-max-20x' },
   { label: 'CC Max 5x', value: 'claude/cc-max-5x' },
   { label: 'CC Pro', value: 'claude/cc-pro' },
+  { label: 'CC Team Premium', value: 'claude/cc-Team Premium' },
 ]
+/** @deprecated Prefer planAliases + upstream models; kept for tests that still import `plans`. */
+export const plans = planAliases
 export const states: Record<string, string> = {
   queued: '排队中',
   running: '执行中',
@@ -99,7 +103,7 @@ export const listConfigs: Record<string, ListConfig> = {
           { label: '结果待确认', value: 'unknown' },
         ],
       },
-      { key: 'plan', label: '账号套餐', field: 'plan', type: 'select', options: plans },
+      { key: 'plan', label: '账号套餐', field: 'plan', type: 'text' },
       {
         key: 'five_hour_min',
         label: '5 小时窗口',

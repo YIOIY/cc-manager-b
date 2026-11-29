@@ -271,8 +271,8 @@ func (a *App) refreshSnapshotAfterUpdate(ctx context.Context, client *supplier.W
 }
 
 // writeBackLocalProfile mirrors the platform record into the local account:
-// the five core fields as columns (plan only when it is one this system
-// knows) and the optional ones inside metadata_json.
+// the five core fields as columns (any non-empty plan from the console) and
+// the optional ones inside metadata_json.
 func (a *App) writeBackLocalProfile(ctx context.Context, accountID string, update supplier.WebProfileUpdate) error {
 	var plan, metadataJSON string
 	if err := a.DB.QueryRowContext(ctx, `SELECT plan,metadata_json FROM accounts WHERE id=?`, accountID).Scan(&plan, &metadataJSON); err != nil {

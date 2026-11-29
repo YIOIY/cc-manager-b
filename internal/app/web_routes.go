@@ -19,8 +19,8 @@ import (
 
 // API surface of the supplier web channel: the per-account "platform" block,
 // the reconciliation list of remote accounts, per-model bills and the usage
-// history. Everything here reads local snapshots; nothing calls the console
-// except the explicit bill sync trigger.
+// history. Most handlers read local snapshots; live console calls are the
+// bill sync trigger and connectionModels (plan catalog).
 
 // remoteRow is one platform_remote_accounts row as the API needs it.
 type remoteRow struct {
@@ -145,6 +145,59 @@ func (a *App) attachPlatformBlocks(ctx context.Context, out []any) error {
 }
 
 var remoteProfileFields = []struct{ key, local string }{{"plan", "plan"}, {"plan_start_time", "plan_start_time"}, {"plan_end_time", "plan_end_time"}, {"register_time", "register_time"}, {"register_location", "register_location"}}
+
+// fallbackClaudePlans is returned when the console model catalog cannot be
+// loaded (web channel missing/suspended or upstream /api/models failure).
+var fallbackClaudePlans = []string{"claude/cc-max-20x", "claude/cc-max-5x", "claude/cc-Team Premium"}
+
+func planChoices(names []string) []map[string]string {
+	list := make([]map[string]string, 0, len(names))
+	for _, name := range names {
+		list = append(list, map[string]string{"label": name, "value": name})
+	}
+	return list
+}
+
+// connectionModels answers GET /api/v1/platform-connections/{id}/models:
+// Claude plan options from the console catalog, keyed by model_name.
+func (a *App) connectionModels(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	connectionID := r.PathValue("id")
+	var exists int
+	if err := a.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM platform_connections WHERE id=?`, connectionID).Scan(&exists); err != nil {
+		writeError(w, r, storageError(err, "平台连接读取失败"))
+		return
+	}
+	if exists == 0 {
+		writeError(w, r, errs.New(errs.CodeNotFound).WithMessage("平台连接不存在").WithDetail("resource", "platform_connection"))
+		return
+	}
+	client, _, err := a.webClientFor(ctx, connectionID)
+	if err != nil {
+		write(w, http.StatusOK, planChoices(fallbackClaudePlans))
+		return
+	}
+	callCtx, cancel := context.WithTimeout(ctx, supplierRequestTimeout)
+	defer cancel()
+	models, err := client.ListModels(callCtx)
+	if err != nil {
+		write(w, http.StatusOK, planChoices(fallbackClaudePlans))
+		return
+	}
+	seen := map[string]bool{}
+	list := make([]map[string]string, 0, len(models))
+	for _, m := range models {
+		if !strings.EqualFold(m.Provider, "claude") || m.ModelName == "" || seen[m.ModelName] {
+			continue
+		}
+		seen[m.ModelName] = true
+		list = append(list, map[string]string{"label": m.ModelName, "value": m.ModelName})
+	}
+	if len(list) == 0 {
+		list = planChoices(fallbackClaudePlans)
+	}
+	write(w, http.StatusOK, list)
+}
 
 // remoteAccounts answers GET /api/v1/platform-connections/{id}/remote-accounts.
 // Admins see the full remote inventory for the connection; everyone else only

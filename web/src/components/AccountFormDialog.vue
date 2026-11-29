@@ -326,9 +326,20 @@
             label="套餐"
             required
             :error="fieldErrors.plan"
-            ><el-select v-model="edit.plan" placeholder="选择实际订阅套餐"
-              ><el-option v-for="p in plans" :key="p.value" :label="p.label" :value="p.value" /></el-select
-          ></el-form-item>
+            ><el-select
+              v-model="edit.plan"
+              placeholder="选择实际订阅套餐"
+              filterable
+              :loading="plansLoading"
+              :disabled="plansLoading || (!plans.length && !edit.plan)"
+            >
+              <el-option v-for="p in plans" :key="p.value" :label="p.label" :value="p.value" />
+            </el-select>
+            <div v-if="plansNotice" class="field-hint">套餐列表加载失败，请检查平台网页通道后重试。</div>
+            <div v-else-if="!plansLoading && connectionReady && !plans.length" class="field-hint">
+              当前连接未返回可用套餐，请确认网页通道已配置。
+            </div></el-form-item
+          >
           <el-form-item
             v-if="showProfile('register_time')"
             :id="fieldAnchors.registerTime"
@@ -634,6 +645,8 @@ const {
   enabledConnections,
   fieldAnchors,
   plans,
+  plansLoading,
+  plansNotice,
   showProfile,
   knownSource,
   fieldClass,

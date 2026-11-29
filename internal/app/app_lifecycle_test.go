@@ -212,8 +212,11 @@ func TestAccountCreateConflictAndVersionedPatch(t *testing.T) {
 	if res := c.do(http.MethodPatch, "/api/v1/accounts/"+created.Data.ID, `{"plan":"claude/cc-pro","expected_version":1}`); res.StatusCode != http.StatusOK {
 		t.Fatalf("patch status=%d", res.StatusCode)
 	}
-	if res := c.do(http.MethodPatch, "/api/v1/accounts/"+created.Data.ID, `{"plan":"claude/unknown"}`); res.StatusCode != http.StatusUnprocessableEntity {
-		t.Fatalf("invalid plan status=%d", res.StatusCode)
+	if res := c.do(http.MethodPatch, "/api/v1/accounts/"+created.Data.ID, `{"plan":"claude/cc-Team Premium","expected_version":2}`); res.StatusCode != http.StatusOK {
+		t.Fatalf("upstream plan status=%d", res.StatusCode)
+	}
+	if res := c.do(http.MethodPatch, "/api/v1/accounts/"+created.Data.ID, `{"plan":"","expected_version":3}`); res.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("empty plan status=%d", res.StatusCode)
 	}
 	if res := c.do(http.MethodPatch, "/api/v1/accounts/"+created.Data.ID, `{"register_time":"2026-02-01","plan_start_time":"2026-01-01"}`); res.StatusCode != http.StatusUnprocessableEntity {
 		t.Fatalf("date order status=%d", res.StatusCode)
@@ -224,7 +227,7 @@ func TestAccountCreateConflictAndVersionedPatch(t *testing.T) {
 	}
 	var audited int
 	_ = a.DB.QueryRow(`SELECT COUNT(*) FROM audit_events WHERE action IN ('account.create','account.update')`).Scan(&audited)
-	if audited != 2 {
+	if audited != 3 {
 		t.Fatalf("audit events=%d", audited)
 	}
 }

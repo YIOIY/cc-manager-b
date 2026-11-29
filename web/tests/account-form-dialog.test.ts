@@ -41,12 +41,24 @@ const fixture: OAuthResult = {
   warnings: [],
 }
 let authorization: OAuthResult
+const catalogPlans = [
+  { label: 'claude/cc-max-20x', value: 'claude/cc-max-20x' },
+  { label: 'claude/cc-max-5x', value: 'claude/cc-max-5x' },
+  { label: 'claude/cc-Team Premium', value: 'claude/cc-Team Premium' },
+]
+const response = (data: unknown, status = 200) => new Response(JSON.stringify({ data }), { status })
 beforeEach(() => {
   session.value = { authenticated: true, csrf_token: 'csrf' }
   vi.stubGlobal('fetch', fetchMock)
   authorization = structuredClone(fixture)
   confirm.mockResolvedValue(undefined)
   localStorage.clear()
+  fetchMock.mockImplementation((url: RequestInfo) => {
+    if (String(url).includes('/models')) return Promise.resolve(response(catalogPlans))
+    return Promise.resolve(
+      new Response(JSON.stringify({ error: { code: 'UNEXPECTED', message: String(url) } }), { status: 500 }),
+    )
+  })
 })
 afterEach(() => {
   wrappers.splice(0).forEach((w) => w.unmount())
@@ -54,6 +66,7 @@ afterEach(() => {
   fetchMock.mockReset()
   confirm.mockClear()
 })
+const fetchCalls = (part: string) => fetchMock.mock.calls.filter((c) => String(c[0]).includes(part))
 const input = {
   template: '<input :value="modelValue" @input="$emit(\'update:modelValue\', $event.target.value)" />',
   props: ['modelValue'],
@@ -121,9 +134,11 @@ async function authorize(w: VueWrapper) {
   await w.get('.fake-oauth').trigger('click')
   await flushPromises()
 }
-async function next(w: VueWrapper) {
+async function next(w: VueWrapper, clearFetch = true) {
   await w.get('[data-next]').trigger('click')
   await flushPromises()
+  // Catalog fetch on step 2 should not shift later action call indices.
+  if (clearFetch) fetchMock.mockClear()
 }
 async function fill(w: VueWrapper) {
   await w.get('#field-password input').setValue('delivery-secret')
@@ -131,7 +146,6 @@ async function fill(w: VueWrapper) {
   await w.get('#field-plan-end input').setValue('2026-02-01')
   await w.get('#field-device-ids input, #field-device-ids textarea').setValue('dev-1,dev-2')
 }
-const response = (data: unknown, status = 200) => new Response(JSON.stringify({ data }), { status })
 
 test('starts with connection and proxy selection, and does not expose business fields before authorization', async () => {
   const w = setup()
@@ -142,7 +156,7 @@ test('starts with connection and proxy selection, and does not expose business f
   expect(w.get('.fake-oauth').attributes('disabled')).toBeUndefined()
   await next(w)
   expect(w.find('#field-password').exists()).toBe(false)
-  expect(fetchMock).not.toHaveBeenCalled()
+  expect(fetchCalls('/onboard')).toHaveLength(0)
 })
 test('authorization stays on the first step; filling gaps and review never submit until explicit confirmation', async () => {
   const w = setup()
@@ -154,18 +168,18 @@ test('authorization stays on the first step; filling gaps and review never submi
   expect(w.find('input[placeholder="粘贴 access token"]').exists()).toBe(false)
   await next(w)
   expect(w.find('#field-password').exists()).toBe(true)
-  expect(fetchMock).not.toHaveBeenCalled()
+  expect(fetchCalls('/onboard')).toHaveLength(0)
   await fill(w)
   await next(w)
   expect(w.get('[data-review]').text()).toContain('代理 A')
   expect(w.get('[data-review]').text()).not.toContain('delivery-secret')
   expect(w.get('[data-review]').text()).not.toContain('access-secret')
-  expect(fetchMock).not.toHaveBeenCalled()
+  expect(fetchCalls('/onboard')).toHaveLength(0)
   fetchMock.mockResolvedValueOnce(response({ account_id: 'new', job_id: 'job', state: 'queued' }, 202))
   await w.get('[data-submit]').trigger('click')
   await flushPromises()
-  expect(fetchMock).toHaveBeenCalledTimes(1)
-  const [url, init] = fetchMock.mock.calls[0]!
+  expect(fetchCalls('/onboard')).toHaveLength(1)
+  const [url, init] = fetchCalls('/onboard')[0]!
   expect(url).toContain('/accounts/onboard')
   const payload = JSON.parse(init.body)
   expect(payload.proxy_id).toBe('px')
@@ -180,6 +194,23 @@ test('authorization stays on the first step; filling gaps and review never submi
   expect(w.emitted('update:modelValue')?.at(-1)).toEqual([false])
 })
 
+test('plan options come from the connection models catalog', async () => {
+  const w = setup()
+  await flushPromises()
+  expect(fetchCalls('/models')).toHaveLength(0)
+  await authorize(w)
+  await next(w, false)
+  expect(fetchCalls('/models')).toHaveLength(1)
+  const toggle = w.findAll('button').find((b) => b.text().includes('修改账号资料'))
+  expect(toggle).toBeTruthy()
+  await toggle!.trigger('click')
+  await flushPromises()
+  const options = w.findAll('#field-plan option').map((o) => o.attributes('value'))
+  expect(options).toEqual(['claude/cc-max-20x', 'claude/cc-max-5x', 'claude/cc-Team Premium'])
+  await w.get('#field-plan select').setValue('claude/cc-Team Premium')
+  expect((w.get('#field-plan select').element as HTMLSelectElement).value).toBe('claude/cc-Team Premium')
+})
+
 test('after a submission the wizard can start the next account with the platform and proxy kept', async () => {
   const w = setup()
   await authorize(w)
@@ -189,6 +220,7 @@ test('after a submission the wizard can start the next account with the platform
   fetchMock.mockResolvedValueOnce(response({ account_id: 'new', job_id: 'job', state: 'queued' }, 202))
   await w.get('[data-submit]').trigger('click')
   await flushPromises()
+  const firstKey = fetchCalls('/onboard')[0]![1].headers['Idempotency-Key']
   await w.get('[data-add-another]').trigger('click')
   await flushPromises()
   expect(w.find('[data-submitted]').exists()).toBe(false)
@@ -205,9 +237,9 @@ test('after a submission the wizard can start the next account with the platform
   fetchMock.mockResolvedValueOnce(response({ account_id: 'new-2', job_id: 'job-2', state: 'queued' }, 202))
   await w.get('[data-submit]').trigger('click')
   await flushPromises()
-  const [first, second] = fetchMock.mock.calls
-  expect(first![1].headers['Idempotency-Key']).not.toBe(second![1].headers['Idempotency-Key'])
-  expect(JSON.parse(second![1].body).auth_json.claude_device_ids).toEqual(['dev-1', 'dev-2'])
+  const second = fetchCalls('/onboard')[0]!
+  expect(second[1].headers['Idempotency-Key']).not.toBe(firstKey)
+  expect(JSON.parse(second[1].body).auth_json.claude_device_ids).toEqual(['dev-1', 'dev-2'])
 })
 
 test('the last used proxy is preselected next time while an unusable one is ignored', async () => {
@@ -513,6 +545,11 @@ test('saved credential errors return to reauthorization while retaining business
   )
   await w.get('[data-submit]').trigger('click')
   await flushPromises()
+  // Validation may land on step 2 (资料); return to connection to re-authorize.
+  if (w.find('.fake-oauth').exists() === false) {
+    await w.get('[data-back]').trigger('click')
+    await flushPromises()
+  }
   expect(w.get('.fake-oauth').isVisible()).toBe(true)
   expect(w.text()).toContain('req-saved')
   authorization = { ...fixture, auth_json: { ...fixture.auth_json, email: 'old@example.com' } }
@@ -633,7 +670,7 @@ test('unusable saved device fields can still be filled after fresh authorization
   fetchMock.mockResolvedValueOnce(response({ account_id: 'acc-1', platform_pushed: true, upstream_id: '1' }))
   await w.get('[data-submit]').trigger('click')
   await flushPromises()
-  expect(JSON.parse(fetchMock.mock.calls[1]![1].body).auth_json.claude_device_ids).toEqual(['replacement-device'])
+  expect(JSON.parse(fetchCalls('/reauthorize')[0]![1].body).auth_json.claude_device_ids).toEqual(['replacement-device'])
 })
 
 test('device overrides already entered for the same account survive starting fresh authorization', async () => {
@@ -867,7 +904,7 @@ test('saved-credential device errors return to step 1 for overlay without OAuth'
   )
   await w.get('[data-submit]').trigger('click')
   await flushPromises()
-  const body = JSON.parse(fetchMock.mock.calls[1]![1].body)
+  const body = JSON.parse(fetchCalls('/reauthorize')[0]![1].body)
   expect(body.auth_json).toBeUndefined()
   expect(body.claude_device_ids).toEqual(['device-overlay'])
 })

@@ -843,7 +843,7 @@ func (a *App) accountPatch(w http.ResponseWriter, r *http.Request) {
 		switch key {
 		case "plan":
 			if !validPlan(value) {
-				problems.Add("plan", errs.FieldUnsupportedValue, "套餐不在允许范围内")
+				problems.Required("plan")
 			}
 		case "register_location":
 			if value != "" && value != supportedRegisterLocation {

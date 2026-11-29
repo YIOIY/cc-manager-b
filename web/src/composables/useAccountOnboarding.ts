@@ -1,7 +1,7 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { ElMessageBox } from 'element-plus'
 import { api, ApiError, errorMessage } from '../api'
-import { plans } from '../list-model'
+import { planAliases, type Choice } from '../list-model'
 import {
   buildOnboardPayload,
   buildReauthorizePayload,
@@ -149,7 +149,48 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
             ? '沿用已保存凭证中的代理'
             : '未选择'
   })
-  const planLabel = computed(() => plans.find((p) => p.value === edit.value.plan)?.label || edit.value.plan || '')
+  const catalogPlans = ref<Choice[]>([])
+  const plansLoading = ref(false)
+  const plansNotice = ref<unknown>(null)
+  let plansRequest = 0
+  async function loadPlans(connectionId: string, clearUnknown = false) {
+    const req = ++plansRequest
+    plansNotice.value = null
+    if (!connectionId) {
+      catalogPlans.value = []
+      plansLoading.value = false
+      return
+    }
+    plansLoading.value = true
+    try {
+      const res = await api<Choice[]>('/platform-connections/' + encodeURIComponent(connectionId) + '/models')
+      if (req !== plansRequest) return
+      catalogPlans.value = Array.isArray(res.data) ? res.data : []
+      if (clearUnknown && edit.value.plan && !catalogPlans.value.some((p) => p.value === edit.value.plan)) {
+        edit.value.plan = ''
+      }
+    } catch (err) {
+      if (req !== plansRequest) return
+      catalogPlans.value = []
+      plansNotice.value = err
+    } finally {
+      if (req === plansRequest) plansLoading.value = false
+    }
+  }
+  // Keep an already-chosen / OAuth plan visible even when the catalog omits it.
+  const plans = computed(() => {
+    const current = String(edit.value.plan || '')
+    if (!current || catalogPlans.value.some((p) => p.value === current)) return catalogPlans.value
+    const alias = planAliases.find((p) => p.value === current)
+    return [{ label: alias?.label || current, value: current }, ...catalogPlans.value]
+  })
+  const planLabel = computed(
+    () =>
+      plans.value.find((p) => p.value === edit.value.plan)?.label ||
+      planAliases.find((p) => p.value === edit.value.plan)?.label ||
+      edit.value.plan ||
+      '',
+  )
   const sourceLabel = computed(
     () =>
       ({ oauth: '授权完成', import: '凭证已导入', saved: '已保存', manual: '手动录入', '': '待连接' })[source.value],
@@ -318,7 +359,10 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
       oauthIdentity.value = {
         email: result.auth_json.email?.trim() || '',
         organization: result.auth_json.organization_name,
-        plan: plans.find((p) => p.value === result.plan)?.label,
+        plan:
+          plans.value.find((p) => p.value === result.plan)?.label ||
+          planAliases.find((p) => p.value === result.plan)?.label ||
+          result.plan,
         expired: result.auth_json.expired,
       }
       now.value = Date.now()
@@ -977,6 +1021,8 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
       addedProxies.value = []
       retainedDevices = null
       resetNotices()
+      catalogPlans.value = []
+      plansNotice.value = null
       oauthGeneration.value++
       if (!open) {
         edit.value = {}
@@ -1011,6 +1057,19 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
       clock = setInterval(() => (now.value = Date.now()), 60000)
     },
     { immediate: true },
+  )
+  watch(
+    () => [props.modelValue, step.value, edit.value.platform_connection_id] as const,
+    ([open, currentStep, connectionId], previous) => {
+      if (!open || currentStep < 2) return
+      const wasOpen = previous?.[0]
+      const prevStep = previous?.[1] ?? 0
+      const prevConn = previous?.[2]
+      const enteredProfile = !wasOpen || prevStep < 2
+      const connectionChanged = previous != null && connectionId !== prevConn
+      if (!enteredProfile && !connectionChanged) return
+      void loadPlans(String(connectionId || ''), connectionChanged)
+    },
   )
   watch(
     () => edit.value.account,
@@ -1110,6 +1169,8 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
     enabledConnections,
     fieldAnchors,
     plans,
+    plansLoading,
+    plansNotice,
     showProfile,
     knownSource,
     fieldClass,
