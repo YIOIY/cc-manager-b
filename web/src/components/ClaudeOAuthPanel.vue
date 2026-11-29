@@ -3,67 +3,69 @@
     <div v-if="!compact" class="oauth-intro">
       <span class="oauth-mark"><KeyRound :size="20" /></span>
       <div>
-        <strong>连接你的 Claude 账号</strong>
+        <strong>{{ t('components.claudeOAuth.connectTitle') }}</strong>
         <p>
           {{
             reauthorizing || accountId || savedAccountId
-              ? '重新授权后更新凭证；设备与代理资料默认沿用，需要更换时可修改。'
-              : '授权后填入账号与凭证；交付密码、订阅日期与设备资料将在下一步补充。'
+              ? t('components.claudeOAuth.reauthHint')
+              : t('components.claudeOAuth.freshHint')
           }}
         </p>
       </div>
     </div>
     <ol v-if="pending" class="oauth-steps">
-      <li>生成链接</li>
-      <li>登录并授权</li>
-      <li>粘贴结果</li>
+      <li>{{ t('components.claudeOAuth.stepGenerate') }}</li>
+      <li>{{ t('components.claudeOAuth.stepLogin') }}</li>
+      <li>{{ t('components.claudeOAuth.stepPaste') }}</li>
     </ol>
     <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon />
-    <p v-if="retryAfter > 0" role="status">请等待 {{ retryAfter }} 秒后重试，当前授权现场已保留。</p>
+    <p v-if="retryAfter > 0" role="status">{{ t('components.claudeOAuth.retryWait', { n: retryAfter }) }}</p>
     <div v-if="error && proxyProblem" class="oauth-proxy-problem">
-      <span>换一条代理后重新生成链接即可，已填写的资料会保留。</span>
-      <el-button text type="primary" data-change-proxy :disabled="busy" @click="emit('change-proxy')"
-        >更换代理</el-button
-      >
+      <span>{{ t('components.claudeOAuth.proxyProblem') }}</span>
+      <el-button text type="primary" data-change-proxy :disabled="busy" @click="emit('change-proxy')">{{
+        t('components.claudeOAuth.changeProxy')
+      }}</el-button>
     </div>
     <template v-if="pending">
-      <label class="oauth-label" for="claude-authorization-url">授权链接</label>
+      <label class="oauth-label" for="claude-authorization-url">{{ t('components.claudeOAuth.authUrl') }}</label>
       <div class="oauth-link-row">
         <a
           :href="pending.authorization_url"
           target="_blank"
           rel="noopener noreferrer"
           class="oauth-open oauth-open-primary"
-          aria-label="打开 Claude 授权页"
-          ><ExternalLink :size="16" />打开授权页</a
+          :aria-label="t('components.claudeOAuth.openAuthAria')"
+          ><ExternalLink :size="16" />{{ t('components.claudeOAuth.openAuth') }}</a
         >
         <el-input id="claude-authorization-url" :model-value="pending.authorization_url" readonly />
-        <el-button :disabled="busy" aria-label="复制授权链接" title="复制链接（打开失败时备用）" @click="copyLink"
+        <el-button
+          :disabled="busy"
+          :aria-label="t('components.claudeOAuth.copyLinkAria')"
+          :title="t('components.claudeOAuth.copyLinkTitle')"
+          @click="copyLink"
           ><Copy :size="16"
         /></el-button>
       </div>
       <div class="oauth-link-caption">
-        <span>{{ copied ? '链接已复制' : '本次链接 30 分钟内有效，重新获取后旧链接失效。' }}</span
-        ><el-button text :disabled="busy || disabled || retryAfter > 0" @click="start(true)">作废并重新获取</el-button>
+        <span>{{ copied ? t('components.claudeOAuth.linkCopied') : t('components.claudeOAuth.linkTtl') }}</span
+        ><el-button text :disabled="busy || disabled || retryAfter > 0" @click="start(true)">{{
+          t('components.claudeOAuth.invalidate')
+        }}</el-button>
       </div>
-      <label class="oauth-label" for="claude-authorization-result">授权结果</label>
+      <label class="oauth-label" for="claude-authorization-result">{{ t('components.claudeOAuth.authResult') }}</label>
       <el-input
         id="claude-authorization-result"
         v-model="authorizationResult"
         type="password"
         show-password
         autocomplete="off"
-        placeholder="粘贴授权码、code#state 或授权后的完整地址"
+        :placeholder="t('components.claudeOAuth.resultPlaceholder')"
         :disabled="busy"
         @keyup.enter.prevent="exchange"
         @paste="onPaste"
       />
       <p class="oauth-paste-hint">
-        {{
-          resumable
-            ? '令牌已获取，正在补读账号资料；可直接点「继续获取资料」，无需再次粘贴。'
-            : '粘贴完整的回调地址或 code#state 会自动确认。'
-        }}
+        {{ resumable ? t('components.claudeOAuth.resumableHint') : t('components.claudeOAuth.pasteHint') }}
       </p>
       <el-button
         type="primary"
@@ -73,10 +75,10 @@
         @click="exchange"
         >{{
           retryAfter > 0
-            ? `${resumable ? '继续获取资料' : '确认授权结果'}（${retryAfter}s）`
+            ? `${resumable ? t('components.claudeOAuth.continueProfile') : t('components.claudeOAuth.confirmAuth')}${t('components.claudeOAuth.countdown', { n: retryAfter })}`
             : resumable
-              ? '继续获取资料'
-              : '确认授权结果'
+              ? t('components.claudeOAuth.continueProfile')
+              : t('components.claudeOAuth.confirmAuth')
         }}</el-button
       >
     </template>
@@ -84,7 +86,8 @@
       <span class="oauth-done-mark"><CheckCircle2 :size="20" /></span>
       <div class="oauth-done-body">
         <div class="oauth-done-title">
-          <strong>账号已连接</strong><span class="oauth-done-email">{{ summary.email || '未返回邮箱' }}</span>
+          <strong>{{ t('components.claudeOAuth.connected') }}</strong
+          ><span class="oauth-done-email">{{ summary.email || t('components.claudeOAuth.noEmail') }}</span>
         </div>
         <p v-if="summaryMetaParts.length" class="oauth-done-meta">
           <span v-for="part in summaryMetaParts" :key="part">{{ part }}</span>
@@ -96,7 +99,7 @@
         :disabled="disabled || retryAfter > 0"
         class="oauth-done-action"
         @click="start(replaceable)"
-        >{{ replaceable ? '作废并重新获取' : '重新授权' }}</el-button
+        >{{ replaceable ? t('components.claudeOAuth.invalidate') : t('components.claudeOAuth.reauth') }}</el-button
       >
     </div>
     <el-button
@@ -105,7 +108,13 @@
       :loading="busy"
       :disabled="disabled || retryAfter > 0"
       @click="start(replaceable)"
-      >{{ replaceable ? '作废并重新获取' : completed ? '重新授权' : '登录 Claude' }}</el-button
+      >{{
+        replaceable
+          ? t('components.claudeOAuth.invalidate')
+          : completed
+            ? t('components.claudeOAuth.reauth')
+            : t('components.claudeOAuth.loginClaude')
+      }}</el-button
     >
   </div>
 </template>
@@ -113,6 +122,9 @@
 <script setup lang="ts">
 import { copyText } from '../utils/clipboard'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n()
 import { CheckCircle2, Copy, ExternalLink, KeyRound } from 'lucide-vue-next'
 import { api, ApiError, errorMessage } from '../api'
 import { useSession } from '../composables/useSession'
@@ -304,7 +316,7 @@ async function start(refresh = false) {
     // click. Finish it silently when the bindings match; otherwise the old
     // flow stays visible behind an explicit replacement prompt.
     if (data.stage === 'ready') {
-      if (bindingChanged.value) error.value = '代理或账号已变更，请点击「作废并重新获取」。'
+      if (bindingChanged.value) error.value = t('components.claudeOAuth.bindingChanged')
       else void nextTick(() => exchange())
     }
   } catch (e) {
@@ -312,7 +324,7 @@ async function start(refresh = false) {
       if (!refresh && e instanceof ApiError && e.code === 'OAUTH_SESSION_CONFLICT') {
         conflict.value = e.details
         emit('session', String(e.details.oauth_session_id ?? ''))
-        error.value = '代理或账号已变更，请点击「作废并重新获取」。'
+        error.value = t('components.claudeOAuth.bindingChanged')
       } else {
         error.value = errorMessage(e)
         proxyProblem.value = isProxyProblem(e)
@@ -384,14 +396,14 @@ async function copyLink() {
   if (await copyText(pending.value!.authorization_url)) {
     copied.value = true
   } else {
-    error.value = '无法自动复制，请选中链接手动复制。'
+    error.value = t('components.claudeOAuth.copyFailed')
   }
 }
 watch(
   () => [props.proxyId, props.accountId, props.savedAccountId],
   () => {
     // Preserve the old flow until the user explicitly replaces it.
-    if (bindingChanged.value) error.value = '代理或账号已变更，请点击「作废并重新获取」。'
+    if (bindingChanged.value) error.value = t('components.claudeOAuth.bindingChanged')
     else if (pending.value) error.value = ''
   },
 )

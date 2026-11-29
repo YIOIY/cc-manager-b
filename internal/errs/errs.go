@@ -50,7 +50,9 @@ type Def struct {
 	Retryable          bool
 	Action             Action
 	Message            string
+	MessageEN          string
 	Hint               string
+	HintEN             string
 	Doc                string
 	AllowCustomMessage bool
 }

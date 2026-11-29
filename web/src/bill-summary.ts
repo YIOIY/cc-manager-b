@@ -1,3 +1,5 @@
+import { t } from './i18n'
+
 export interface SummaryRange {
   start_ds: string
   end_ds: string
@@ -52,11 +54,11 @@ export function eligibleBillAccount(account: SummaryAccount): boolean {
 }
 
 export function summaryValidation(connectionId: string, ids: string[], dates: string[], today: string): string {
-  if (!connectionId) return '请选择一个启用的平台连接'
-  if (!ids.length) return '请选择至少一个已上号账号'
-  if (ids.length > 100) return '单次最多查询 100 个账号，请缩小选择范围'
+  if (!connectionId) return t('bills.validation.pickConnection')
+  if (!ids.length) return t('bills.validation.pickAccounts')
+  if (ids.length > 100) return t('bills.validation.maxAccounts')
   if (new Set(ids).size !== ids.length || ids.some((id) => !/^[1-9]\d*$/.test(id) || !Number.isSafeInteger(Number(id))))
-    return '交付 ID 无效，请重新选择账号'
+    return t('bills.validation.invalidDeliveryIds')
   if (
     dates.length !== 2 ||
     dates.some(
@@ -66,16 +68,29 @@ export function summaryValidation(connectionId: string, ids: string[], dates: st
         new Date(d + 'T12:00:00Z').toISOString().slice(0, 10) !== d,
     )
   )
-    return '请选择有效的开始日期和结束日期'
-  if (dates[0]! > dates[1]!) return '结束日期不得早于开始日期'
+    return t('bills.validation.pickValidDates')
+  if (dates[0]! > dates[1]!) return t('bills.validation.endBeforeStart')
   const earliest = new Date(today + 'T12:00:00Z')
   earliest.setUTCDate(earliest.getUTCDate() - 90)
-  if (dates[0]! < earliest.toISOString().slice(0, 10)) return '开始日期不得早于平台业务日期的 90 天前'
+  if (dates[0]! < earliest.toISOString().slice(0, 10)) return t('bills.validation.startTooEarly')
   return ''
 }
 
-export const summaryStates = {
-  returned: { label: '已返回', tone: 'success' },
-  no_data: { label: '未返回', tone: 'info' },
-  invalid: { label: '数据异常', tone: 'warning' },
-} as const
+export type SummaryStateKey = 'returned' | 'no_data' | 'invalid'
+
+export function summaryStateMeta(state: SummaryStateKey) {
+  return {
+    label: t(`bills.states.${state}`),
+    tone: (state === 'returned' ? 'success' : state === 'no_data' ? 'info' : 'warning') as
+      'success' | 'info' | 'warning',
+  }
+}
+
+/** @deprecated use summaryStateMeta */
+export const summaryStates: Record<SummaryStateKey, { label: string; tone: 'success' | 'info' | 'warning' }> =
+  new Proxy({} as Record<SummaryStateKey, { label: string; tone: 'success' | 'info' | 'warning' }>, {
+    get(_target, prop: string) {
+      if (prop === 'returned' || prop === 'no_data' || prop === 'invalid') return summaryStateMeta(prop)
+      return undefined
+    },
+  })

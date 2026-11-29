@@ -1,7 +1,10 @@
 <template>
   <div class="onboarding-proxy-picker">
-    <div class="proxy-source" role="radiogroup" aria-label="代理来源">
-      <label><input type="radio" :name="radioName" value="auto" disabled />自动分配 <small>待接入</small></label>
+    <div class="proxy-source" role="radiogroup" :aria-label="t('components.onboardingProxy.sourceAria')">
+      <label
+        ><input type="radio" :name="radioName" value="auto" disabled />{{ t('components.onboardingProxy.autoAssign') }}
+        <small>{{ t('components.onboardingProxy.comingSoon') }}</small></label
+      >
       <label
         ><input
           type="radio"
@@ -10,7 +13,7 @@
           :checked="mode === 'existing'"
           :disabled="disabled || saving"
           @change="changeMode('existing')"
-        />选择已有代理</label
+        />{{ t('components.onboardingProxy.pickExisting') }}</label
       >
       <label
         ><input
@@ -20,7 +23,7 @@
           :checked="mode === 'new'"
           :disabled="disabled || saving || !canCreate"
           @change="changeMode('new')"
-        />填写新代理</label
+        />{{ t('components.onboardingProxy.createNew') }}</label
       >
     </div>
     <template v-if="mode === 'existing'">
@@ -29,8 +32,8 @@
         filterable
         clearable
         :disabled="disabled || saving"
-        placeholder="选择本次授权与上号使用的代理"
-        aria-label="选择已有代理"
+        :placeholder="t('components.onboardingProxy.selectPlaceholder')"
+        :aria-label="t('components.onboardingProxy.selectAria')"
         @update:model-value="emit('update:modelValue', $event || '')"
       >
         <el-option
@@ -44,32 +47,38 @@
       <p class="field-hint">
         {{
           proxies.some((p) => p.enabled)
-            ? '仅列出尚未绑定账号的代理；已保存的认证信息会自动使用。'
-            : '暂无可用代理（已绑定的不会出现），可在此添加新代理或由管理员配置。'
+            ? t('components.onboardingProxy.hintAvailable')
+            : t('components.onboardingProxy.hintEmpty')
         }}
       </p>
     </template>
     <div v-else class="proxy-inline-create">
-      <label for="onboarding-proxy-address">代理地址</label>
+      <label for="onboarding-proxy-address">{{ t('components.onboardingProxy.address') }}</label>
       <el-input
         id="onboarding-proxy-address"
         v-model="address"
         data-proxy-address
         autocomplete="off"
         :disabled="saving || disabled"
-        placeholder="http://user:pass@host:port 或 host:port:user:pass"
+        :placeholder="t('components.onboardingProxy.addressPlaceholder')"
       />
       <p v-if="parsed" class="field-hint">
-        已识别 {{ parsed.scheme || 'http' }} · {{ parsed.host }}:{{ parsed.port
-        }}{{ parsed.username ? ' · 含认证信息（提交后密码单独加密保存）' : '' }}
+        {{
+          t('components.onboardingProxy.parsed', {
+            scheme: parsed.scheme || 'http',
+            host: parsed.host,
+            port: parsed.port,
+            auth: parsed.username ? t('components.onboardingProxy.parsedAuth') : '',
+          })
+        }}
       </p>
       <details>
-        <summary>代理名称（选填）</summary>
+        <summary>{{ t('components.onboardingProxy.nameOptional') }}</summary>
         <el-input
           v-model="name"
-          aria-label="代理名称"
+          :aria-label="t('components.onboardingProxy.nameAria')"
           :disabled="saving || disabled"
-          placeholder="便于之后识别这条代理"
+          :placeholder="t('components.onboardingProxy.namePlaceholder')"
         />
       </details>
       <div class="proxy-save-row">
@@ -78,22 +87,27 @@
           :loading="saving"
           :disabled="disabled || !canCreate || !address.trim()"
           @click="save"
-          >{{ saving ? '正在检测并保存…' : '检测并保存' }}</el-button
-        ><span class="field-hint">本机检测通过后才会写入代理池，取消上号后仍可复用。</span>
+          >{{
+            saving ? t('components.onboardingProxy.testingSave') : t('components.onboardingProxy.testSave')
+          }}</el-button
+        ><span class="field-hint">{{ t('components.onboardingProxy.saveHint') }}</span>
       </div>
     </div>
-    <p v-if="!canCreate" class="field-hint">当前账号可选择已有代理，新建代理需要相应权限。</p>
-    <p v-if="created" class="field-hint">新代理已保存并选中。</p>
+    <p v-if="!canCreate" class="field-hint">{{ t('components.onboardingProxy.noCreatePerm') }}</p>
+    <p v-if="created" class="field-hint">{{ t('components.onboardingProxy.created') }}</p>
     <ErrorNotice :error="notice" compact closable @close="notice = null" />
   </div>
 </template>
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, useId, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { api } from '../api'
 import { can } from '../composables/useSession'
 import { parseProxyAddress } from '../model/proxy-address'
 import type { ProxyOption } from '../types/api'
 import ErrorNotice from './ErrorNotice.vue'
+
+const { t } = useI18n()
 const props = defineProps<{ modelValue?: string; proxies: ProxyOption[]; disabled?: boolean }>()
 const emit = defineEmits<{
   'update:modelValue': [id: string]
@@ -104,7 +118,6 @@ const emit = defineEmits<{
 }>()
 const radioName = useId()
 const canCreate = computed(() => can('proxies.create'))
-// With nothing to pick from, start on the form the user will need anyway.
 const mode = ref<'existing' | 'new'>(
   !props.modelValue && !props.proxies.some((p) => p.enabled) && can('proxies.create') ? 'new' : 'existing',
 )
@@ -121,9 +134,6 @@ const parsed = computed(() => {
   return value?.host && value.port ? value : null
 })
 watch([address, name], () => emit('dirty', !!address.value || !!name.value))
-// Opening on the new-proxy form by default must not block anything: a pasted
-// credential may already carry its own proxy. The form only counts as pending
-// once the user types an address or picks 「填写新代理」 themselves.
 const chosenNew = ref(false)
 watch(
   () => mode.value === 'new' && (chosenNew.value || !!address.value.trim()),
@@ -139,7 +149,7 @@ function changeMode(value: 'existing' | 'new') {
 async function save() {
   if (saving.value || props.disabled || !canCreate.value) return
   if (!parsed.value) {
-    notice.value = new Error('请填写有效的 HTTP / HTTPS / SOCKS5 代理地址，包含主机和端口。')
+    notice.value = new Error(t('components.onboardingProxy.invalidAddress'))
     return
   }
   const value = {

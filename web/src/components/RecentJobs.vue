@@ -2,16 +2,16 @@
   <section class="dashboard-panel recent-jobs">
     <div class="dashboard-panel-head">
       <div>
-        <h2>最近上号</h2>
-        <p class="panel-sub">最近几次提交到平台的结果。</p>
+        <h2>{{ t('dashboard.recentJobs.title') }}</h2>
+        <p class="panel-sub">{{ t('dashboard.recentJobs.sub') }}</p>
       </div>
-      <el-button text type="primary" @click="emit('all')">任务中心</el-button>
+      <el-button text type="primary" @click="emit('all')">{{ t('dashboard.recentJobs.jobsCenter') }}</el-button>
     </div>
     <ul v-if="jobs.length" class="job-rows">
       <li v-for="job in rows" :key="job.id" :class="'tone-' + job.outcome.tone">
         <i class="job-dot"></i>
         <div class="job-main">
-          <strong :title="job.account">{{ job.account || '（账号已删除）' }}</strong>
+          <strong :title="job.account">{{ job.account || t('dashboard.recentJobs.accountDeleted') }}</strong>
           <span :title="job.outcome.label">{{ job.outcome.label }}</span>
         </div>
         <div class="job-meta">
@@ -20,16 +20,18 @@
         </div>
       </li>
     </ul>
-    <div v-else class="dashboard-muted panel-empty">还没有上号记录。在「账号管理」里新建账号并提交后会出现在这里。</div>
+    <div v-else class="dashboard-muted panel-empty">{{ t('dashboard.recentJobs.empty') }}</div>
   </section>
 </template>
 
 <script setup lang="ts">
 import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import type { RecentJob } from '../types/api'
 import { jobOutcome } from '../model/dashboard'
 import { formatDateTime } from '../utils/format'
 
+const { t } = useI18n()
 const props = defineProps<{ jobs: RecentJob[] }>()
 const emit = defineEmits<{ all: [] }>()
 const rows = computed(() => props.jobs.map((job) => ({ ...job, outcome: jobOutcome(job) })))
@@ -73,6 +75,7 @@ const rows = computed(() => props.jobs.map((job) => ({ ...job, outcome: jobOutco
 .job-main {
   display: flex;
   flex-direction: column;
+  gap: 3px;
   min-width: 0;
 }
 .job-main strong,
@@ -83,11 +86,11 @@ const rows = computed(() => props.jobs.map((job) => ({ ...job, outcome: jobOutco
 }
 .job-main strong {
   color: var(--ink);
-  font: 500 13px/1.5 inherit;
+  font: 500 13px/1.4 inherit;
 }
 .job-main span {
-  color: var(--muted-strong);
   font-size: 12px;
+  color: var(--muted-strong);
 }
 .tone-danger .job-main span {
   color: var(--danger);
@@ -96,8 +99,9 @@ const rows = computed(() => props.jobs.map((job) => ({ ...job, outcome: jobOutco
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  color: var(--muted-soft);
+  gap: 3px;
   font-size: 11px;
+  color: var(--muted-soft);
   white-space: nowrap;
 }
 </style>

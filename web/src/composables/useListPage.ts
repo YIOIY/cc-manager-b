@@ -1,6 +1,7 @@
 import { computed, ref, watch, type Ref } from 'vue'
 import { useRoute, useRouter, type LocationQuery, type LocationQueryRaw } from 'vue-router'
 import { api, errorMessage } from '../api'
+import { t } from '../i18n'
 import { filterRows, hasValue, type Conditions, type ListConfig } from '../list-model'
 import type { ListRow } from '../types/api'
 import { usePolling } from './usePolling'
@@ -201,7 +202,7 @@ export function useListPage<T extends ListRow = ListRow>(
       const upper = config.value?.filters.find((f) => f.field === field.field && f.operator === 'max')
       const lo = draftConditions.value[field.key]
       const hi = upper ? draftConditions.value[upper.key] : undefined
-      if (upper && lo && hi && String(lo) > String(hi)) return field.label + '不能晚于结束日期'
+      if (upper && lo && hi && String(lo) > String(hi)) return `${t(field.label)}${t('list.validation.endBeforeStart')}`
     }
     query.value = draftQuery.value.trim()
     conditions.value = { ...draftConditions.value }

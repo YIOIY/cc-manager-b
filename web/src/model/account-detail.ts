@@ -1,4 +1,5 @@
 import type { Account, Job, AuditEvent, Permission } from '../types/api'
+import { getLocale, i18n, t } from '../i18n'
 
 export interface UsageSnapshot {
   observed_at: string
@@ -60,23 +61,19 @@ export interface ActivityItem {
   tone: 'ok' | 'bad' | 'info'
 }
 
-const auditLabels: Record<string, string> = {
-  'account.create': '创建账号',
-  'account.update': '修改账号资料',
-  'account.assign': '分配给用户',
-  'account.onboard': '提交上号',
-  'account.submit': '提交上号',
-  'account.reauthorize': '重新授权并同步',
-  'account.platform_profile_update': '修改平台资料',
-  'account.platform_relink': '重新关联平台账号',
-  'account.platform_import': '从平台导入',
-  'account.delete': '删除账号',
+function auditLabel(action: string): string {
+  // Action ids contain dots (account.assign); look up by bracket, not dotted path.
+  const messages = i18n.global.messages.value as Record<string, { accountDetail?: { audit?: Record<string, string> } }>
+  const table = messages[getLocale()]?.accountDetail?.audit ?? messages['zh-CN']?.accountDetail?.audit
+  return table?.[action] ?? action
 }
-const jobStates: Record<string, { label: string; tone: ActivityItem['tone'] }> = {
-  queued: { label: '上号任务排队', tone: 'info' },
-  running: { label: '上号任务进行中', tone: 'info' },
-  succeeded: { label: '上号任务完成', tone: 'ok' },
-  failed: { label: '上号任务失败', tone: 'bad' },
+
+function jobState(state: string): { label: string; tone: ActivityItem['tone'] } {
+  const key = `accountDetail.job.${state}`
+  const msg = t(key)
+  const label = msg !== key ? msg : t('accountDetail.job.fallback', { state })
+  const tone: ActivityItem['tone'] = state === 'succeeded' ? 'ok' : state === 'failed' ? 'bad' : 'info'
+  return { label, tone }
 }
 
 /** Audit events and onboarding jobs of one account, newest first. */
@@ -85,13 +82,13 @@ export function mergeActivity(events: AuditEvent[], jobs: Job[], limit = 8): Act
     ...events.map<ActivityItem>((e) => ({
       key: 'a' + e.id,
       at: e.created_at,
-      label: auditLabels[e.action] || e.action,
+      label: auditLabel(e.action),
       detail: e.detail || '',
       actor: e.actor,
       tone: 'info',
     })),
     ...jobs.map<ActivityItem>((j) => {
-      const state = jobStates[j.state] || { label: '上号任务 ' + j.state, tone: 'info' as const }
+      const state = jobState(j.state)
       return {
         key: 'j' + j.id,
         at: j.updated_at || j.created_at,

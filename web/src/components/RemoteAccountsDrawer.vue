@@ -1,7 +1,7 @@
 <template>
   <el-drawer
     :model-value="modelValue"
-    title="平台账号对账"
+    :title="t('components.remoteAccounts.title')"
     size="72%"
     class="remote-drawer"
     @update:model-value="emit('update:modelValue', $event)"
@@ -9,7 +9,13 @@
   >
     <ErrorNotice :error="notice" compact closable @close="notice = null" />
     <div class="remote-toolbar">
-      <el-select v-model="status" placeholder="全部状态" clearable style="width: 160px" @change="reload">
+      <el-select
+        v-model="status"
+        :placeholder="t('components.remoteAccounts.allStatus')"
+        clearable
+        style="width: 160px"
+        @change="reload"
+      >
         <el-option
           v-for="(n, key) in data?.counts_by_status || {}"
           :key="key"
@@ -19,80 +25,85 @@
       </el-select>
       <el-input
         v-model="keyword"
-        placeholder="邮箱、别名或平台 ID"
+        :placeholder="t('components.remoteAccounts.placeholder')"
         clearable
         style="width: 240px"
         @keyup.enter="reload"
         @clear="reload"
       />
-      <el-button :loading="loading" @click="reload"><RefreshCw :size="14" />刷新</el-button>
+      <el-button :loading="loading" @click="reload"><RefreshCw :size="14" />{{ t('common.refresh') }}</el-button>
     </div>
     <div v-if="data" class="remote-summary">
       <span
-        >平台共 <b>{{ data.summary.total }}</b></span
+        >{{ t('components.remoteAccounts.total') }} <b>{{ data.summary.total }}</b></span
       >
       <span
-        >已关联 <b>{{ data.summary.linked }}</b></span
+        >{{ t('components.remoteAccounts.linked') }} <b>{{ data.summary.linked }}</b></span
       >
       <span
-        >自动建号 <b>{{ data.summary.auto_created }}</b></span
+        >{{ t('components.remoteAccounts.autoCreated') }} <b>{{ data.summary.auto_created }}</b></span
       >
       <span
-        >历史交付 <b>{{ data.summary.superseded }}</b></span
+        >{{ t('components.remoteAccounts.superseded') }} <b>{{ data.summary.superseded }}</b></span
       >
       <span :class="{ attention: data.summary.missing }"
-        >已消失 <b>{{ data.summary.missing }}</b></span
+        >{{ t('components.remoteAccounts.missing') }} <b>{{ data.summary.missing }}</b></span
       >
       <span :class="{ attention: data.summary.unmatched }"
-        >无法匹配 <b>{{ data.summary.unmatched }}</b></span
+        >{{ t('components.remoteAccounts.unmatched') }} <b>{{ data.summary.unmatched }}</b></span
       >
     </div>
     <el-table :data="data?.list || []" v-loading="loading" size="small" row-key="upstream_id">
-      <el-table-column label="交付 ID" width="92" prop="upstream_id" />
-      <el-table-column label="平台账号 ID" width="104" prop="aid" />
-      <el-table-column label="账号" min-width="200">
+      <el-table-column :label="t('components.remoteAccounts.colDeliveryId')" width="92" prop="upstream_id" />
+      <el-table-column :label="t('components.remoteAccounts.colPlatformId')" width="104" prop="aid" />
+      <el-table-column :label="t('components.remoteAccounts.colAccount')" min-width="200">
         <template #default="{ row }">
           <div class="remote-account">
-            <span :title="row.email">{{ row.email || '（平台未返回邮箱）' }}</span>
+            <span :title="row.email">{{ row.email || t('components.remoteAccounts.noEmail') }}</span>
             <small :title="row.alias">{{ shortPlatformAlias(row.alias) || row.alias }}</small>
           </div>
         </template>
       </el-table-column>
-      <el-table-column label="平台状态" width="110">
+      <el-table-column :label="t('components.remoteAccounts.colPlatformStatus')" width="110">
         <template #default="{ row }">
           <span class="mini-badge" :class="statusTone(row.status)">{{ runtimeLabel(row.status) }}</span>
           <Lock v-if="row.locked" :size="12" class="locked-icon" />
         </template>
       </el-table-column>
-      <el-table-column label="本地关联" min-width="150">
+      <el-table-column :label="t('components.remoteAccounts.colLocalLink')" min-width="150">
         <template #default="{ row }">
           <template v-if="row.account_id">
             <span class="remote-local">{{ row.account || row.account_id }}</span>
-            <span v-if="row.auto_created" class="mini-badge teal">自动建号</span>
+            <span v-if="row.auto_created" class="mini-badge teal">{{ t('components.remoteAccounts.autoTag') }}</span>
           </template>
-          <span v-else class="remote-muted">未关联</span>
+          <span v-else class="remote-muted">{{ t('components.remoteAccounts.notLinked') }}</span>
         </template>
       </el-table-column>
-      <el-table-column label="标记" min-width="170">
+      <el-table-column :label="t('components.remoteAccounts.colTags')" min-width="170">
         <template #default="{ row }">
-          <span v-if="row.superseded_by" class="mini-badge" :title="'当前交付 ' + row.superseded_by"
-            >历史交付 → {{ row.superseded_by }}</span
+          <span
+            v-if="row.superseded_by"
+            class="mini-badge"
+            :title="t('components.remoteAccounts.currentDelivery') + ' ' + row.superseded_by"
+            >{{ t('components.remoteAccounts.historyDelivery', { id: row.superseded_by }) }}</span
           >
-          <span v-if="row.missing_since" class="mini-badge attention" :title="row.missing_since">已从平台消失</span>
-          <span v-if="row.profile_diff?.length" class="mini-badge yellow" :title="row.profile_diff.join('、')"
-            >资料不一致</span
-          >
-          <span v-if="row.profile_incomplete" class="mini-badge" :title="row.profile_missing_fields.join('、')"
-            >资料不完整</span
-          >
+          <span v-if="row.missing_since" class="mini-badge attention" :title="row.missing_since">{{
+            t('components.remoteAccounts.vanished')
+          }}</span>
+          <span v-if="row.profile_diff?.length" class="mini-badge yellow" :title="row.profile_diff.join('、')">{{
+            t('components.remoteAccounts.profileDiff')
+          }}</span>
+          <span v-if="row.profile_incomplete" class="mini-badge" :title="row.profile_missing_fields.join('、')">{{
+            t('components.remoteAccounts.profileIncomplete')
+          }}</span>
         </template>
       </el-table-column>
-      <el-table-column label="原因" min-width="220">
+      <el-table-column :label="t('components.remoteAccounts.colReason')" min-width="220">
         <template #default="{ row }">
           <span class="remote-reason" :title="row.reason_text">{{ row.reason_text || '—' }}</span>
         </template>
       </el-table-column>
-      <el-table-column label="平台创建" width="140" prop="remote_created_at" />
+      <el-table-column :label="t('components.remoteAccounts.colCreated')" width="140" prop="remote_created_at" />
     </el-table>
     <div class="remote-pager">
       <el-pagination
@@ -108,6 +119,9 @@
 
 <script setup lang="ts">
 import { ref } from 'vue'
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n()
 import { Lock, RefreshCw } from 'lucide-vue-next'
 import { api } from '../api'
 import ErrorNotice from './ErrorNotice.vue'

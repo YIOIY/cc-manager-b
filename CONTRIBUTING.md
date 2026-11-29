@@ -83,7 +83,7 @@ make lint    # 前端类型检查、ESLint、Prettier
 - 接口类型集中放在 `web/src/types/api.ts`。
 - 界面文案用中文，写给使用者看，不出现内部术语。
 - 新增没有权限要求的页面时，检查登录后的落地页逻辑（`firstAllowedRoute`）。
-- 改了界面上的按钮或菜单名称，同步更新帮助文档 `web/src/help/content.ts`。
+- 改了界面上的按钮或菜单名称，同步更新帮助文档 `web/src/help/content.zh.ts` 与 `web/src/help/content.en.ts`。
 
 **文档**
 

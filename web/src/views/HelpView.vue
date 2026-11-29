@@ -1,24 +1,20 @@
 <template>
-  <PageHead
-    eyebrow="HELP CENTER"
-    title="帮助文档"
-    description="操作手册与常见问题。页面上的提示看不懂时，先在这里搜一下。"
-  />
+  <PageHead eyebrow="HELP CENTER" :title="t('help.title')" :description="t('help.description')" />
 
   <!-- Home: search, the onboarding route, the manual and the questions. -->
   <div v-if="!current" class="help-home">
     <section class="help-search">
-      <label for="help-search-input">想找什么？</label>
+      <label for="help-search-input">{{ t('help.searchLabel') }}</label>
       <el-input
         id="help-search-input"
         v-model="query"
         size="large"
         clearable
-        placeholder="输入页面上看到的提示或关键字，例如：未获授权、设备标识"
-        aria-label="搜索帮助文档"
+        :placeholder="t('help.searchPlaceholder')"
+        :aria-label="t('help.searchLabel')"
       />
       <div class="help-suggest">
-        <span>常搜</span>
+        <span>{{ t('help.frequent') }}</span>
         <button v-for="word in helpSuggestions" :key="word" type="button" data-suggest @click="query = word">
           {{ word }}
         </button>
@@ -26,7 +22,7 @@
     </section>
 
     <section v-if="searching" class="help-results" aria-live="polite">
-      <h3>找到 {{ hits.length }} 条</h3>
+      <h3>{{ t('help.hits', { n: hits.length }) }}</h3>
       <button
         v-for="hit in hits"
         :key="hit.topic.id"
@@ -42,13 +38,13 @@
           >{{ hit.after }}</span
         >
       </button>
-      <p v-if="!hits.length" class="help-empty">没有找到相关内容。换个关键字试试，或者直接看下面的操作手册。</p>
+      <p v-if="!hits.length" class="help-empty">{{ t('help.empty') }}</p>
     </section>
 
     <template v-else>
       <section class="help-route">
-        <h3>上号路线</h3>
-        <p class="help-section-sub">一个账号从准备到上号成功要走的五步，点任意一步看说明。</p>
+        <h3>{{ t('help.routeTitle') }}</h3>
+        <p class="help-section-sub">{{ t('help.routeSub') }}</p>
         <ol>
           <li v-for="(node, i) in helpPath" :key="node.title">
             <button type="button" data-path @click="open(node.topic)">
@@ -62,8 +58,8 @@
 
       <div class="help-columns">
         <section>
-          <h3>操作手册</h3>
-          <p class="help-section-sub">按页面讲清楚每一步怎么做。</p>
+          <h3>{{ t('help.manual') }}</h3>
+          <p class="help-section-sub">{{ t('help.manualSub') }}</p>
           <div class="help-cards">
             <button
               v-for="topic in manual"
@@ -80,8 +76,8 @@
           </div>
         </section>
         <section>
-          <h3>常见问题</h3>
-          <p class="help-section-sub">按你遇到问题的地方分组。</p>
+          <h3>{{ t('help.faq') }}</h3>
+          <p class="help-section-sub">{{ t('help.faqSub') }}</p>
           <div v-for="area in areas" :key="area.key" class="help-area">
             <h4>{{ area.label }}</h4>
             <button
@@ -103,9 +99,11 @@
 
   <!-- Article: contents on the left, one topic on the right. -->
   <div v-else class="help-layout">
-    <aside class="help-nav" aria-label="文档目录">
-      <button type="button" class="help-back" data-home @click="home"><ChevronLeft :size="15" />帮助首页</button>
-      <el-input v-model="query" placeholder="筛选目录" clearable aria-label="筛选目录" />
+    <aside class="help-nav" :aria-label="t('help.manual')">
+      <button type="button" class="help-back" data-home @click="home">
+        <ChevronLeft :size="15" />{{ t('help.home') }}
+      </button>
+      <el-input v-model="query" :placeholder="t('help.filterToc')" clearable :aria-label="t('help.filterToc')" />
       <template v-for="group in groups" :key="group.key">
         <div v-if="group.topics.length" class="help-group">
           <div class="help-group-title">
@@ -125,7 +123,7 @@
           </button>
         </div>
       </template>
-      <p v-if="!matched.length" class="help-empty">没有找到相关内容，换个关键字试试。</p>
+      <p v-if="!matched.length" class="help-empty">{{ t('help.empty') }}</p>
     </aside>
 
     <article class="help-article" :data-current-topic="current.id">
@@ -169,10 +167,14 @@
         </div>
         <div v-else-if="block.type === 'code'" class="help-code" data-code>
           <div class="help-code-head">
-            <span>{{ block.label || '命令' }}</span>
+            <span>{{ block.label || t('help.command') }}</span>
             <el-button text size="small" @click="copy(index, block.text)">
               <Copy :size="13" />{{
-                copiedIndex === index ? '已复制' : copyFailedIndex === index ? '请手动复制' : '复制'
+                copiedIndex === index
+                  ? t('common.copied')
+                  : copyFailedIndex === index
+                    ? t('common.copyFailed')
+                    : t('common.copy')
               }}
             </el-button>
           </div>
@@ -181,7 +183,7 @@
       </template>
 
       <section v-if="related.length" class="help-related">
-        <h3>相关主题</h3>
+        <h3>{{ t('help.related') }}</h3>
         <div class="help-related-list">
           <button
             v-for="link in related"
@@ -196,13 +198,15 @@
         </div>
       </section>
 
-      <div class="help-pager" role="navigation" aria-label="上一篇和下一篇">
+      <div class="help-pager" role="navigation" :aria-label="t('help.prev') + ' / ' + t('help.next')">
         <button v-if="around.previous" type="button" data-previous @click="open(around.previous.id)">
-          <small>上一篇</small><span><ChevronLeft :size="15" />{{ around.previous.title }}</span>
+          <small>{{ t('help.prev') }}</small
+          ><span><ChevronLeft :size="15" />{{ around.previous.title }}</span>
         </button>
         <span v-else></span>
         <button v-if="around.next" type="button" class="next" data-next @click="open(around.next.id)">
-          <small>下一篇</small><span>{{ around.next.title }}<ChevronRight :size="15" /></span>
+          <small>{{ t('help.next') }}</small
+          ><span>{{ around.next.title }}<ChevronRight :size="15" /></span>
         </button>
       </div>
     </article>
@@ -211,6 +215,7 @@
 
 <script setup lang="ts">
 import { computed, ref, watch, type Component } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import {
   BookOpen,
@@ -230,36 +235,33 @@ import {
 } from 'lucide-vue-next'
 import PageHead from '../components/PageHead.vue'
 import HelpRichText from '../components/HelpRichText.vue'
-import {
-  helpAreas,
-  helpGroups,
-  helpPath,
-  helpSuggestions,
-  helpTopics,
-  neighbours,
-  searchHits,
-  searchTopics,
-  type HelpGroupKey,
-} from '../help/content'
+import { neighbours, searchHits, searchTopics, useHelpContent, type HelpGroupKey } from '../help'
 import { copyText } from '../utils/clipboard'
 
+const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const query = ref('')
 const copiedIndex = ref(-1)
 const copyFailedIndex = ref(-1)
 
+const { helpAreas, helpGroups, helpPath, helpSuggestions, helpTopics } = useHelpContent()
+
 // The address decides what is shown: no topic is the home, a topic is its
 // article. Topics can be linked to and the back button retraces the reading.
-const current = computed(() => helpTopics.find((t) => t.id === String(route.query.topic || '')) ?? null)
+const current = computed(() => helpTopics.value.find((t) => t.id === String(route.query.topic || '')) ?? null)
 
 const searching = computed(() => query.value.trim() !== '')
-const hits = computed(() => searchHits(helpTopics, query.value))
-const matched = computed(() => searchTopics(helpTopics, query.value))
-const groups = computed(() => helpGroups.map((g) => ({ ...g, topics: matched.value.filter((t) => t.group === g.key) })))
-const manual = helpTopics.filter((t) => t.group === 'manual')
-const areas = helpAreas.map((a) => ({ ...a, topics: helpTopics.filter((t) => t.area === a.key) }))
-const groupLabel = (key: HelpGroupKey) => helpGroups.find((g) => g.key === key)?.label ?? ''
+const hits = computed(() => searchHits(helpTopics.value, query.value))
+const matched = computed(() => searchTopics(helpTopics.value, query.value))
+const groups = computed(() =>
+  helpGroups.value.map((g) => ({ ...g, topics: matched.value.filter((t) => t.group === g.key) })),
+)
+const manual = computed(() => helpTopics.value.filter((t) => t.group === 'manual'))
+const areas = computed(() =>
+  helpAreas.value.map((a) => ({ ...a, topics: helpTopics.value.filter((t) => t.area === a.key) })),
+)
+const groupLabel = (key: HelpGroupKey) => helpGroups.value.find((g) => g.key === key)?.label ?? ''
 
 const icons: Record<string, Component> = {
   checklist: ClipboardList,
@@ -279,11 +281,11 @@ const body = computed(() => (current.value?.blocks || []).filter((b) => b.type !
 const related = computed(() =>
   (current.value?.blocks || []).flatMap((b) =>
     b.type === 'link'
-      ? [{ topic: b.topic, text: b.text, summary: helpTopics.find((t) => t.id === b.topic)?.summary ?? '' }]
+      ? [{ topic: b.topic, text: b.text, summary: helpTopics.value.find((t) => t.id === b.topic)?.summary ?? '' }]
       : [],
   ),
 )
-const around = computed(() => neighbours(current.value?.id ?? ''))
+const around = computed(() => neighbours(current.value?.id ?? '', helpTopics.value))
 
 function open(id: string) {
   query.value = ''

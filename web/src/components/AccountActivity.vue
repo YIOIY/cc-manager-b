@@ -1,9 +1,11 @@
 <template>
-  <section class="account-activity" aria-label="最近动作">
-    <div class="activity-head"><strong>最近动作</strong></div>
-    <p v-if="loading" class="activity-note">正在读取…</p>
-    <p v-else-if="failed" class="activity-note">最近动作暂时读取失败。</p>
-    <p v-else-if="!items.length" class="activity-note">暂无记录。</p>
+  <section class="account-activity" :aria-label="t('dashboard.accountActivity.aria')">
+    <div class="activity-head">
+      <strong>{{ t('dashboard.accountActivity.title') }}</strong>
+    </div>
+    <p v-if="loading" class="activity-note">{{ t('dashboard.accountActivity.loading') }}</p>
+    <p v-else-if="failed" class="activity-note">{{ t('dashboard.accountActivity.loadFailed') }}</p>
+    <p v-else-if="!items.length" class="activity-note">{{ t('dashboard.accountActivity.empty') }}</p>
     <ul v-else class="activity-list">
       <li v-for="item in items" :key="item.key" :class="'tone-' + item.tone">
         <time :datetime="item.at">{{ formatDateTime(item.at) }}</time>
@@ -17,6 +19,9 @@
 
 <script setup lang="ts">
 import { ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n()
 import { api } from '../api'
 import { formatDateTime } from '../utils/format'
 import { mergeActivity, type ActivityItem } from '../model/account-detail'

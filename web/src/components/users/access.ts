@@ -1,3 +1,4 @@
+import { permissionModuleLabel, permissionModuleNav } from '../../i18n/permissions'
 import type { Permission, PermissionModule, RoleRecord, SessionUser } from '../../types/api'
 
 export const ADMIN_ROLE = 'role-admin'
@@ -17,7 +18,7 @@ export const moduleOf = (catalogue: PermissionModule[], key: Permission) =>
 export function visiblePages(role: RoleRecord, catalogue: PermissionModule[]): string[] {
   return pageModules(catalogue)
     .filter((m) => role.permissions.includes(viewKey(m)))
-    .map((m) => m.page as string)
+    .map((m) => permissionModuleNav(m.key))
 }
 
 export interface ModuleSummary {
@@ -32,7 +33,7 @@ export function moduleSummary(role: RoleRecord, catalogue: PermissionModule[]): 
   return catalogue
     .map((m) => ({
       key: m.key,
-      label: m.label,
+      label: permissionModuleLabel(m.key),
       total: m.permissions.length,
       granted: m.permissions.filter((p) => role.permissions.includes(p.key)).length,
     }))

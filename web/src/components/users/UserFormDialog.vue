@@ -1,7 +1,7 @@
 <template>
   <el-dialog
     :model-value="modelValue"
-    :title="user ? '编辑用户 · ' + user.username : '新建用户'"
+    :title="user ? t('users.form.editTitle', { username: user.username }) : t('users.form.createTitle')"
     width="560px"
     class="access-dialog"
     :close-on-click-modal="!saving"
@@ -9,35 +9,43 @@
   >
     <el-form label-position="top" :disabled="saving" @submit.prevent="save">
       <div class="form-grid two">
-        <el-form-item label="账号" required>
-          <el-input v-model="form.username" :disabled="!!user" placeholder="字母、数字或 . _ @ -" autocomplete="off" />
+        <el-form-item :label="t('users.form.username')" required>
+          <el-input
+            v-model="form.username"
+            :disabled="!!user"
+            :placeholder="t('users.form.usernamePlaceholder')"
+            autocomplete="off"
+          />
         </el-form-item>
-        <el-form-item label="昵称">
+        <el-form-item :label="t('users.form.nickname')">
           <el-input
             v-model="form.nickname"
             maxlength="32"
             show-word-limit
-            placeholder="用于列表显示所属用户"
+            :placeholder="t('users.form.nicknamePlaceholder')"
             autocomplete="off"
           />
         </el-form-item>
-        <el-form-item v-if="!user" label="初始密码" required>
+        <el-form-item v-if="!user" :label="t('users.form.initialPassword')" required>
           <el-input
             v-model="form.password"
             type="password"
             show-password
             autocomplete="new-password"
-            placeholder="至少 12 位"
+            :placeholder="t('users.passwordMin')"
           />
           <small class="access-field-hint" :class="{ 'is-ok': form.password.length >= 12 }">{{ passwordHint }}</small>
         </el-form-item>
-        <el-form-item v-if="user" label="每日可上号数">
+        <el-form-item v-if="user" :label="t('users.form.dailyOnboardLimit')">
           <el-input-number v-model="form.daily_onboard_limit" :min="0" :max="100000" :step="1" />
-          <small class="access-field-hint">0 表示不限制；按北京时间自然日统计该用户上号次数。</small>
+          <small class="access-field-hint">{{ t('users.form.dailyOnboardHint') }}</small>
         </el-form-item>
       </div>
       <el-form-item required>
-        <template #label>角色<span class="access-label-hint">可多选，有效权限为并集</span></template>
+        <template #label
+          >{{ t('users.form.rolesLabel')
+          }}<span class="access-label-hint">{{ t('users.form.rolesHint') }}</span></template
+        >
         <div class="access-role-options">
           <button
             v-for="role in roles"
@@ -52,19 +60,23 @@
             <span class="access-role-option-body">
               <strong>{{ role.name }}</strong>
               <small>{{
-                role.id === ADMIN_ROLE ? '全部权限' : role.description || role.permissions.length + ' 项权限'
+                role.id === ADMIN_ROLE
+                  ? t('users.form.allPermissions')
+                  : role.description || t('users.form.permCount', { n: role.permissions.length })
               }}</small>
             </span>
           </button>
         </div>
-        <p v-if="effectiveCount !== null" class="field-hint">合并后共 {{ effectiveCount }} 项权限。</p>
+        <p v-if="effectiveCount !== null" class="field-hint">
+          {{ t('users.form.effectivePerms', { n: effectiveCount }) }}
+        </p>
       </el-form-item>
       <el-alert v-if="formError" :title="formError" type="error" :closable="false" show-icon />
     </el-form>
     <template #footer>
-      <el-button :disabled="saving" @click="emit('update:modelValue', false)">取消</el-button>
+      <el-button :disabled="saving" @click="emit('update:modelValue', false)">{{ t('common.cancel') }}</el-button>
       <el-button type="primary" :loading="saving" :disabled="!ready" @click="save">{{
-        user ? '保存' : '创建用户'
+        user ? t('common.save') : t('users.form.createUser')
       }}</el-button>
     </template>
   </el-dialog>
@@ -72,15 +84,17 @@
 
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { Check } from 'lucide-vue-next'
 import { api, errorMessage } from '../../api'
 import { useSession } from '../../composables/useSession'
 import type { PermissionModule, RoleRecord, User } from '../../types/api'
 import { ADMIN_ROLE, effectivePermissionCount } from './access'
 
+const { t } = useI18n()
+
 const props = defineProps<{
   modelValue: boolean
-  /** user being edited; null creates a new one */
   user: User | null
   roles: RoleRecord[]
   catalogue: PermissionModule[]
@@ -112,8 +126,8 @@ const ready = computed(
 )
 const passwordHint = computed(() => {
   const missing = 12 - form.password.length
-  if (missing <= 0) return '长度满足要求'
-  return form.password ? `至少 12 位，还差 ${missing} 位` : '至少 12 位，建议用密码管理器生成'
+  if (missing <= 0) return t('users.form.passwordOk')
+  return form.password ? t('users.form.passwordNeed', { n: missing }) : t('users.form.passwordSuggest')
 })
 const effectiveCount = computed(() => effectivePermissionCount(form.role_ids, props.roles, props.catalogue))
 

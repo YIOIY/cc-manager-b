@@ -7,7 +7,7 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import { richParts } from '../help/content'
+import { richParts } from '../help/search'
 
 // Help text names buttons and fields in 「…」; they are shown as small
 // labels so a reader can match them to the screen at a glance.

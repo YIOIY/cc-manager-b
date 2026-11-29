@@ -1,15 +1,7 @@
 import { expect, test } from 'vitest'
-import {
-  helpAreas,
-  helpGroups,
-  helpPath,
-  helpTopics,
-  neighbours,
-  richParts,
-  searchHits,
-  searchTopics,
-  topicText,
-} from '../src/help/content'
+import { helpAreas, helpGroups, helpPath, helpTopics } from '../src/help/content.zh'
+import { helpTopics as helpTopicsEn } from '../src/help/content.en'
+import { neighbours, richParts, searchHits, searchTopics, topicText } from '../src/help/search'
 import { routes } from '../src/router'
 
 test('every topic has a unique id, a group, a title and content', () => {
@@ -53,7 +45,7 @@ test('the help page is in the navigation for every signed-in user', () => {
   expect(help?.path).toBe('/help')
   expect(help?.meta?.nav).toBe(true)
   expect(help?.meta?.permission).toBeUndefined()
-  expect(help?.meta?.title).toBe('帮助文档')
+  expect(help?.meta?.titleKey).toBe('nav.help')
   // Pages a user is redirected to by default stay ahead of it.
   expect(routes.findIndex((r) => r.name === 'help')).toBeGreaterThan(routes.findIndex((r) => r.name === 'users'))
 })
@@ -113,10 +105,24 @@ test('search hits carry the surrounding text of the first match', () => {
 test('each topic knows the one before and after it', () => {
   const first = helpTopics[0]!
   const last = helpTopics[helpTopics.length - 1]!
-  expect(neighbours(first.id)).toEqual({ previous: null, next: helpTopics[1] })
-  expect(neighbours(last.id).next).toBeNull()
-  expect(neighbours('onboard').previous?.id).toBe('prepare')
-  expect(neighbours('nope')).toEqual({ previous: null, next: null })
+  expect(neighbours(first.id, helpTopics)).toEqual({ previous: null, next: helpTopics[1] })
+  expect(neighbours(last.id, helpTopics).next).toBeNull()
+  expect(neighbours('onboard', helpTopics).previous?.id).toBe('prepare')
+  expect(neighbours('nope', helpTopics)).toEqual({ previous: null, next: null })
+})
+
+test('English pack mirrors Chinese ids and link structure', () => {
+  expect(helpTopicsEn.map((t) => t.id)).toEqual(helpTopics.map((t) => t.id))
+  expect(helpTopicsEn.length).toBe(helpTopics.length)
+  for (const zh of helpTopics) {
+    const en = helpTopicsEn.find((t) => t.id === zh.id)!
+    expect(en.group).toBe(zh.group)
+    expect(en.area).toBe(zh.area)
+    expect(en.icon).toBe(zh.icon)
+    const zhLinks = zh.blocks.filter((b) => b.type === 'link').map((b) => (b.type === 'link' ? b.topic : ''))
+    const enLinks = en.blocks.filter((b) => b.type === 'link').map((b) => (b.type === 'link' ? b.topic : ''))
+    expect(enLinks).toEqual(zhLinks)
+  }
 })
 
 test('the new block kinds are used and searchable', () => {

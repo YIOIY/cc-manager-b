@@ -1,34 +1,43 @@
 <template>
-  <el-dialog v-model="open" title="发布公告" width="520px" destroy-on-close append-to-body @open="onOpen">
+  <el-dialog
+    v-model="open"
+    :title="t('components.announcement.title')"
+    width="520px"
+    destroy-on-close
+    append-to-body
+    @open="onOpen"
+  >
     <ErrorNotice :error="notice" compact closable @close="notice = null" />
-    <p class="announcement-hint">所有登录账号会在页面顶部看到这条公告。清空文案并保存即可下线。</p>
+    <p class="announcement-hint">{{ t('components.announcement.hint') }}</p>
     <el-form label-position="top" @submit.prevent="save">
-      <el-form-item label="公告文案" :error="fieldErrors.body">
+      <el-form-item :label="t('components.announcement.body')" :error="fieldErrors.body">
         <el-input
           v-model="draft"
           type="textarea"
           :rows="4"
           maxlength="500"
           show-word-limit
-          placeholder="例如：今晚 22:00–22:30 短暂停机维护，请提前保存工作。"
+          :placeholder="t('components.announcement.placeholder')"
         />
       </el-form-item>
     </el-form>
     <template #footer>
-      <el-button :disabled="saving" @click="open = false">取消</el-button>
-      <el-button :disabled="saving || !draft.trim()" @click="clear">清空下线</el-button>
-      <el-button type="primary" :loading="saving" @click="save">发布</el-button>
+      <el-button :disabled="saving" @click="open = false">{{ t('common.cancel') }}</el-button>
+      <el-button :disabled="saving || !draft.trim()" @click="clear">{{ t('components.announcement.clear') }}</el-button>
+      <el-button type="primary" :loading="saving" @click="save">{{ t('components.announcement.publish') }}</el-button>
     </template>
   </el-dialog>
 </template>
 
 <script setup lang="ts">
 import { ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { api, ApiError } from '../api'
 import { applyFieldErrors } from '../errors'
 import ErrorNotice from './ErrorNotice.vue'
 import { announcementBody, loadAnnouncement, openAnnouncementEditor } from '../composables/useAnnouncement'
 
+const { t } = useI18n()
 const open = openAnnouncementEditor
 const draft = ref('')
 const saving = ref(false)

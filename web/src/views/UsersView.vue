@@ -1,15 +1,11 @@
 <template>
-  <PageHead
-    eyebrow="ACCESS CONTROL"
-    title="用户与权限"
-    description="角色由权限组合而成，用户可绑定多个角色，有效权限取并集。"
-  >
-    <el-button :loading="loading" @click="load"><RefreshCw :size="15" />刷新</el-button>
+  <PageHead eyebrow="ACCESS CONTROL" :title="t('users.title')" :description="t('users.description')">
+    <el-button :loading="loading" @click="load"><RefreshCw :size="15" />{{ t('users.refresh') }}</el-button>
     <el-button v-if="tab === 'users' && can('users.create')" type="primary" @click="openCreateUser"
-      ><Plus :size="16" />新建用户</el-button
+      ><Plus :size="16" />{{ t('users.newUser') }}</el-button
     >
     <el-button v-if="tab === 'roles' && can('roles.manage')" type="primary" @click="openCreateRole()"
-      ><Plus :size="16" />新建角色</el-button
+      ><Plus :size="16" />{{ t('users.newRole') }}</el-button
     >
   </PageHead>
   <el-alert v-if="error" :title="error" type="error" show-icon @close="error = ''" />
@@ -22,7 +18,7 @@
       :aria-selected="tab === 'users'"
       @click="tab = 'users'"
     >
-      <UsersRound :size="15" />用户<span class="count-badge">{{ users.length }}</span>
+      <UsersRound :size="15" />{{ t('users.tabUsers') }}<span class="count-badge">{{ users.length }}</span>
     </button>
     <button
       v-if="can('roles.view')"
@@ -32,33 +28,39 @@
       :aria-selected="tab === 'roles'"
       @click="tab = 'roles'"
     >
-      <ShieldCheck :size="15" />角色<span class="count-badge">{{ roles.length }}</span>
+      <ShieldCheck :size="15" />{{ t('users.tabRoles') }}<span class="count-badge">{{ roles.length }}</span>
     </button>
   </div>
 
   <!-- ===== users ===== -->
   <section v-if="tab === 'users'" class="list-workspace panel access-table">
     <el-table v-loading="loading" :data="users" row-key="id">
-      <el-table-column label="账号" min-width="200">
+      <el-table-column :label="t('users.colUsername')" min-width="200">
         <template #default="{ row }">
           <div class="primary-cell">
             <span class="access-avatar" :class="{ 'is-disabled': !row.enabled, 'is-admin': row.is_admin }">{{
               (row.nickname || row.username).slice(0, 1).toUpperCase()
             }}</span>
             <div>
-              <strong>{{ row.username }}<em v-if="row.id === me?.id" class="access-me">当前</em></strong>
-              <small>{{ row.last_login_at ? '最近登录 ' + formatDateTime(row.last_login_at) : '尚未登录' }}</small>
+              <strong
+                >{{ row.username }}<em v-if="row.id === me?.id" class="access-me">{{ t('users.current') }}</em></strong
+              >
+              <small>{{
+                row.last_login_at
+                  ? t('users.lastLogin', { time: formatDateTime(row.last_login_at) })
+                  : t('users.neverLogin')
+              }}</small>
             </div>
           </div>
         </template>
       </el-table-column>
-      <el-table-column label="昵称" min-width="120">
+      <el-table-column :label="t('users.colNickname')" min-width="120">
         <template #default="{ row }">
           <span v-if="row.nickname">{{ row.nickname }}</span>
-          <span v-else class="muted">—</span>
+          <span v-else class="muted">{{ t('common.none') }}</span>
         </template>
       </el-table-column>
-      <el-table-column label="角色" min-width="220">
+      <el-table-column :label="t('users.colRoles')" min-width="220">
         <template #default="{ row }">
           <div class="access-chips">
             <el-tag
@@ -69,23 +71,25 @@
               round
               >{{ r.name }}</el-tag
             >
-            <span v-if="!row.roles.length" class="muted">未分配</span>
+            <span v-if="!row.roles.length" class="muted">{{ t('common.unassigned') }}</span>
           </div>
         </template>
       </el-table-column>
-      <el-table-column label="权限" width="110">
+      <el-table-column :label="t('users.colPermissions')" width="110">
         <template #default="{ row }">
-          <span class="access-count">{{ row.is_admin ? '全部' : row.permissions.length + ' 项' }}</span>
-        </template>
-      </el-table-column>
-      <el-table-column label="状态" width="100">
-        <template #default="{ row }">
-          <span class="access-state" :class="row.enabled ? 'is-on' : 'is-off'">{{
-            row.enabled ? '启用' : '已停用'
+          <span class="access-count">{{
+            row.is_admin ? t('users.allPermissions') : t('users.permCount', { n: row.permissions.length })
           }}</span>
         </template>
       </el-table-column>
-      <el-table-column label="可上号" width="100">
+      <el-table-column :label="t('users.colStatus')" width="100">
+        <template #default="{ row }">
+          <span class="access-state" :class="row.enabled ? 'is-on' : 'is-off'">{{
+            row.enabled ? t('users.statusEnabled') : t('users.statusDisabled')
+          }}</span>
+        </template>
+      </el-table-column>
+      <el-table-column :label="t('users.colCanOnboard')" width="100">
         <template #default="{ row }">
           <el-switch
             v-if="can('users.update')"
@@ -95,30 +99,37 @@
             @change="(v: string | number | boolean) => toggleCanOnboard(row as User, !!v)"
           />
           <span v-else class="access-state" :class="row.can_onboard !== false ? 'is-on' : 'is-off'">{{
-            row.can_onboard !== false ? '允许' : '禁止'
+            row.can_onboard !== false ? t('common.allow') : t('common.deny')
           }}</span>
         </template>
       </el-table-column>
-      <el-table-column label="每日可上号数" width="120">
+      <el-table-column :label="t('users.colDailyOnboard')" width="120">
         <template #default="{ row }">
           <span class="access-count">{{
-            (row.daily_onboard_limit ?? 0) === 0 ? '不限制' : row.daily_onboard_limit
+            (row.daily_onboard_limit ?? 0) === 0 ? t('common.unlimited') : row.daily_onboard_limit
           }}</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="can('users.update') || can('users.delete')" label="操作" width="120" fixed="right">
+      <el-table-column
+        v-if="can('users.update') || can('users.delete')"
+        :label="t('common.actions')"
+        width="120"
+        fixed="right"
+      >
         <template #default="{ row }">
           <div class="access-row-actions">
-            <el-button v-if="can('users.update')" text type="primary" @click="openEditUser(row as User)"
-              >编辑</el-button
-            >
+            <el-button v-if="can('users.update')" text type="primary" @click="openEditUser(row as User)">{{
+              t('common.edit')
+            }}</el-button>
             <el-dropdown
               v-if="rowMenu(row as User).length"
               trigger="click"
               placement="bottom-end"
               @command="(cmd: string) => userCommand(cmd, row as User)"
             >
-              <el-button text class="access-row-more" title="更多操作"><MoreHorizontal :size="16" /></el-button>
+              <el-button text class="access-row-more" :title="t('common.moreActions')"
+                ><MoreHorizontal :size="16"
+              /></el-button>
               <template #dropdown>
                 <el-dropdown-menu>
                   <el-dropdown-item
@@ -136,7 +147,9 @@
         </template>
       </el-table-column>
       <template #empty
-        ><div class="list-empty"><strong>暂无用户</strong></div></template
+        ><div class="list-empty">
+          <strong>{{ t('users.emptyUsers') }}</strong>
+        </div></template
       >
     </el-table>
   </section>
@@ -159,29 +172,29 @@
   <!-- ===== password dialog ===== -->
   <el-dialog
     v-model="passwordOpen"
-    :title="'重置密码 · ' + (passwordTarget?.username || '')"
+    :title="t('users.resetPassword') + ' · ' + (passwordTarget?.username || '')"
     width="440px"
     class="access-dialog"
     :close-on-click-modal="!saving"
   >
     <el-form label-position="top" :disabled="saving" @submit.prevent="savePassword">
-      <el-form-item label="新密码" required>
+      <el-form-item :label="t('users.newPassword')" required>
         <el-input
           v-model="newPassword"
           type="password"
           show-password
           autocomplete="new-password"
-          placeholder="至少 12 位"
+          :placeholder="t('users.passwordMin')"
         />
       </el-form-item>
-      <p class="field-hint">重置后该用户现有登录全部失效。</p>
+      <p class="field-hint">{{ t('users.passwordResetHint') }}</p>
       <el-alert v-if="formError" :title="formError" type="error" :closable="false" show-icon />
     </el-form>
     <template #footer>
-      <el-button :disabled="saving" @click="passwordOpen = false">取消</el-button>
-      <el-button type="primary" :loading="saving" :disabled="newPassword.length < 12" @click="savePassword"
-        >重置密码</el-button
-      >
+      <el-button :disabled="saving" @click="passwordOpen = false">{{ t('common.cancel') }}</el-button>
+      <el-button type="primary" :loading="saving" :disabled="newPassword.length < 12" @click="savePassword">{{
+        t('users.actionResetPassword')
+      }}</el-button>
     </template>
   </el-dialog>
   <RoleEditorDialog
@@ -195,7 +208,8 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { ElMessageBox } from 'element-plus'
 import { MoreHorizontal, Plus, RefreshCw, ShieldCheck, UsersRound } from 'lucide-vue-next'
 import PageHead from '../components/PageHead.vue'
@@ -208,6 +222,7 @@ import { useSession } from '../composables/useSession'
 import { formatDateTime } from '../utils/format'
 import type { PermissionModule, RoleRecord, User } from '../types/api'
 
+const { t } = useI18n()
 const { user: me, can } = useSession()
 const tab = ref<'users' | 'roles'>('users')
 const users = ref<User[]>([])
@@ -219,14 +234,20 @@ const saving = ref(false)
 const formError = ref('')
 const togglingOnboardId = ref('')
 
-function rowMenu(row: User) {
+const rowMenu = computed(() => (row: User) => {
   const self = row.id === me.value?.id
   const items: { command: string; label: string; divided?: boolean; danger?: boolean }[] = []
-  if (can('users.update') && can('users.reset_password')) items.push({ command: 'password', label: '重置密码' })
-  if (!self && can('users.update')) items.push({ command: 'toggle', label: row.enabled ? '停用账号' : '启用账号' })
-  if (!self && can('users.delete')) items.push({ command: 'delete', label: '删除用户', divided: true, danger: true })
+  if (can('users.update') && can('users.reset_password'))
+    items.push({ command: 'password', label: t('users.actionResetPassword') })
+  if (!self && can('users.update'))
+    items.push({
+      command: 'toggle',
+      label: row.enabled ? t('users.actionDisable') : t('users.actionEnable'),
+    })
+  if (!self && can('users.delete'))
+    items.push({ command: 'delete', label: t('users.actionDeleteUser'), divided: true, danger: true })
   return items
-}
+})
 
 // ---- users ----
 const userFormOpen = ref(false)
@@ -299,11 +320,15 @@ async function userCommand(cmd: string, row: User) {
   }
   if (cmd === 'delete') {
     try {
-      await ElMessageBox.confirm(`确定删除用户 ${row.username}？该用户会立即失去访问权限。`, '删除用户', {
-        type: 'warning',
-        confirmButtonText: '删除',
-        cancelButtonText: '取消',
-      })
+      await ElMessageBox.confirm(
+        t('users.deleteUserConfirm', { username: row.username }),
+        t('users.actionDeleteUser'),
+        {
+          type: 'warning',
+          confirmButtonText: t('common.delete'),
+          cancelButtonText: t('common.cancel'),
+        },
+      )
     } catch {
       return
     }
@@ -352,11 +377,15 @@ function openEditRole(role: RoleRecord) {
 }
 async function removeRole(role: RoleRecord) {
   try {
-    await ElMessageBox.confirm(`确定删除角色 ${role.name}？`, '删除角色', {
-      type: 'warning',
-      confirmButtonText: '删除',
-      cancelButtonText: '取消',
-    })
+    await ElMessageBox.confirm(
+      t('users.deleteRoleConfirm', { name: role.name }),
+      t('permissions.editor.deleteRoleTitle'),
+      {
+        type: 'warning',
+        confirmButtonText: t('common.delete'),
+        cancelButtonText: t('common.cancel'),
+      },
+    )
   } catch {
     return
   }

@@ -2,16 +2,17 @@
 // a row navigates with, and bar widths for the 7-day spend strip.
 import { runtimeLabel } from '../account-workflow'
 import type { AttentionItem, HourlyCost, RecentJob, SpendDay } from '../types/api'
-import { ErrorMessages, type ErrorCode } from '../generated/error-codes'
+import { localizedErrorMessage } from '../errors-i18n'
+import { t } from '../i18n'
 
 export function attentionLabel(item: AttentionItem): string {
   switch (item.kind) {
     case 'banned':
       return runtimeLabel(item.label)
     case 'missing':
-      return '平台已移除'
+      return t('dashboard.attentionLabels.platformRemoved')
     case 'profile_diff':
-      return '资料与平台不一致'
+      return t('dashboard.attentionLabels.profileMismatch')
     default:
       return item.label
   }
@@ -96,31 +97,27 @@ export type OutcomeTone = 'success' | 'danger' | 'warning' | 'info'
 export function jobOutcome(job: RecentJob): { label: string; tone: OutcomeTone } {
   switch (job.state) {
     case 'succeeded':
-      return { label: '平台已接收', tone: 'success' }
+      return { label: t('dashboard.jobs.accepted'), tone: 'success' }
     case 'failed':
-      return { label: ErrorMessages[job.code as ErrorCode] || '上号失败', tone: 'danger' }
+      return { label: localizedErrorMessage(job.code ?? '') ?? t('dashboard.jobs.onboardFailed'), tone: 'danger' }
     case 'queued':
     case 'running':
-      return { label: '提交中', tone: 'info' }
+      return { label: t('dashboard.jobs.submitting'), tone: 'info' }
     default:
-      return { label: '结果待确认', tone: 'warning' }
+      return { label: t('dashboard.jobs.unknown'), tone: 'warning' }
   }
 }
 
-export const deliveryLabels: Record<string, string> = {
-  linked: '已上号',
-  pending: '待上号',
-  submitting: '上号中',
-  failed: '上号失败',
-  unknown: '结果待确认',
+export function deliveryLabel(key: string): string {
+  const msg = t(`dashboard.delivery.${key}`)
+  return msg !== `dashboard.delivery.${key}` ? msg : key
 }
+
 export const deliveryOrder = ['linked', 'submitting', 'pending', 'unknown', 'failed']
 
-export const expiryLabels: Record<string, string> = {
-  expired: '已到期',
-  within_7: '7 天内',
-  within_30: '30 天内',
-  later: '30 天以上',
-  unknown: '未填写',
+export function expiryLabel(key: string): string {
+  const msg = t(`dashboard.expiry.${key}`)
+  return msg !== `dashboard.expiry.${key}` ? msg : key
 }
+
 export const expiryOrder = ['expired', 'within_7', 'within_30', 'later', 'unknown']

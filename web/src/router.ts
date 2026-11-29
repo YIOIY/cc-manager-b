@@ -16,10 +16,12 @@ import {
 import type { Component } from 'vue'
 import type { Permission } from './types/api'
 import { can, sessionReady, signedIn } from './composables/useSession'
+import { t } from './i18n'
 
 declare module 'vue-router' {
   interface RouteMeta {
-    title: string
+    /** vue-i18n key under nav.* */
+    titleKey: string
     icon?: Component
     eyebrow?: string
     /** key into listConfigs for generic list pages */
@@ -35,14 +37,20 @@ export const routes: RouteRecordRaw[] = [
     path: '/',
     name: 'dashboard',
     component: () => import('./views/DashboardView.vue'),
-    meta: { title: '仪表盘', icon: LayoutDashboard, eyebrow: 'WORKSPACE', nav: true, permission: 'dashboard.view' },
+    meta: {
+      titleKey: 'nav.dashboard',
+      icon: LayoutDashboard,
+      eyebrow: 'WORKSPACE',
+      nav: true,
+      permission: 'dashboard.view',
+    },
   },
   {
     path: '/accounts',
     name: 'accounts',
     component: () => import('./views/ListView.vue'),
     meta: {
-      title: '账号管理',
+      titleKey: 'nav.accounts',
       icon: UsersRound,
       eyebrow: 'ACCOUNT INVENTORY',
       list: 'accounts',
@@ -55,7 +63,7 @@ export const routes: RouteRecordRaw[] = [
     name: 'proxies',
     component: () => import('./views/ListView.vue'),
     meta: {
-      title: '代理池',
+      titleKey: 'nav.proxies',
       icon: Network,
       eyebrow: 'PROXY POOL',
       list: 'proxies',
@@ -68,7 +76,7 @@ export const routes: RouteRecordRaw[] = [
     name: 'channelUsage',
     component: () => import('./views/ChannelUsageView.vue'),
     meta: {
-      title: '渠道用量',
+      titleKey: 'nav.channelUsage',
       icon: ChartPie,
       eyebrow: 'CHANNEL USAGE',
       nav: true,
@@ -80,7 +88,7 @@ export const routes: RouteRecordRaw[] = [
     name: 'jobs',
     component: () => import('./views/ListView.vue'),
     meta: {
-      title: '任务中心',
+      titleKey: 'nav.jobs',
       icon: ListChecks,
       eyebrow: 'WORKSPACE',
       list: 'jobs',
@@ -93,7 +101,7 @@ export const routes: RouteRecordRaw[] = [
     name: 'platformBills',
     component: () => import('./views/PlatformBillsView.vue'),
     meta: {
-      title: '平台离线账单',
+      titleKey: 'nav.platformBills',
       icon: ChartNoAxesCombined,
       eyebrow: 'PLATFORM BILLING',
       nav: true,
@@ -105,7 +113,7 @@ export const routes: RouteRecordRaw[] = [
     name: 'connections',
     component: () => import('./views/ListView.vue'),
     meta: {
-      title: '平台设置',
+      titleKey: 'nav.connections',
       icon: SlidersHorizontal,
       eyebrow: 'WORKSPACE',
       list: 'connections',
@@ -118,7 +126,7 @@ export const routes: RouteRecordRaw[] = [
     name: 'audit',
     component: () => import('./views/ListView.vue'),
     meta: {
-      title: '审计日志',
+      titleKey: 'nav.audit',
       icon: ShieldCheck,
       eyebrow: 'WORKSPACE',
       list: 'audit',
@@ -130,27 +138,27 @@ export const routes: RouteRecordRaw[] = [
     path: '/users',
     name: 'users',
     component: () => import('./views/UsersView.vue'),
-    meta: { title: '用户与权限', icon: UserCog, eyebrow: 'ACCESS CONTROL', nav: true, permission: 'users.view' },
+    meta: { titleKey: 'nav.users', icon: UserCog, eyebrow: 'ACCESS CONTROL', nav: true, permission: 'users.view' },
   },
   {
     path: '/system-settings',
     name: 'systemSettings',
     component: () => import('./views/SystemSettingsView.vue'),
-    meta: { title: '系统设置', icon: Settings, eyebrow: 'SYSTEM', nav: true, permission: 'settings.view' },
+    meta: { titleKey: 'nav.systemSettings', icon: Settings, eyebrow: 'SYSTEM', nav: true, permission: 'settings.view' },
   },
   {
     // No permission: everyone can send feedback and follow their own.
     path: '/feedback',
     name: 'feedback',
     component: () => import('./views/FeedbackView.vue'),
-    meta: { title: '用户之声', icon: MessagesSquare, eyebrow: 'USER VOICE', nav: true },
+    meta: { titleKey: 'nav.feedback', icon: MessagesSquare, eyebrow: 'USER VOICE', nav: true },
   },
   {
     // No permission: every signed-in user can read the manual and the FAQ.
     path: '/help',
     name: 'help',
     component: () => import('./views/HelpView.vue'),
-    meta: { title: '帮助文档', icon: BookOpen, eyebrow: 'HELP CENTER', nav: true },
+    meta: { titleKey: 'nav.help', icon: BookOpen, eyebrow: 'HELP CENTER', nav: true },
   },
   { path: '/:pathMatch(.*)*', redirect: '/' },
 ]
@@ -178,5 +186,7 @@ router.beforeEach(async (to) => {
 })
 
 router.afterEach((to) => {
-  document.title = to.meta.title ? `${to.meta.title} · CCMAX MANAGER` : 'CCMAX MANAGER'
+  document.title = to.meta.titleKey
+    ? t('nav.documentTitle', { title: t(to.meta.titleKey) })
+    : t('nav.documentTitleFallback')
 })

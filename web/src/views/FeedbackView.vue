@@ -1,20 +1,18 @@
 <template>
   <PageHead
     eyebrow="USER VOICE"
-    title="用户之声"
-    :description="
-      canManage
-        ? '大家在使用中遇到的问题和建议。在这里查看、回复并标记处理进度。'
-        : '使用中遇到的问题和想法都可以告诉我们。这里能看到你提交过的反馈、处理进度和回复。'
-    "
+    :title="t('feedback.title')"
+    :description="canManage ? t('feedback.descManage') : t('feedback.descSelf')"
   >
-    <el-button type="primary" @click="openFeedback()"><MessageSquarePlus :size="15" />提交反馈</el-button>
+    <el-button type="primary" @click="openFeedback()"
+      ><MessageSquarePlus :size="15" />{{ t('feedback.submit') }}</el-button
+    >
   </PageHead>
   <el-alert v-if="error" :title="error" type="error" show-icon :closable="false" />
 
   <section class="voice-panel">
     <div class="voice-toolbar">
-      <div class="voice-status" role="tablist" aria-label="按状态筛选">
+      <div class="voice-status" role="tablist" :aria-label="t('feedback.ui.filterStatusAria')">
         <button
           type="button"
           role="tab"
@@ -23,7 +21,7 @@
           data-status=""
           @click="setStatus('')"
         >
-          全部 <b>{{ totalAll }}</b>
+          {{ t('common.all') }} <b>{{ totalAll }}</b>
         </button>
         <button
           v-for="s in feedbackStatuses"
@@ -35,19 +33,25 @@
           :data-status="s.value"
           @click="setStatus(s.value)"
         >
-          {{ s.label }} <b>{{ counts[s.value] ?? 0 }}</b>
+          {{ t(`feedback.statuses.${s.value}`) }} <b>{{ counts[s.value] ?? 0 }}</b>
         </button>
       </div>
       <div class="voice-filters">
-        <el-select v-model="kind" placeholder="全部类型" clearable aria-label="按类型筛选" @change="reload">
-          <el-option label="全部类型" value="" />
-          <el-option v-for="k in feedbackKinds" :key="k.value" :label="k.label" :value="k.value" />
+        <el-select
+          v-model="kind"
+          :placeholder="t('feedback.allTypes')"
+          clearable
+          :aria-label="t('feedback.ui.filterTypeAria')"
+          @change="reload"
+        >
+          <el-option :label="t('feedback.allTypes')" value="" />
+          <el-option v-for="k in feedbackKinds" :key="k.value" :label="t(k.labelKey)" :value="k.value" />
         </el-select>
         <el-input
           v-model="keyword"
           clearable
-          placeholder="搜索标题、内容或提交人"
-          aria-label="搜索反馈"
+          :placeholder="t('feedback.searchPlaceholder')"
+          :aria-label="t('feedback.ui.searchAria')"
           @keyup.enter="reload"
           @clear="reload"
         />
@@ -68,23 +72,22 @@
           <span v-if="canManage || !item.mine">{{ item.username }}</span>
           <time :datetime="item.created_at">{{ formatDateTime(item.created_at) }}</time>
           <span v-if="item.page"
-            >页面 <code>{{ item.page }}</code></span
+            >{{ t('feedback.ui.metaPage') }} <code>{{ item.page }}</code></span
           >
           <span v-if="item.context.error_code"
-            >错误码 <code>{{ item.context.error_code }}</code></span
+            >{{ t('feedback.ui.metaErrorCode') }} <code>{{ item.context.error_code }}</code></span
           >
           <span v-if="item.context.request_id"
-            >请求编号 <code>{{ item.context.request_id }}</code></span
+            >{{ t('feedback.ui.metaRequestId') }} <code>{{ item.context.request_id }}</code></span
           >
           <span v-if="canManage && item.app_version"
-            >版本 <code>{{ item.app_version }}</code></span
+            >{{ t('feedback.ui.metaVersion') }} <code>{{ item.app_version }}</code></span
           >
         </div>
         <div v-if="item.reply" class="voice-reply">
           <span
-            >{{ item.handled_by || '管理员' }} 的回复<template v-if="item.handled_at"
-              >，{{ formatDateTime(item.handled_at) }}</template
-            ></span
+            >{{ t('feedback.ui.adminReply', { name: item.handled_by || t('feedback.ui.adminDefault') })
+            }}<template v-if="item.handled_at">，{{ formatDateTime(item.handled_at) }}</template></span
           >
           <p>{{ item.reply }}</p>
         </div>
@@ -92,40 +95,47 @@
         <template v-if="canManage">
           <div v-if="editing === item.id" class="voice-handle">
             <label>
-              <span>状态</span>
-              <el-select v-model="draft.status" aria-label="处理状态">
-                <el-option v-for="s in feedbackStatuses" :key="s.value" :label="s.label" :value="s.value" />
+              <span>{{ t('feedback.ui.statusLabel') }}</span>
+              <el-select v-model="draft.status" :aria-label="t('feedback.ui.statusLabel')">
+                <el-option
+                  v-for="s in feedbackStatuses"
+                  :key="s.value"
+                  :label="t(`feedback.statuses.${s.value}`)"
+                  :value="s.value"
+                />
               </el-select>
             </label>
             <label class="grow">
-              <span>回复（提交人可以看到）</span>
+              <span>{{ t('feedback.ui.replyLabel') }}</span>
               <el-input
                 v-model="draft.reply"
                 type="textarea"
                 :rows="3"
                 maxlength="1000"
                 show-word-limit
-                placeholder="说明原因、进展或解决办法"
+                :placeholder="t('feedback.ui.replyPlaceholder')"
               />
             </label>
             <p v-if="saveError" class="voice-save-error" role="alert">{{ saveError }}</p>
             <div class="voice-handle-actions">
-              <el-button :disabled="saving" @click="editing = ''">取消</el-button>
-              <el-button type="primary" :loading="saving" @click="save(item)">保存处理结果</el-button>
+              <el-button :disabled="saving" @click="editing = ''">{{ t('common.cancel') }}</el-button>
+              <el-button type="primary" :loading="saving" @click="save(item)">{{
+                t('feedback.ui.saveResult')
+              }}</el-button>
             </div>
           </div>
           <el-button v-else text type="primary" class="voice-handle-open" data-handle @click="startHandling(item)">
-            {{ item.reply || item.status !== 'open' ? '修改处理结果' : '处理' }}
+            {{ item.reply || item.status !== 'open' ? t('feedback.ui.editHandle') : t('feedback.ui.handle') }}
           </el-button>
         </template>
       </li>
     </ul>
     <div v-else-if="!error" class="voice-empty">
-      <template v-if="loading">正在读取…</template>
-      <template v-else-if="filtered">没有符合条件的反馈。</template>
+      <template v-if="loading">{{ t('common.loadingRead') }}</template>
+      <template v-else-if="filtered">{{ t('feedback.ui.noMatch') }}</template>
       <template v-else>
-        <strong>还没有反馈</strong>
-        <span>使用中遇到问题或有想法，点右上角「提交反馈」，或者点页面顶部的「反馈」按钮。</span>
+        <strong>{{ t('feedback.ui.emptyTitle') }}</strong>
+        <span>{{ t('feedback.ui.emptyHint') }}</span>
       </template>
     </div>
 
@@ -143,6 +153,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { MessageSquarePlus } from 'lucide-vue-next'
 import PageHead from '../components/PageHead.vue'
 import { api, errorMessage } from '../api'
@@ -151,6 +162,7 @@ import { feedbackChanged, openFeedback, refreshFeedbackSummary } from '../compos
 import { feedbackKindLabel, feedbackKinds, feedbackStatusOf, feedbackStatuses } from '../model/feedback'
 import { formatDateTime } from '../utils/format'
 
+const { t } = useI18n()
 const pageSize = 20
 const items = ref<Feedback[]>([])
 const counts = ref<Partial<Record<FeedbackStatus, number>>>({})

@@ -1,13 +1,17 @@
 <template>
-  <PageHead :eyebrow="route.meta.eyebrow || 'WORKSPACE'" :title="route.meta.title" :description="config.description">
+  <PageHead
+    :eyebrow="route.meta.eyebrow || 'WORKSPACE'"
+    :title="route.meta.titleKey ? t(route.meta.titleKey) : ''"
+    :description="t(config.description)"
+  >
     <el-button v-if="listKey === 'accounts' && reconcileConnection" @click="reconcileOpen = true"
-      ><ListChecks :size="16" />平台对账</el-button
+      ><ListChecks :size="16" />{{ t('list.reconcile') }}</el-button
     >
     <el-button v-if="listKey === 'accounts' && canImportAccounts" @click="openImport"
-      ><FileJson :size="16" />JSON 导入</el-button
+      ><FileJson :size="16" />{{ t('list.jsonImport') }}</el-button
     >
     <el-button v-if="createLabel && canCreate" type="primary" @click="openCreate"
-      ><Plus :size="16" />{{ createLabel }}</el-button
+      ><Plus :size="16" />{{ t(createLabel) }}</el-button
     >
   </PageHead>
   <el-alert v-if="page.error.value" :title="page.error.value" type="error" show-icon @close="page.error.value = ''" />
@@ -15,7 +19,12 @@
   <OAuthSettingsPanel v-if="listKey === 'proxies' && can('oauth.settings.view')" @changed="page.load" />
   <div class="list-workspace panel" :class="{ 'platform-monitor': listKey === 'accounts' }">
     <div class="list-heading">
-      <div v-if="page.statusTabs.value" class="status-tabs" role="tablist" aria-label="账号状态">
+      <div
+        v-if="page.statusTabs.value"
+        class="status-tabs"
+        role="tablist"
+        :aria-label="t('list.accountStatusTabsAria')"
+      >
         <button
           v-for="tab in accountStatusTabs"
           :key="tab.key"
@@ -26,15 +35,17 @@
           :aria-selected="page.statusTab.value === tab.key"
           @click="page.setStatusTab(tab.key)"
         >
-          {{ tab.label }}<span class="tab-count">{{ page.tabCounts.value[tab.key] }}</span>
+          {{ t(tab.label) }}<span class="tab-count">{{ page.tabCounts.value[tab.key] }}</span>
         </button>
       </div>
       <div v-else>
         <span class="heading-icon small"><component :is="headingIcon" :size="18" /></span>
-        <h2>{{ config.name }}</h2>
+        <h2>{{ t(config.name) }}</h2>
         <span class="count-badge">{{ page.total.value }}</span>
       </div>
-      <el-button text :loading="page.loading.value" @click="page.load"><RefreshCw :size="15" />刷新</el-button>
+      <el-button text :loading="page.loading.value" @click="page.load"
+        ><RefreshCw :size="15" />{{ t('list.refresh') }}</el-button
+      >
     </div>
     <ListFilters
       v-model:draft-query="page.draftQuery.value"
@@ -70,7 +81,7 @@
     />
     <div v-else class="table-scroll">
       <el-table v-loading="page.loading.value" :data="page.pagedItems.value" row-key="id">
-        <el-table-column :label="identityLabel" :min-width="220">
+        <el-table-column :label="t(identityLabel)" :min-width="220">
           <template #default="{ row }">
             <div class="primary-cell">
               <span v-if="listKey === 'proxies'" class="record-icon"><Network :size="17" /></span>
@@ -84,7 +95,7 @@
         <el-table-column
           v-for="column in config.columns"
           :key="column.field"
-          :label="column.label"
+          :label="t(column.label)"
           :min-width="column.minWidth"
           :width="column.width"
           show-overflow-tooltip
@@ -100,46 +111,48 @@
               v-else-if="column.format === 'boolean'"
               :type="row[column.field] ? 'success' : 'info'"
               effect="plain"
-              >{{ row[column.field] ? '已配置' : '未配置' }}</el-tag
+              >{{ row[column.field] ? t('common.configured') : t('common.notConfigured') }}</el-tag
             >
             <span
               v-else-if="column.field === 'proxy_id'"
               :class="row.proxy_host || row.proxy_id ? 'bound-proxy' : 'muted'"
-              :title="row.proxy_host ? String(row.proxy_host) : row.proxy_id ? '代理记录不可用' : ''"
-              >{{ row.proxy_host || (row.proxy_id ? '代理不可用' : '未绑定') }}</span
+              :title="
+                row.proxy_host ? String(row.proxy_host) : row.proxy_id ? t('list.cell.proxyRecordUnavailable') : ''
+              "
+              >{{ row.proxy_host || (row.proxy_id ? t('list.cell.proxyMissing') : t('list.cell.proxyUnbound')) }}</span
             >
             <span v-else>{{ cellText(row, column) }}</span>
           </template>
         </el-table-column>
-        <el-table-column v-if="listKey === 'proxies'" label="所属用户" min-width="120">
+        <el-table-column v-if="listKey === 'proxies'" :label="t('list.cell.owner')" min-width="120">
           <template #default="{ row }">
             <span v-if="ownerLabel(row)">{{ ownerLabel(row) }}</span>
-            <span v-else class="muted">{{ isAdmin ? '未分配' : '—' }}</span>
+            <span v-else class="muted">{{ isAdmin ? t('common.unassigned') : t('common.none') }}</span>
           </template>
         </el-table-column>
-        <el-table-column v-if="listKey === 'proxies'" label="最近本机检测" min-width="220">
+        <el-table-column v-if="listKey === 'proxies'" :label="t('list.cell.latestCheck')" min-width="220">
           <template #default="{ row }">
             <div v-if="row.latest_check" class="primary-cell">
               <div>
                 <el-tag :type="row.latest_check.ok ? 'success' : 'warning'" effect="plain">{{
-                  row.latest_check.ok ? '本机可达' : '本机检测失败'
+                  row.latest_check.ok ? t('list.cell.reachable') : t('list.cell.checkFailed')
                 }}</el-tag>
                 <small
                   >{{ routeLabel(row.latest_check.route_mode) }} ·
-                  {{ row.latest_check.exit_ip || '出口 IP 未获取' }}</small
+                  {{ row.latest_check.exit_ip || t('list.cell.exitIpMissing') }}</small
                 >
                 <small>{{ formatDateTime(row.latest_check.checked_at) }}</small>
               </div>
             </div>
-            <span v-else class="muted">尚未检测</span>
+            <span v-else class="muted">{{ t('list.cell.notChecked') }}</span>
           </template>
         </el-table-column>
-        <el-table-column v-if="listKey === 'jobs'" label="结果" min-width="200" show-overflow-tooltip>
+        <el-table-column v-if="listKey === 'jobs'" :label="t('list.cell.result')" min-width="200" show-overflow-tooltip>
           <template #default="{ row }">
             <span v-if="row.code" :title="String(row.code)">{{
               outcomeText(row as { code?: string; message?: string })
             }}</span
-            ><span v-else class="muted">—</span>
+            ><span v-else class="muted">{{ t('common.none') }}</span>
           </template>
         </el-table-column>
         <el-table-column
@@ -152,7 +165,7 @@
                 isAdmin)) ||
             (listKey === 'connections' && (can('connections.update') || can('connections.delete')))
           "
-          label="操作"
+          :label="t('common.actions')"
           :width="isAdmin ? 220 : 170"
           class-name="actions-column"
           fixed="right"
@@ -167,26 +180,31 @@
                   :disabled="!row.enabled || !!testingProxy"
                   :loading="testingProxy === row.id"
                   @click="testProxy(row)"
-                  >检测</el-button
+                  >{{ t('list.cell.test') }}</el-button
                 >
-                <el-button v-if="isAdmin" text @click="openAssignProxy(row)">分配</el-button>
-                <el-button v-if="can('proxies.update') && owns(row.created_by_user_id)" text @click="openEditProxy(row)"
-                  >编辑</el-button
+                <el-button v-if="isAdmin" text @click="openAssignProxy(row)">{{ t('common.assign') }}</el-button>
+                <el-button
+                  v-if="can('proxies.update') && owns(row.created_by_user_id)"
+                  text
+                  @click="openEditProxy(row)"
+                  >{{ t('common.edit') }}</el-button
                 >
                 <el-dropdown trigger="click" placement="bottom-end" @command="(cmd: string) => proxyCommand(cmd, row)">
-                  <el-button text class="row-more" title="更多操作"><MoreHorizontal :size="16" /></el-button>
+                  <el-button text class="row-more" :title="t('common.moreActions')"
+                    ><MoreHorizontal :size="16"
+                  /></el-button>
                   <template #dropdown>
                     <el-dropdown-menu>
-                      <el-dropdown-item command="details">检测记录</el-dropdown-item>
+                      <el-dropdown-item command="details">{{ t('list.cell.checkHistory') }}</el-dropdown-item>
                       <el-dropdown-item v-if="can('proxies.update') && owns(row.created_by_user_id)" command="toggle">{{
-                        row.enabled ? '停用' : '启用'
+                        row.enabled ? t('common.disabled') : t('common.enabled')
                       }}</el-dropdown-item>
                       <el-dropdown-item
                         v-if="can('proxies.delete') && owns(row.created_by_user_id)"
                         command="delete"
                         divided
                         class="row-danger"
-                        >删除</el-dropdown-item
+                        >{{ t('common.delete') }}</el-dropdown-item
                       >
                     </el-dropdown-menu>
                   </template>
@@ -194,12 +212,12 @@
               </div>
             </template>
             <template v-else>
-              <el-button v-if="can('connections.update')" text type="primary" @click="openEditConnection(row)"
-                >修改</el-button
-              >
-              <el-button v-if="can('connections.delete')" text type="danger" @click="removeConnection(row)"
-                >删除</el-button
-              >
+              <el-button v-if="can('connections.update')" text type="primary" @click="openEditConnection(row)">{{
+                t('common.modify')
+              }}</el-button>
+              <el-button v-if="can('connections.delete')" text type="danger" @click="removeConnection(row)">{{
+                t('common.delete')
+              }}</el-button>
             </template>
           </template>
         </el-table-column>
@@ -209,12 +227,20 @@
               <SearchX v-if="page.hasConditions.value" :size="27" /><component :is="headingIcon" v-else :size="27" />
             </div>
             <strong>{{
-              page.hasConditions.value ? '没有匹配的结果' : page.loading.value ? '正在加载…' : '暂无' + config.name
+              page.hasConditions.value
+                ? t('list.empty.noMatch')
+                : page.loading.value
+                  ? t('common.loadingData')
+                  : t('list.empty.noData', { name: t(config.name) })
             }}</strong>
-            <p>{{ page.hasConditions.value ? '尝试减少筛选条件，或更换关键词。' : emptyHint }}</p>
-            <el-button v-if="page.hasConditions.value" @click="page.resetFilters">清除筛选</el-button>
+            <p>
+              {{ page.hasConditions.value ? t('list.empty.noMatchHint') : t(emptyHint) }}
+            </p>
+            <el-button v-if="page.hasConditions.value" @click="page.resetFilters">{{
+              t('common.clearFilters')
+            }}</el-button>
             <el-button v-else-if="createLabel && canCreate" type="primary" plain @click="openCreate"
-              ><Plus :size="15" />{{ createLabel }}</el-button
+              ><Plus :size="15" />{{ t(createLabel) }}</el-button
             >
           </div>
         </template>
@@ -222,9 +248,11 @@
     </div>
     <div class="list-footer">
       <span>
-        {{ page.hasConditions.value ? '匹配' : '共' }} <strong>{{ page.total.value }}</strong> 条
+        {{ page.hasConditions.value ? t('list.pagination.matched') : t('list.pagination.total') }}
+        <strong>{{ page.total.value }}</strong
+        >{{ t('list.pagination.items') }}
         <span v-if="page.hasConditions.value && !page.serverPaged.value">
-          / 已加载 {{ page.items.value.length }} 条</span
+          {{ t('list.pagination.loaded', { n: page.items.value.length }) }}</span
         >
       </span>
       <el-pagination
@@ -291,6 +319,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessageBox } from 'element-plus'
 import { FileJson, Plus, RefreshCw, Network, UsersRound, ListChecks, SearchX, MoreHorizontal } from 'lucide-vue-next'
@@ -327,17 +356,18 @@ import type {
   User,
 } from '../types/api'
 
+const { t, te } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const { can, canOnboard, onboardAllowed, onboardBlockedMessage, owns, user, check } = useSession()
 const isAdmin = computed(() => !!user.value?.is_admin)
 const listKey = computed(() => route.meta.list || 'accounts')
 const accountStatusTabs: { key: AccountStatusTab; label: string }[] = [
-  { key: 'all', label: '全部' },
-  { key: 'using', label: '使用中' },
-  { key: 'offline', label: '已下线' },
-  { key: 'ban', label: '已封禁' },
-  { key: 'abnormal', label: '异常' },
+  { key: 'all', label: 'list.statusTab.all' },
+  { key: 'using', label: 'list.statusTab.using' },
+  { key: 'offline', label: 'list.statusTab.offline' },
+  { key: 'ban', label: 'list.statusTab.ban' },
+  { key: 'abnormal', label: 'list.statusTab.abnormal' },
 ]
 const canCreate = computed(
   () =>
@@ -346,7 +376,7 @@ const canCreate = computed(
     (listKey.value === 'connections' && can('connections.create')),
 )
 const canImportAccounts = computed(() => can('accounts.import') && onboardAllowed())
-const ownerChoices = ref<Choice[]>([{ label: '未分配', value: 'unassigned' }])
+const ownerChoices = ref<Choice[]>([{ label: 'common.unassigned', value: 'unassigned' }])
 const config = computed(() => {
   const base = listConfigs[listKey.value] || listConfigs.accounts!
   const filters = base.filters
@@ -370,7 +400,7 @@ async function loadOwnerChoices() {
         label: u.nickname ? `${u.nickname}（${u.username}）` : u.username,
         value: u.id,
       }))
-    ownerChoices.value = [{ label: '未分配', value: 'unassigned' }, ...users]
+    ownerChoices.value = [{ label: 'common.unassigned', value: 'unassigned' }, ...users]
   } catch {
     // Keep the unassigned option; filter still works for that case.
   }
@@ -397,7 +427,7 @@ async function refreshOnboardingProxies() {
   try {
     await loadLookups()
   } catch (e) {
-    feedback(errorMessage(e, '代理已保存，但列表刷新失败，请稍后刷新'), 'warning')
+    feedback(errorMessage(e, t('list.toast.proxySavedRefreshFailed')), 'warning')
   }
 }
 let currentItems: () => ListRow[] = () => []
@@ -422,26 +452,29 @@ function applySearch() {
   page.error.value = problem
 }
 
-const createLabel = computed(
-  () => ({ accounts: '新建账号', proxies: '新增代理', connections: '新建连接' })[listKey.value] || '',
-)
-const emptyHint = computed(
-  () =>
-    ({ accounts: '新建账号或通过 JSON 导入，开始管理库存。', proxies: '添加第一条代理，统一管理和检测出口。' })[
-      listKey.value
-    ] || '有数据后将在这里显示。',
-)
+const createLabel = computed(() => {
+  const key = {
+    accounts: 'list.create.accounts',
+    proxies: 'list.create.proxies',
+    connections: 'list.create.connections',
+  }[listKey.value]
+  return key || ''
+})
+const emptyHint = computed(() => {
+  const key = { accounts: 'list.emptyHint.accounts', proxies: 'list.emptyHint.proxies' }[listKey.value]
+  return key || 'list.emptyHint.default'
+})
 const headingIcon = computed(() =>
   listKey.value === 'proxies' ? Network : listKey.value === 'accounts' ? UsersRound : ListChecks,
 )
 const identityLabel = computed(
   () =>
     ({
-      accounts: '账号 / 资源 ID',
-      proxies: '代理 / 资源 ID',
-      jobs: '任务 ID',
-      connections: '连接名称 / ID',
-      audit: '事件 ID',
+      accounts: 'list.identity.accounts',
+      proxies: 'list.identity.proxies',
+      jobs: 'list.identity.jobs',
+      connections: 'list.identity.connections',
+      audit: 'list.identity.audit',
     })[listKey.value] || 'ID',
 )
 
@@ -459,9 +492,15 @@ function identity(row: ListRow): string {
   }
 }
 function statusText(field: string, value: unknown) {
-  if (field === 'archived') return value ? '已归档' : '正常库存'
-  if (field === 'enabled') return value ? '启用' : '停用'
-  return states[String(value)] || String(value || '—')
+  if (field === 'archived') return value ? t('list.cell.archived.true') : t('list.cell.archived.false')
+  if (field === 'enabled') return value ? t('common.enabled') : t('common.disabled')
+  if (field === 'platform_status') {
+    const key = `list.platformStatus.${String(value)}`
+    return te(key) ? t(key) : String(value || t('common.none'))
+  }
+  const stateKey = states[String(value)]
+  if (stateKey) return t(stateKey)
+  return String(value || t('common.none'))
 }
 function statusType(field: string, value: unknown): 'success' | 'info' | 'warning' | 'danger' {
   if (field === 'archived') return value ? 'info' : 'success'
@@ -476,15 +515,20 @@ function statusType(field: string, value: unknown): 'success' | 'info' | 'warnin
 }
 function cellText(row: ListRow, column: Column) {
   const value = (row as Record<string, unknown>)[column.field]
-  if (!hasValue(value)) return listKey.value === 'audit' ? '—' : '未同步'
+  if (!hasValue(value)) return listKey.value === 'audit' ? t('common.none') : t('common.notSynced')
   if (column.format === 'plan') return planLabel(value)
   if (column.format === 'date') return formatDateTime(value)
   if (column.format === 'money') return formatMoneyFen(value)
   if (column.format === 'usd') return formatUsd(String(value))
   if (column.field === 'success_rate_percent') return formatPercent(value)
-  return value === 'account.submit' ? '账号上传' : String(value)
+  return value === 'account.submit' ? t('list.cell.kindAccountSubmit') : String(value)
 }
-const routeLabel = (mode: string) => (mode === 'upstream' ? '前置代理' : mode === 'direct' ? '直连 / TUN' : '历史检测')
+const routeLabel = (mode: string) =>
+  mode === 'upstream'
+    ? t('list.routeMode.upstream')
+    : mode === 'direct'
+      ? t('list.routeMode.direct')
+      : t('list.routeMode.legacy')
 
 // ---- accounts ----
 const selectedAccount = ref<Account | null>(null)
@@ -554,13 +598,16 @@ function openAssignProxy(row: ListRow) {
   assignOpen.value = true
 }
 async function onAssigned(result: { userId: string; message?: string }) {
-  feedback(result.message || (result.userId ? '已分配给用户' : '已取消分配（仅管理员可见）'), 'success')
+  feedback(
+    result.message || (result.userId ? t('list.toast.assignedToUser') : t('list.toast.unassignedAdminOnly')),
+    'success',
+  )
   await page.load()
 }
 function onPlatformProfileSaved(result: PlatformProfileResult) {
   actionMessage.value = result.verified
-    ? '平台资料已修改：' + result.changed.join('、')
-    : '平台已接受修改，但未能立即核对' + (result.hint ? '：' + result.hint : '')
+    ? t('list.platformProfile.verified', { fields: result.changed.join('、') })
+    : t('list.platformProfile.accepted', { hint: result.hint ? '：' + result.hint : '' })
   void page.load()
 }
 function selectAccount(row: Account) {
@@ -586,28 +633,28 @@ async function completeAccount(row: Account, connectionId?: string) {
 }
 // The wizard stays open for the next account; refresh the list behind it.
 async function onAccountSubmitted() {
-  feedback('账号已提交，等待平台处理。可在账号卡片查看上号结果。', 'info')
+  feedback(t('list.toast.accountSubmitted'), 'info')
   await page.load()
 }
 async function onAccountSaved(result: OnboardResult) {
   forceReauth.value = false
-  feedback('账号已提交，等待平台处理。可在账号卡片查看上号结果。', 'info')
+  feedback(t('list.toast.accountSubmitted'), 'info')
   await page.load()
   selectedAccount.value = accountsAll.value.find((row) => row.id === result.account_id) || null
   deliveryOpen.value = !!selectedAccount.value
 }
 async function onAccountReauthorized() {
   forceReauth.value = false
-  feedback('凭证已更新并推送到平台，状态将在下次同步后刷新。', 'success')
+  feedback(t('list.toast.credentialsUpdated'), 'success')
   await page.load()
 }
 async function onAccountDeleted() {
   selectedAccount.value = null
-  feedback('账号已删除', 'success')
+  feedback(t('list.toast.accountDeleted'), 'success')
   await page.load()
 }
 async function onImported(result: ImportResult) {
-  feedback(`导入完成：创建 ${result.created} 条，跳过 ${result.skipped} 条`, 'success')
+  feedback(t('list.toast.importDone', { created: result.created, skipped: result.skipped }), 'success')
   await page.load()
 }
 
@@ -630,10 +677,10 @@ async function proxyCommand(cmd: string, row: ListRow) {
         method: 'PATCH',
         body: JSON.stringify({ enabled: !p.enabled, expected_version: p.version }),
       })
-      feedback(p.enabled ? '代理已停用' : '代理已启用', 'success')
+      feedback(p.enabled ? t('list.toast.proxyDisabled') : t('list.toast.proxyEnabled'), 'success')
       await page.load()
     } catch (e) {
-      feedback(errorMessage(e, '操作失败'), 'error')
+      feedback(errorMessage(e, t('common.operationFailed')), 'error')
     }
   } else if (cmd === 'delete') {
     await removeProxy(row)
@@ -643,19 +690,19 @@ async function removeProxy(row: ListRow) {
   const p = row as unknown as Proxy
   try {
     await ElMessageBox.confirm(
-      `确定删除代理“${p.name || p.host}”？检测记录会一并删除；仍被账号绑定的代理无法删除。`,
-      '删除代理',
-      { type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消' },
+      t('list.confirm.deleteProxy.message', { name: p.name || p.host }),
+      t('list.confirm.deleteProxy.title'),
+      { type: 'warning', confirmButtonText: t('common.delete'), cancelButtonText: t('common.cancel') },
     )
   } catch {
     return
   }
   try {
     await api('/proxies/' + p.id, { method: 'DELETE' })
-    feedback('代理已删除', 'success')
+    feedback(t('list.toast.proxyDeleted'), 'success')
     await page.load()
   } catch (e) {
-    feedback(errorMessage(e, '删除失败'), 'error')
+    feedback(errorMessage(e, t('common.deleteFailed')), 'error')
   }
 }
 async function testProxy(row: ListRow) {
@@ -668,7 +715,7 @@ async function testProxy(row: ListRow) {
   }
 }
 async function onProxySaved(updated: boolean) {
-  feedback(updated ? '代理已更新' : '代理已添加', 'success')
+  feedback(updated ? t('list.toast.proxyUpdated') : t('list.toast.proxyAdded'), 'success')
   await page.load()
 }
 
@@ -680,26 +727,30 @@ function openEditConnection(row: ListRow) {
   connectionFormOpen.value = true
 }
 async function onConnectionSaved(updated: boolean) {
-  feedback(updated ? '平台连接已更新' : '平台连接已创建', 'success')
+  feedback(updated ? t('list.toast.connectionUpdated') : t('list.toast.connectionCreated'), 'success')
   await page.load()
 }
 async function removeConnection(row: ListRow) {
   const c = row as unknown as PlatformConnection
   try {
-    await ElMessageBox.confirm(`确定删除平台连接“${c.name || c.base_url}”？删除后不可恢复。`, '删除平台连接', {
-      type: 'warning',
-      confirmButtonText: '删除',
-      cancelButtonText: '取消',
-    })
+    await ElMessageBox.confirm(
+      t('list.confirm.deleteConnection.message', { name: c.name || c.base_url }),
+      t('list.confirm.deleteConnection.title'),
+      {
+        type: 'warning',
+        confirmButtonText: t('common.delete'),
+        cancelButtonText: t('common.cancel'),
+      },
+    )
   } catch {
     return
   }
   try {
     await api('/platform-connections/' + c.id, { method: 'DELETE' })
-    feedback('平台连接已删除', 'success')
+    feedback(t('list.toast.connectionDeleted'), 'success')
     await page.load()
   } catch (e) {
-    feedback(errorMessage(e, '删除失败'), 'error')
+    feedback(errorMessage(e, t('common.deleteFailed')), 'error')
   }
 }
 

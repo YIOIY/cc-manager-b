@@ -2,99 +2,120 @@
   <el-dialog
     :model-value="modelValue"
     :title="
-      '修改平台资料 · ' +
-      (shortPlatformAlias(account?.platform?.alias) || account?.platform?.alias || account?.account || '')
+      t('components.platformProfile.title', {
+        name: shortPlatformAlias(account?.platform?.alias) || account?.platform?.alias || account?.account || '',
+      })
     "
     width="640px"
     destroy-on-close
     @update:model-value="emit('update:modelValue', $event)"
   >
-    <p class="profile-dialog-lead">
-      改动会直接写入供应商平台，密码、凭证、标签与代理不受影响；提交后本地资料同步跟平台保持一致。
-    </p>
+    <p class="profile-dialog-lead">{{ t('components.platformProfile.lead') }}</p>
     <template v-if="step === 1">
       <el-form label-width="110px" @submit.prevent>
-        <el-form-item label="套餐">
-          <el-select v-model="form.plan" placeholder="选择套餐" filterable :loading="plansLoading">
+        <el-form-item :label="t('list.columns.plan')">
+          <el-select v-model="form.plan" :placeholder="t('list.columns.plan')" filterable :loading="plansLoading">
             <el-option v-for="p in planOptions" :key="p.value" :label="p.label" :value="p.value" />
           </el-select>
         </el-form-item>
-        <el-form-item label="注册日期"
+        <el-form-item :label="t('components.platformProfile.registerDate')"
           ><el-date-picker v-model="form.register_time" value-format="YYYY-MM-DD" placeholder="YYYY-MM-DD"
         /></el-form-item>
-        <el-form-item label="套餐开始日期"
+        <el-form-item :label="t('components.platformProfile.planStart')"
           ><el-date-picker v-model="form.plan_start_time" value-format="YYYY-MM-DD" placeholder="YYYY-MM-DD"
         /></el-form-item>
-        <el-form-item label="套餐结束日期"
+        <el-form-item :label="t('components.platformProfile.planEnd')"
           ><el-date-picker v-model="form.plan_end_time" value-format="YYYY-MM-DD" placeholder="YYYY-MM-DD"
         /></el-form-item>
-        <el-form-item label="注册地区"><el-input v-model="form.register_location" placeholder="如 US" /></el-form-item>
-        <el-form-item label="余量"
+        <el-form-item :label="t('list.columns.registerLocation')"
+          ><el-input
+            v-model="form.register_location"
+            :placeholder="t('components.platformProfile.locationPlaceholder')"
+        /></el-form-item>
+        <el-form-item :label="t('components.platformProfile.balance')"
           ><el-input-number v-model="balance" :min="0" :max="100" :precision="0" controls-position="right"
         /></el-form-item>
-        <el-form-item label="支付方式"
-          ><el-input v-model="form.payment_method" placeholder="如 google_pay"
+        <el-form-item :label="t('components.platformProfile.paymentMethod')"
+          ><el-input v-model="form.payment_method" :placeholder="t('components.platformProfile.paymentPlaceholder')"
         /></el-form-item>
-        <el-form-item label="注册设备"><el-input v-model="form.register_device" placeholder="如 Mac" /></el-form-item>
-        <el-form-item label="充值日期"
-          ><el-date-picker v-model="form.recharge_time" value-format="YYYY-MM-DD" placeholder="可留空" clearable
+        <el-form-item :label="t('components.platformProfile.registerDevice')"
+          ><el-input v-model="form.register_device" :placeholder="t('components.platformProfile.devicePlaceholder')"
         /></el-form-item>
-        <el-form-item label="质保期"
-          ><el-input v-model="form.warranty_period" placeholder="可留空，如 1"
+        <el-form-item :label="t('components.platformProfile.rechargeDate')"
+          ><el-date-picker
+            v-model="form.recharge_time"
+            value-format="YYYY-MM-DD"
+            :placeholder="t('components.platformProfile.optionalDate')"
+            clearable
         /></el-form-item>
-        <el-form-item label="备注"><el-input v-model="form.remark" type="textarea" :rows="2" /></el-form-item>
+        <el-form-item :label="t('components.platformProfile.warranty')"
+          ><el-input v-model="form.warranty_period" :placeholder="t('components.platformProfile.optionalWarranty')"
+        /></el-form-item>
+        <el-form-item :label="t('components.platformProfile.remark')"
+          ><el-input v-model="form.remark" type="textarea" :rows="2"
+        /></el-form-item>
       </el-form>
       <div class="profile-dialog-tools">
-        <el-button text type="primary" @click="fillFromLocal">用本地资料填充</el-button>
-        <span v-if="localFilled" class="profile-dialog-hint">已用本地账号的套餐、日期与注册地区覆盖表单</span>
+        <el-button text type="primary" @click="fillFromLocal">{{
+          t('components.platformProfile.fillFromLocal')
+        }}</el-button>
+        <span v-if="localFilled" class="profile-dialog-hint">{{ t('components.platformProfile.localFilled') }}</span>
       </div>
     </template>
     <template v-else>
       <table v-if="changes.length" class="profile-compare">
         <thead>
           <tr>
-            <th>字段</th>
-            <th>平台当前</th>
-            <th>新值</th>
+            <th>{{ t('components.platformProfile.colField') }}</th>
+            <th>{{ t('components.platformProfile.colBefore') }}</th>
+            <th>{{ t('components.platformProfile.colAfter') }}</th>
           </tr>
         </thead>
         <tbody>
           <tr v-for="c in changes" :key="c.key" :data-compare="c.key">
             <td>{{ c.label }}</td>
-            <td>{{ c.before || '（空）' }}</td>
-            <td>{{ c.after || '（空）' }}</td>
+            <td>{{ c.before || t('components.platformProfile.empty') }}</td>
+            <td>{{ c.after || t('components.platformProfile.empty') }}</td>
           </tr>
         </tbody>
       </table>
-      <div v-else class="profile-dialog-hint">没有改动，无需提交。</div>
-      <p v-if="changes.length" class="profile-dialog-hint">提交后无法撤销；平台会整条覆盖资料字段。</p>
+      <div v-else class="profile-dialog-hint">{{ t('components.platformProfile.noChanges') }}</div>
+      <p v-if="changes.length" class="profile-dialog-hint">{{ t('components.platformProfile.irreversible') }}</p>
     </template>
     <el-alert v-if="conflict" :title="conflict" type="warning" :closable="false" show-icon />
-    <ErrorNotice v-else-if="notice" :error="notice" fallback="提交失败" closable @close="notice = null" />
+    <ErrorNotice
+      v-else-if="notice"
+      :error="notice"
+      :fallback="t('components.platformProfile.submitFailed')"
+      closable
+      @close="notice = null"
+    />
     <template #footer>
-      <el-button @click="emit('update:modelValue', false)">取消</el-button>
-      <el-button v-if="step === 2" @click="step = 1">上一步</el-button>
-      <el-button v-if="step === 1" type="primary" @click="review">下一步</el-button>
-      <el-button v-else type="primary" :loading="saving" :disabled="!changes.length || !!conflict" @click="submit"
-        >提交到平台</el-button
-      >
+      <el-button @click="emit('update:modelValue', false)">{{ t('common.cancel') }}</el-button>
+      <el-button v-if="step === 2" @click="step = 1">{{ t('common.back') }}</el-button>
+      <el-button v-if="step === 1" type="primary" @click="review">{{ t('common.next') }}</el-button>
+      <el-button v-else type="primary" :loading="saving" :disabled="!changes.length || !!conflict" @click="submit">{{
+        t('components.platformProfile.submit')
+      }}</el-button>
     </template>
   </el-dialog>
 </template>
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { api, ApiError } from '../api'
 import ErrorNotice from './ErrorNotice.vue'
 import type { Choice } from '../list-model'
 import type { Account, PlatformProfileResult } from '../types/api'
 import { shortPlatformAlias } from '../model/platform-card'
 
+const { t } = useI18n()
+
 const props = defineProps<{ modelValue: boolean; account: Account | null }>()
 const emit = defineEmits<{
   'update:modelValue': [value: boolean]
   saved: [result: PlatformProfileResult]
-  /** The platform record changed under us; the owner should reload so a reopen sees the fresh snapshot. */
   conflict: []
 }>()
 
@@ -112,18 +133,22 @@ const fieldOrder = [
   'warranty_period',
   'remark',
 ] as const
-const labels: Record<(typeof fieldOrder)[number], string> = {
-  plan: '套餐',
-  register_time: '注册日期',
-  plan_start_time: '套餐开始日期',
-  plan_end_time: '套餐结束日期',
-  register_location: '注册地区',
-  balance: '余量',
-  payment_method: '支付方式',
-  register_device: '注册设备',
-  recharge_time: '充值日期',
-  warranty_period: '质保期',
-  remark: '备注',
+
+function fieldLabel(key: (typeof fieldOrder)[number]): string {
+  const map: Record<(typeof fieldOrder)[number], string> = {
+    plan: t('list.columns.plan'),
+    register_time: t('components.platformProfile.registerDate'),
+    plan_start_time: t('components.platformProfile.planStart'),
+    plan_end_time: t('components.platformProfile.planEnd'),
+    register_location: t('list.columns.registerLocation'),
+    balance: t('components.platformProfile.balance'),
+    payment_method: t('components.platformProfile.paymentMethod'),
+    register_device: t('components.platformProfile.registerDevice'),
+    recharge_time: t('components.platformProfile.rechargeDate'),
+    warranty_period: t('components.platformProfile.warranty'),
+    remark: t('components.platformProfile.remark'),
+  }
+  return map[key]
 }
 
 const blank = (): ProfileForm => ({
@@ -183,8 +208,6 @@ function linkedConnectionId(account: Account | null): string {
   )
 }
 
-// The platform's current plan is offered even when the catalog omits it, so
-// an unusual plan is never silently rewritten.
 const planOptions = computed(() => {
   const current = base.value.plan
   if (!current || catalogPlans.value.some((p) => p.value === current)) return catalogPlans.value
@@ -205,13 +228,12 @@ async function loadPlans(connectionId: string) {
   }
 }
 
-// Element Plus date pickers emit undefined when cleared; treat that as empty.
 const valueOf = (k: (typeof fieldOrder)[number]) => String(form.value[k] ?? '').trim()
 
 const changes = computed(() =>
   fieldOrder
     .filter((k) => valueOf(k) !== base.value[k])
-    .map((k) => ({ key: k, label: labels[k], before: base.value[k], after: valueOf(k) })),
+    .map((k) => ({ key: k, label: fieldLabel(k), before: base.value[k], after: valueOf(k) })),
 )
 
 watch(
@@ -263,7 +285,7 @@ async function submit() {
     emit('saved', res.data)
   } catch (e) {
     if (e instanceof ApiError && e.status === 409) {
-      conflict.value = '平台资料刚更新，请重新打开后再改'
+      conflict.value = t('components.platformProfile.conflict')
       emit('conflict')
     } else {
       notice.value = e

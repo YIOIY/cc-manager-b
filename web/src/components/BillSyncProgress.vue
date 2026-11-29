@@ -2,8 +2,8 @@
   <section v-if="run" class="bill-progress panel">
     <div class="bill-progress-head">
       <div>
-        <strong>账单同步进度</strong
-        ><el-tag :type="billTone(run.state)">{{ billStateLabels[run.state] || run.state }}</el-tag>
+        <strong>{{ t('bills.progress.title') }}</strong
+        ><el-tag :type="billTone(run.state)">{{ billStateLabel(run.state) }}</el-tag>
       </div>
       <span>{{ run.from }} — {{ run.to }}</span>
     </div>
@@ -12,40 +12,43 @@
       :status="run.state === 'failed' ? 'exception' : run.state === 'succeeded' ? 'success' : undefined"
     />
     <div class="bill-progress-counts">
-      <span>已处理 {{ run.completed }} / {{ run.total_items }} 个账号日</span
-      ><span>更新 {{ run.counts.updated || 0 }}</span
-      ><span>未变化 {{ run.counts.unchanged || 0 }}</span
-      ><span>无返回 {{ run.counts.no_data || 0 }}</span
-      ><span>失败 {{ run.counts.failed || 0 }}</span>
+      <span>{{ t('bills.progress.processed', { done: run.completed, total: run.total_items }) }}</span
+      ><span>{{ t('bills.progress.updated', { n: run.counts.updated || 0 }) }}</span
+      ><span>{{ t('bills.progress.unchanged', { n: run.counts.unchanged || 0 }) }}</span
+      ><span>{{ t('bills.progress.noData', { n: run.counts.no_data || 0 }) }}</span
+      ><span>{{ t('bills.progress.failed', { n: run.counts.failed || 0 }) }}</span>
     </div>
-    <p v-if="run.state === 'queued'" class="muted">已加入队列，后台会继续执行。</p>
+    <p v-if="run.state === 'queued'" class="muted">{{ t('bills.progress.queued') }}</p>
     <p v-else-if="run.state === 'partial' || run.state === 'failed'" class="bill-warning">
-      部分数据未能更新；已有账单已保留。请查看明细后重试失败项。
+      {{ t('bills.progress.partialWarn') }}
     </p>
-    <p v-else-if="run.counts.no_data" class="bill-warning">无返回不代表零用量，对应日期的覆盖仍不完整。</p>
+    <p v-else-if="run.counts.no_data" class="bill-warning">{{ t('bills.progress.noDataWarn') }}</p>
     <el-alert v-if="error" type="error" :title="error" :closable="false" />
     <div class="bill-task-actions">
-      <el-select v-model="itemState" clearable placeholder="全部任务项" @change="loadItems(1)"
+      <el-select v-model="itemState" clearable :placeholder="t('bills.progress.allItems')" @change="loadItems(1)"
         ><el-option
           v-for="s in ['failed', 'no_data', 'updated', 'unchanged', 'superseded', 'queued', 'running']"
           :key="s"
-          :label="billStateLabels[s]"
+          :label="billStateLabel(s)"
           :value="s" /></el-select
-      ><el-button @click="toggleDetails">{{ details ? '收起明细' : '查看明细' }}</el-button
-      ><el-button v-if="terminal && run.counts.failed" type="warning" :loading="retrying" @click="retry"
-        >重试失败项</el-button
-      >
+      ><el-button @click="toggleDetails">{{
+        details ? t('bills.progress.collapse') : t('bills.progress.expand')
+      }}</el-button
+      ><el-button v-if="terminal && run.counts.failed" type="warning" :loading="retrying" @click="retry">{{
+        t('bills.progress.retryFailed')
+      }}</el-button>
     </div>
     <template v-if="details"
-      ><el-table :data="items" empty-text="没有符合条件的任务项"
-        ><el-table-column prop="account" label="账号" min-width="210" /><el-table-column
+      ><el-table :data="items" :empty-text="t('bills.progress.emptyItems')"
+        ><el-table-column prop="account" :label="t('bills.progress.colAccount')" min-width="210" /><el-table-column
           prop="supplier_account_id"
-          label="供应商账号 ID"
-          min-width="135" /><el-table-column prop="bill_date" label="日期" width="120" /><el-table-column
-          label="状态"
-          width="130"
-          ><template #default="{ row }">{{ billStateLabels[row.state] || row.state }}</template></el-table-column
-        ><el-table-column prop="error_message" label="原因" min-width="240" /></el-table
+          :label="t('bills.progress.colSupplierId')"
+          min-width="135" /><el-table-column
+          prop="bill_date"
+          :label="t('bills.progress.colDate')"
+          width="120" /><el-table-column :label="t('bills.progress.colState')" width="130"
+          ><template #default="{ row }">{{ billStateLabel(row.state) }}</template></el-table-column
+        ><el-table-column prop="error_message" :label="t('bills.progress.colReason')" min-width="240" /></el-table
       ><el-pagination
         :current-page="itemPage"
         :page-size="20"
@@ -58,9 +61,12 @@
 </template>
 <script setup lang="ts">
 import { ref, computed, watch, onUnmounted } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { errorMessage } from '../api'
 import { randomId } from '../utils/id'
-import { billGet, billPost, billStateLabels, billTone, type BillRun } from '../bills-api'
+import { billGet, billPost, billStateLabel, billTone, type BillRun } from '../bills-api'
+
+const { t } = useI18n()
 const props = defineProps<{ runId: string }>(),
   emit = defineEmits<{ (event: 'finished', run: BillRun): void; (event: 'retried', result: any): void }>()
 const run = ref<BillRun>(),

@@ -11,7 +11,7 @@ const copyText = vi.fn().mockResolvedValue(true)
 vi.mock('../src/utils/clipboard', () => ({ copyText: (t: string) => copyText(t) }))
 
 import HelpView from '../src/views/HelpView.vue'
-import { helpPath, helpTopics } from '../src/help/content'
+import { helpPath, helpTopics } from '../src/help/content.zh'
 
 const wrappers: VueWrapper[] = []
 afterEach(() => {

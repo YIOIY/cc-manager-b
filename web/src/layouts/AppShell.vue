@@ -4,21 +4,24 @@
       <div class="brand">
         <span class="brand-mark"><KeyRound :size="15" /></span><span class="brand-word">CCMAX <b>MANAGER</b></span>
       </div>
-      <div class="nav-caption">管理工作台</div>
-      <nav aria-label="主导航">
+      <div class="nav-caption">{{ t('shell.workspaceCaption') }}</div>
+      <nav :aria-label="t('shell.mainNavAria')">
         <button
           v-for="item in navItems"
           :key="String(item.name)"
           type="button"
           :class="{ active: route.name === item.name }"
           :aria-current="route.name === item.name ? 'page' : undefined"
-          :title="item.meta.title"
+          :title="navTitle(item)"
           @click="go(item)"
         >
-          <component :is="item.meta.icon" :size="18" :stroke-width="1.8" /><span>{{ item.meta.title }}</span>
-          <em v-if="item.name === 'feedback' && feedbackBadge" class="nav-badge" :title="feedbackBadge + ' 条待处理'">{{
-            feedbackBadge
-          }}</em>
+          <component :is="item.meta.icon" :size="18" :stroke-width="1.8" /><span>{{ navTitle(item) }}</span>
+          <em
+            v-if="item.name === 'feedback' && feedbackBadge"
+            class="nav-badge"
+            :title="t('common.pendingFeedback', { n: feedbackBadge })"
+            >{{ feedbackBadge }}</em
+          >
           <i v-if="route.name === item.name" class="nav-mark" />
         </button>
       </nav>
@@ -28,14 +31,18 @@
           <strong :title="user?.username">{{ user?.nickname || user?.username }}</strong>
           <small>{{ roleLabel }}</small>
         </div>
-        <el-button text size="small" title="修改密码" @click="passwordOpen = true"><KeyRound :size="14" /></el-button>
+        <el-button text size="small" :title="t('shell.changePassword')" @click="passwordOpen = true"
+          ><KeyRound :size="14"
+        /></el-button>
       </div>
-      <el-button text @click="signOut"><LogOut :size="16" /><span>退出登录</span></el-button>
+      <el-button text @click="signOut"
+        ><LogOut :size="16" /><span>{{ t('shell.signOut') }}</span></el-button
+      >
     </aside>
     <main>
       <header>
         <div class="breadcrumb">
-          工作台<span>/</span><strong>{{ route.meta.title || '工作台' }}</strong>
+          {{ t('shell.breadcrumbRoot') }}<span>/</span><strong>{{ pageTitle }}</strong>
         </div>
         <div v-if="announcementText" class="header-announcement" :title="announcementText" role="status">
           <Megaphone class="header-announcement-icon" :size="14" :stroke-width="2" aria-hidden="true" />
@@ -52,19 +59,20 @@
           </div>
         </div>
         <div class="header-actions">
+          <LocaleSwitcher />
           <button
             v-if="can('announcement.manage')"
             type="button"
             class="header-feedback"
-            title="发布公告"
+            :title="t('shell.publishAnnouncement')"
             @click="openAnnouncementEdit()"
           >
-            <Megaphone :size="15" />公告
+            <Megaphone :size="15" />{{ t('shell.announcement') }}
           </button>
           <button type="button" class="header-feedback" @click="openFeedback()">
-            <MessageSquarePlus :size="15" />反馈
+            <MessageSquarePlus :size="15" />{{ t('shell.feedback') }}
           </button>
-          <span class="status-dot">会话正常</span>
+          <span class="status-dot">{{ t('shell.sessionOk') }}</span>
         </div>
       </header>
       <section class="content">
@@ -79,6 +87,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { KeyRound, LogOut, Megaphone, MessageSquarePlus } from 'lucide-vue-next'
 import { useRoute, useRouter, type RouteRecordRaw } from 'vue-router'
 import { routes } from '../router'
@@ -87,6 +96,7 @@ import { rememberedQuery } from '../composables/useListPage'
 import ChangePasswordDialog from '../components/ChangePasswordDialog.vue'
 import FeedbackDialog from '../components/FeedbackDialog.vue'
 import AnnouncementDialog from '../components/AnnouncementDialog.vue'
+import LocaleSwitcher from '../components/LocaleSwitcher.vue'
 import { feedbackOpenCount, openFeedback, refreshFeedbackSummary } from '../composables/useFeedback'
 import {
   announcementBody,
@@ -97,15 +107,20 @@ import {
 
 const route = useRoute()
 const router = useRouter()
+const { t } = useI18n()
 const { logout, user, can } = useSession()
 const passwordOpen = ref(false)
-const roleLabel = computed(() => (user.value?.roles || []).map((r) => r.name).join(' · ') || '未分配角色')
+const roleLabel = computed(() => (user.value?.roles || []).map((r) => r.name).join(' · ') || t('shell.noRole'))
 const navItems = computed(() =>
   routes.filter(
     (r): r is RouteRecordRaw & { meta: NonNullable<RouteRecordRaw['meta']> } =>
       !!r.meta?.nav && (!r.meta.permission || can(r.meta.permission)),
   ),
 )
+function navTitle(item: RouteRecordRaw) {
+  return item.meta?.titleKey ? t(item.meta.titleKey) : ''
+}
+const pageTitle = computed(() => (route.meta.titleKey ? t(route.meta.titleKey) : t('shell.breadcrumbRoot')))
 
 const announcementText = computed(() => announcementBody.value.trim())
 const marqueeDuration = computed(() => `${Math.max(14, announcementText.value.length * 0.28)}s`)

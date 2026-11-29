@@ -1,41 +1,41 @@
 <template>
-  <PageHead
-    eyebrow="SYSTEM"
-    title="系统设置"
-    description="全局上号限额与可上号时段。对所有用户生效；用户管理里还可单独设每日上限。"
-  >
-    <el-button :loading="loading" :disabled="saving" @click="load"><RefreshCw :size="15" />刷新</el-button>
-    <el-button v-if="canEdit" type="primary" :loading="saving" :disabled="!dirty || loading || !draft" @click="save"
-      >保存</el-button
+  <PageHead eyebrow="SYSTEM" :title="t('settings.title')" :description="t('settings.description')">
+    <el-button :loading="loading" :disabled="saving" @click="load"
+      ><RefreshCw :size="15" />{{ t('common.refresh') }}</el-button
     >
+    <el-button v-if="canEdit" type="primary" :loading="saving" :disabled="!dirty || loading || !draft" @click="save">{{
+      t('common.save')
+    }}</el-button>
   </PageHead>
   <el-alert v-if="error" :title="error" type="error" show-icon :closable="false" />
 
-  <section v-loading="loading" class="sys-panel panel" aria-label="上号限制">
+  <section v-loading="loading" class="sys-panel panel" :aria-label="t('settings.panelAria')">
     <div class="sys-heading">
       <span class="heading-icon small"><SlidersHorizontal :size="18" /></span>
       <div class="sys-title">
-        <h2>上号限制</h2>
-        <p>按北京时间自然日生效；时段外与超限时，新建、授权、上号与导入都会被拒绝。</p>
+        <h2>{{ t('settings.onboardLimits') }}</h2>
+        <p>{{ t('settings.onboardLimitsHint') }}</p>
       </div>
-      <span v-if="dirty" class="sys-dirty">有未保存修改</span>
+      <span v-if="dirty" class="sys-dirty">{{ t('settings.unsavedChanges') }}</span>
     </div>
 
     <div v-if="saved" class="sys-summary">
       <div class="sys-summary-item">
-        <span>每日上限</span>
-        <strong>{{ saved.daily_onboard_max > 0 ? saved.daily_onboard_max + ' 个' : '不限制' }}</strong>
-      </div>
-      <div class="sys-summary-item">
-        <span>可上号时段</span>
+        <span>{{ t('settings.dailyCap') }}</span>
         <strong>{{
-          saved.onboard_window_start && saved.onboard_window_end
-            ? saved.onboard_window_start + ' – ' + saved.onboard_window_end
-            : '全天'
+          saved.daily_onboard_max > 0 ? t('common.unitCount', { n: saved.daily_onboard_max }) : t('common.unlimited')
         }}</strong>
       </div>
       <div class="sys-summary-item">
-        <span>时区</span>
+        <span>{{ t('settings.onboardWindow') }}</span>
+        <strong>{{
+          saved.onboard_window_start && saved.onboard_window_end
+            ? saved.onboard_window_start + ' – ' + saved.onboard_window_end
+            : t('common.allDay')
+        }}</strong>
+      </div>
+      <div class="sys-summary-item">
+        <span>{{ t('settings.timezone') }}</span>
         <strong>Asia/Shanghai</strong>
       </div>
     </div>
@@ -43,7 +43,7 @@
     <el-form v-if="draft" class="sys-form" label-position="top" :disabled="!canEdit || saving">
       <div class="sys-blocks">
         <fieldset class="sys-block">
-          <legend>每日最大可上号个数</legend>
+          <legend>{{ t('settings.maxDailyOnboard') }}</legend>
           <div class="sys-block-body">
             <el-input-number
               v-model="draft.daily_onboard_max"
@@ -52,14 +52,14 @@
               :step="1"
               controls-position="right"
             />
-            <p class="sys-hint">0 表示不限制。统计全站「提交上号」次数（`account.submit`）。</p>
+            <p class="sys-hint">{{ t('settings.maxDailyHint') }}</p>
           </div>
         </fieldset>
 
         <fieldset class="sys-block">
-          <legend>每日可上号时间</legend>
+          <legend>{{ t('settings.dailyWindow') }}</legend>
           <div class="sys-block-body">
-            <div class="sys-window-mode" role="group" aria-label="时段模式">
+            <div class="sys-window-mode" role="group" :aria-label="t('settings.windowModeAria')">
               <button
                 type="button"
                 class="sys-mode"
@@ -67,8 +67,8 @@
                 :disabled="!canEdit || saving"
                 @click="windowEnabled = false"
               >
-                <strong>全天</strong>
-                <small>不限制时段</small>
+                <strong>{{ t('settings.allDayTitle') }}</strong>
+                <small>{{ t('settings.allDaySub') }}</small>
               </button>
               <button
                 type="button"
@@ -77,50 +77,52 @@
                 :disabled="!canEdit || saving"
                 @click="windowEnabled = true"
               >
-                <strong>限制时段</strong>
-                <small>仅允许窗口内上号</small>
+                <strong>{{ t('settings.windowTitle') }}</strong>
+                <small>{{ t('settings.windowSub') }}</small>
               </button>
             </div>
 
             <div v-if="windowEnabled" class="sys-window-pickers">
-              <el-form-item label="开始" class="sys-time-item">
+              <el-form-item :label="t('common.start')" class="sys-time-item">
                 <el-time-select
                   v-model="draft.onboard_window_start"
                   start="00:00"
                   step="00:30"
                   end="23:30"
-                  placeholder="开始"
+                  :placeholder="t('common.start')"
                 />
               </el-form-item>
-              <span class="sys-sep" aria-hidden="true">至</span>
-              <el-form-item label="结束" class="sys-time-item">
+              <span class="sys-sep" aria-hidden="true">{{ t('common.to') }}</span>
+              <el-form-item :label="t('common.end')" class="sys-time-item">
                 <el-time-select
                   v-model="draft.onboard_window_end"
                   start="00:00"
                   step="00:30"
                   end="23:30"
-                  placeholder="结束"
+                  :placeholder="t('common.end')"
                 />
               </el-form-item>
             </div>
-            <p class="sys-hint">开始晚于结束时视为跨夜（例如 22:00–06:00）。修改后须点右上角「保存」才生效。</p>
+            <p class="sys-hint">{{ t('settings.windowHint') }}</p>
           </div>
         </fieldset>
       </div>
     </el-form>
 
-    <p v-if="!canEdit" class="sys-readonly">当前账号只能查看，修改需要「系统设置」管理权限。</p>
+    <p v-if="!canEdit" class="sys-readonly">{{ t('settings.readonly') }}</p>
   </section>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { RefreshCw, SlidersHorizontal } from 'lucide-vue-next'
 import PageHead from '../components/PageHead.vue'
 import { api, errorMessage } from '../api'
 import { useSession } from '../composables/useSession'
 import type { SystemSettings } from '../types/api'
 
+const { t } = useI18n()
 const { can } = useSession()
 const canEdit = computed(() => can('settings.manage'))
 
@@ -171,7 +173,7 @@ async function load() {
 async function save() {
   if (!draft.value || !canEdit.value || saving.value) return
   if (windowEnabled.value && (!draft.value.onboard_window_start || !draft.value.onboard_window_end)) {
-    error.value = '请填写完整的可上号开始与结束时间，或改为全天'
+    error.value = t('settings.windowIncomplete')
     return
   }
   saving.value = true

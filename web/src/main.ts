@@ -9,5 +9,6 @@ import './styles/base.css'
 import './styles/shared.css'
 import App from './App.vue'
 import { router } from './router'
+import { i18n } from './i18n'
 
-createApp(App).use(router).directive('loading', vLoading).mount('#app')
+createApp(App).use(i18n).use(router).directive('loading', vLoading).mount('#app')

@@ -2,14 +2,14 @@
   <section class="dashboard-panel spend-panel">
     <div class="dashboard-panel-head">
       <div>
-        <h2>消费</h2>
-        <p class="panel-sub">按模型账单统计；今天的数据约有 2 小时延迟。</p>
+        <h2>{{ t('dashboard.spend.title') }}</h2>
+        <p class="panel-sub">{{ t('dashboard.spend.sub') }}</p>
       </div>
-      <el-button text type="primary" @click="emit('bills')">按模型账单</el-button>
+      <el-button text type="primary" @click="emit('bills')">{{ t('dashboard.spend.modelBills') }}</el-button>
     </div>
     <template v-if="hasData">
-      <div class="subsection-title">最近 7 天</div>
-      <div class="spend-days" role="img" aria-label="最近 7 天每日消费">
+      <div class="subsection-title">{{ t('dashboard.spend.last7Days') }}</div>
+      <div class="spend-days" role="img" :aria-label="t('dashboard.spend.last7DaysAria')">
         <div
           v-for="(day, i) in days"
           :key="day.date"
@@ -22,21 +22,23 @@
           <b>{{ shortMoney(day.cost_usd_cents) }}</b>
         </div>
       </div>
-      <p class="spend-note">斜纹的一天是今天。</p>
+      <p class="spend-note">{{ t('dashboard.spend.todayStriped') }}</p>
     </template>
-    <div v-else class="dashboard-muted panel-empty">暂无账单数据，配置网页登录后约 2 小时出现。</div>
+    <div v-else class="dashboard-muted panel-empty">{{ t('dashboard.spend.empty') }}</div>
 
     <template v-if="hourly">
       <div class="subsection-title hourly-title">
-        <span>近 24 小时</span>
-        <small v-if="summary.total"
-          >共 {{ formatUsdCents(summary.total) }}，最高的一小时在 {{ hourLabel(summary.peakHour) }}（{{
-            formatUsdCents(summary.peak)
-          }}）</small
-        >
+        <span>{{ t('dashboard.spend.last24h') }}</span>
+        <small v-if="summary.total">{{
+          t('dashboard.spend.last24hSummary', {
+            total: formatUsdCents(summary.total),
+            hour: hourLabel(summary.peakHour),
+            peak: formatUsdCents(summary.peak),
+          })
+        }}</small>
       </div>
       <template v-if="summary.total">
-        <div class="spend-hours" role="img" aria-label="近 24 小时每小时消费">
+        <div class="spend-hours" role="img" :aria-label="t('dashboard.spend.last24hAria')">
           <i
             v-for="h in hourBars"
             :key="h.hour"
@@ -49,21 +51,21 @@
           <span v-for="h in axis" :key="h">{{ hourLabel(h) }}</span>
         </div>
       </template>
-      <p v-else class="dashboard-muted">这 24 小时里没有记录到新的花费。</p>
+      <p v-else class="dashboard-muted">{{ t('dashboard.spend.noSpend24h') }}</p>
     </template>
 
     <div v-if="hasData" class="spend-breakdown">
       <div>
-        <div class="subsection-title">按模型</div>
+        <div class="subsection-title">{{ t('dashboard.spend.byModel') }}</div>
         <div v-for="m in models" :key="m.model_name" class="plan-row">
           <span :title="m.model_name">{{ m.model_name }}</span
           ><i><em :style="{ width: m.width + '%' }"></em></i><strong>{{ m.percent }}%</strong>
         </div>
       </div>
       <div>
-        <div class="subsection-title">按账号</div>
+        <div class="subsection-title">{{ t('dashboard.spend.byAccount') }}</div>
         <div v-for="a in accounts" :key="a.account_id" class="plan-row">
-          <span :title="a.account">{{ a.account || '未归属' }}</span
+          <span :title="a.account">{{ a.account || t('dashboard.spend.unassigned') }}</span
           ><i><em :style="{ width: a.width + '%' }"></em></i><strong>{{ formatUsd(a.cost_usd) }}</strong>
         </div>
       </div>
@@ -73,6 +75,9 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n()
 import type { DashboardPlatform, HourlyCost, SpendDay } from '../types/api'
 import { hourlyBars, hourlySummary, spendBars } from '../model/dashboard'
 import { formatUsd, formatUsdCents } from '../model/money'

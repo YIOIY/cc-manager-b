@@ -55,10 +55,10 @@ const grantAll = () => true
 test('visiblePages and moduleSummary follow the catalogue order and only count granted modules', () => {
   const r = role('ops', ['proxies.view', 'proxies.test', 'accounts.view'])
   expect(pageModules(catalogue).map((m) => m.key)).toEqual(['accounts', 'proxies', 'users'])
-  expect(visiblePages(r, catalogue)).toEqual(['账号库存', '代理池'])
+  expect(visiblePages(r, catalogue)).toEqual(['账号管理', '代理池'])
   expect(moduleSummary(r, catalogue)).toEqual([
-    { key: 'accounts', label: '账号', total: 3, granted: 1 },
-    { key: 'proxies', label: '代理', total: 2, granted: 2 },
+    { key: 'accounts', label: '账号管理', total: 3, granted: 1 },
+    { key: 'proxies', label: '代理池', total: 2, granted: 2 },
   ])
 })
 

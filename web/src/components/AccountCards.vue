@@ -6,11 +6,16 @@
           <span class="health-dot" :class="card.statusTone"></span>
           <strong
             :title="
-              [card.platform_alias || card.account, card.platform?.auto_created ? '来自平台同步' : '']
+              [
+                card.platform_alias || card.account,
+                card.platform?.auto_created ? t('components.accountCards.fromPlatformSync') : '',
+              ]
                 .filter(Boolean)
                 .join(' · ')
             "
-            >{{ shortPlatformAlias(card.platform_alias) || card.account || '未命名账号' }}</strong
+            >{{
+              shortPlatformAlias(card.platform_alias) || card.account || t('components.accountCards.unnamed')
+            }}</strong
           >
         </div>
         <span class="delivery-status" :class="card.delivery.tone">{{ card.delivery.label }}</span>
@@ -20,25 +25,36 @@
         <span v-if="card.platform_account_id" class="account-platform-id">ID {{ card.platform_account_id }}</span>
       </div>
       <div class="account-card-badges">
-        <span class="mini-badge yellow">{{ planLabel(card.plan) || '未配置套餐' }}</span>
+        <span class="mini-badge yellow">{{ planLabel(card.plan) || t('components.accountCards.planUnset') }}</span>
         <span v-if="card.deliveryState === 'linked'" class="mini-badge" :class="card.statusBadge">
           {{ card.statusLabel }}<Lock v-if="card.platform?.locked" :size="10" class="locked-icon" />
         </span>
-        <span v-if="ownerLabel(card)" class="mini-badge creator" :title="'所属用户 ' + ownerLabel(card)"
-          >所属 {{ ownerLabel(card) }}</span
+        <span
+          v-if="ownerLabel(card)"
+          class="mini-badge creator"
+          :title="t('components.accountCards.ownerTitle', { name: ownerLabel(card) })"
+          >{{ t('components.accountCards.owner') }} {{ ownerLabel(card) }}</span
         >
-        <span v-else-if="isAdmin" class="mini-badge creator muted-owner" title="尚未分配给用户，仅管理员可见"
-          >未分配</span
+        <span
+          v-else-if="isAdmin"
+          class="mini-badge creator muted-owner"
+          :title="t('components.accountCards.unassignedTitle')"
+          >{{ t('components.accountCards.unassigned') }}</span
         >
-        <span v-if="card.platform?.missing_since" class="mini-badge attention" :title="card.platform.missing_since"
-          >平台已移除</span
-        >
-        <span v-if="card.archived" class="mini-badge">已归档</span>
+        <span v-if="card.platform?.missing_since" class="mini-badge attention" :title="card.platform.missing_since">{{
+          t('dashboard.attentionLabels.platformRemoved')
+        }}</span>
+        <span v-if="card.archived" class="mini-badge">{{ t('components.accountCards.archived') }}</span>
         <span
           v-if="card.proxy_host || card.proxy_id"
           class="mini-badge proxy"
-          :title="card.proxy_host ? '绑定代理 ' + card.proxy_host : '已绑定代理，但代理记录不可用'"
-          >代理 {{ card.proxy_host || '不可用' }}</span
+          :title="
+            card.proxy_host
+              ? t('components.accountCards.proxyBoundTitle', { host: card.proxy_host })
+              : t('components.accountCards.proxyBoundMissing')
+          "
+          >{{ t('components.accountCards.proxy') }}
+          {{ card.proxy_host || t('components.accountCards.proxyUnavailable') }}</span
         >
         <span v-for="tag in card.tags" :key="tag" class="mini-badge tag">{{ tag }}</span>
       </div>
@@ -49,7 +65,10 @@
           :title="
             card.platform.reason_text +
             (showStatusChangedAt(card) && card.platform.status_changed_at
-              ? '\n状态变更 ' + formatDateTime(card.platform.status_changed_at)
+              ? '\n' +
+                t('components.accountCards.statusChanged') +
+                ' ' +
+                formatDateTime(card.platform.status_changed_at)
               : card.platform.reason_fetched_at
                 ? '\n' + formatDateTime(card.platform.reason_fetched_at)
                 : '')
@@ -60,43 +79,47 @@
           <button
             type="button"
             class="platform-reason-copy"
-            :aria-label="'复制错误信息'"
+            :aria-label="t('components.accountCards.copyErrorAria')"
             @click.stop="copyReason(card.id, card.platform.reason_text)"
           >
-            {{ copiedId === card.id ? '已复制' : '复制' }}
+            {{ copiedId === card.id ? t('components.accountCards.copied') : t('components.accountCards.copy') }}
           </button>
         </div>
         <div
           v-if="showStatusChangedAt(card) && card.platform.status_changed_at"
           class="platform-status-changed"
-          :title="'本地同步发现状态变为「' + card.statusLabel + '」的时间'"
+          :title="t('components.accountCards.statusChangedTitle', { status: card.statusLabel })"
         >
-          状态变更 {{ formatDateTime(card.platform.status_changed_at) }}
+          {{ t('components.accountCards.statusChanged') }} {{ formatDateTime(card.platform.status_changed_at) }}
         </div>
         <div v-if="card.needsReauth" class="platform-reauth-hint">
           {{
             card.platform?.status === 'sync_failed' || card.platform_status === 'sync_failed'
-              ? '平台同步失败，可重新授权后同步到平台。'
-              : 'Claude 登录失败，可重新授权后同步到平台。'
+              ? t('components.accountCards.reauthSyncFailed')
+              : t('components.accountCards.reauthLoginFailed')
           }}
         </div>
         <PlatformUsageBlock :usage="card.platform.usage" :observed-at="card.platform.observed_at" />
         <div v-if="card.profileSummary" class="platform-profile" :title="card.profileTitle">
           <span>{{ card.profileSummary }}</span>
-          <em v-if="card.profileDiff" class="profile-diff">≠本地</em>
+          <em v-if="card.profileDiff" class="profile-diff">{{ t('components.accountDelivery.localNeLocal') }}</em>
         </div>
         <div v-if="hasValue(card.platform_requests)" class="usage-stats">
           <div>
-            <small>今日请求</small><b>{{ formatCount(card.platform_requests) }}</b>
+            <small>{{ t('components.accountCards.todayRequests') }}</small
+            ><b>{{ formatCount(card.platform_requests) }}</b>
           </div>
           <div>
-            <small>输入 Token</small><b class="blue-number">{{ formatCount(card.platform_prompt_tokens) }}</b>
+            <small>{{ t('components.accountCards.inputTokens') }}</small
+            ><b class="blue-number">{{ formatCount(card.platform_prompt_tokens) }}</b>
           </div>
           <div>
-            <small>输出 Token</small><b class="date-number">{{ formatCount(card.platform_completion_tokens) }}</b>
+            <small>{{ t('components.accountCards.outputTokens') }}</small
+            ><b class="date-number">{{ formatCount(card.platform_completion_tokens) }}</b>
           </div>
           <div>
-            <small>最近账单</small><b class="purple-number">{{ billUsd(card.platform_cost_usd) }}</b>
+            <small>{{ t('components.accountCards.recentBill') }}</small
+            ><b class="purple-number">{{ billUsd(card.platform_cost_usd) }}</b>
           </div>
         </div>
       </template>
@@ -114,11 +137,17 @@
           class="delivery-error-copy"
           @click.stop="copyReason(card.id, card.deliveryDetail)"
         >
-          {{ copiedId === card.id ? '已复制' : '复制错误信息' }}
+          {{ copiedId === card.id ? t('components.accountCards.copied') : t('components.accountCards.copyError') }}
         </button>
         <div v-if="card.deliveryState === 'pending' || card.deliveryState === 'failed'" class="account-material-status">
-          <span>{{ card.password_configured ? '密码已配置' : '密码待补充' }}</span
-          ><span>{{ card.credentials_configured ? '凭证已配置' : '凭证待补充' }}</span>
+          <span>{{
+            card.password_configured
+              ? t('components.accountCards.passwordOk')
+              : t('components.accountCards.passwordPending')
+          }}</span
+          ><span>{{
+            card.credentials_configured ? t('components.accountCards.credOk') : t('components.accountCards.credPending')
+          }}</span>
         </div>
       </div>
       <div class="usage-card-foot">
@@ -127,36 +156,41 @@
           :title="card.deliveryState === 'linked' ? card.connectionNames : card.deliveryDetail"
           >{{ card.footer }}</span
         >
-        <span v-else-if="card.platform?.remote_created_at" class="account-card-created" title="平台创建时间"
-          >{{ card.platform.remote_created_at.slice(5) }} 创建</span
+        <span
+          v-else-if="card.platform?.remote_created_at"
+          class="account-card-created"
+          :title="t('components.accountCards.platformCreatedTitle')"
+          >{{
+            t('components.accountCards.createdOnPlatform', { date: card.platform.remote_created_at.slice(5) })
+          }}</span
         >
         <el-button
           v-if="isAdmin"
           class="card-action"
           size="small"
-          title="将账号分配给指定用户"
+          :title="t('components.accountCards.assignTitle')"
           @click="emit('assign', card)"
         >
-          分配 <UserRoundPlus :size="13" />
+          {{ t('components.accountCards.assign') }} <UserRoundPlus :size="13" />
         </el-button>
         <el-button
           v-if="canEditPlatform(card)"
           class="card-action"
           size="small"
-          title="直接修改供应商平台上的账号资料"
+          :title="t('components.accountCards.editPlatformTitle')"
           @click="emit('edit-platform', card)"
         >
-          修改平台资料 <PencilLine :size="13" />
+          {{ t('components.accountCards.editPlatform') }} <PencilLine :size="13" />
         </el-button>
         <el-button
           v-if="card.needsReauth && canReauth"
           class="card-action"
           type="primary"
           size="small"
-          title="重新登录 Claude 并更新平台凭证"
+          :title="t('components.accountCards.reauthTitle')"
           @click="emit('reauthorize', card)"
         >
-          重新授权 <KeyRound :size="13" />
+          {{ t('components.accountCards.reauth') }} <KeyRound :size="13" />
         </el-button>
         <el-button
           class="card-action"
@@ -165,19 +199,25 @@
           size="small"
           @click="emit('select', card)"
         >
-          {{ canOnboard() ? card.delivery.action : '查看详情' }} <ArrowUpRight :size="13" />
+          {{ canOnboard() ? card.delivery.action : t('components.accountCards.viewDetails') }}
+          <ArrowUpRight :size="13" />
         </el-button>
       </div>
     </article>
     <div v-if="!cards.length" class="platform-empty">
-      <ChartNoAxesCombined :size="34" /><strong>{{ loading ? '正在加载账号…' : '暂无账号' }}</strong
-      ><span>新建账号后将在这里展示平台观测数据。</span>
+      <ChartNoAxesCombined :size="34" /><strong>{{
+        loading ? t('components.accountCards.loading') : t('components.accountCards.empty')
+      }}</strong
+      ><span>{{ t('components.accountCards.emptyHint') }}</span>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n()
 import {
   RefreshCw,
   AlertCircle,
@@ -207,7 +247,7 @@ import { formatTags, locationLabel, paymentLabel, shortPlatformAlias } from '../
 import { copyText } from '../utils/clipboard'
 
 function billUsd(usd: string | undefined) {
-  if (!hasValue(usd)) return '未同步'
+  if (!hasValue(usd)) return t('components.accountCards.notSynced')
   return formatUsd(usd)
 }
 
@@ -299,20 +339,53 @@ function profileFields(row: Account, p: PlatformInfo): ProfileField[] {
     diff: !!value && !!local && value !== local,
   })
   const list: ProfileField[] = [
-    field('alias', '账号别名', shortPlatformAlias(p.alias) || p.alias),
-    field('aid', '平台账号 ID', (p.aid && p.aid !== '0' ? p.aid : '') || p.upstream_id || ''),
-    field('plan', '套餐', f.plan, row.plan),
-    field('register_time', '注册时间', f.register_time, row.register_time),
-    field('plan_start_time', '套餐开始时间', f.plan_start_time, row.plan_start_time),
-    field('plan_end_time', '套餐结束时间', f.plan_end_time, row.plan_end_time),
-    field('register_location', '注册地', f.register_location, row.register_location, locationLabel),
-    field('balance', '套餐余量', f.balance ? f.balance + '%' : ''),
-    field('payment_method', '支付方式', f.payment_method, '', paymentLabel),
-    field('register_device', '注册设备', f.register_device),
+    field('alias', t('components.accountCards.profileFields.alias'), shortPlatformAlias(p.alias) || p.alias),
+    field(
+      'aid',
+      t('components.accountCards.profileFields.aid'),
+      (p.aid && p.aid !== '0' ? p.aid : '') || p.upstream_id || '',
+    ),
+    field('plan', t('components.accountCards.profileFields.plan'), f.plan, row.plan),
+    field(
+      'register_time',
+      t('components.accountCards.profileFields.register_time'),
+      f.register_time,
+      row.register_time,
+    ),
+    field(
+      'plan_start_time',
+      t('components.accountCards.profileFields.plan_start_time'),
+      f.plan_start_time,
+      row.plan_start_time,
+    ),
+    field(
+      'plan_end_time',
+      t('components.accountCards.profileFields.plan_end_time'),
+      f.plan_end_time,
+      row.plan_end_time,
+    ),
+    field(
+      'register_location',
+      t('components.accountCards.profileFields.register_location'),
+      f.register_location,
+      row.register_location,
+      locationLabel,
+    ),
+    field('balance', t('components.accountCards.profileFields.balance'), f.balance ? f.balance + '%' : ''),
+    field(
+      'payment_method',
+      t('components.accountCards.profileFields.payment_method'),
+      f.payment_method,
+      '',
+      paymentLabel,
+    ),
+    field('register_device', t('components.accountCards.profileFields.register_device'), f.register_device),
   ]
-  if (f.recharge_time) list.push(field('recharge_time', '充值日期', f.recharge_time))
-  if (f.warranty_period) list.push(field('warranty_period', '质保期', f.warranty_period))
-  if (f.tags?.length) list.push(field('tags', '标签', formatTags(f.tags)))
+  if (f.recharge_time)
+    list.push(field('recharge_time', t('components.accountCards.profileFields.recharge_time'), f.recharge_time))
+  if (f.warranty_period)
+    list.push(field('warranty_period', t('components.accountCards.profileFields.warranty_period'), f.warranty_period))
+  if (f.tags?.length) list.push(field('tags', t('components.accountCards.profileFields.tags'), formatTags(f.tags)))
   return list
 }
 
@@ -329,15 +402,26 @@ function profileSummary(fields: ProfileField[]) {
   const start = value('plan_start_time')
   const end = value('plan_end_time')
   const parts = [
-    start || end ? `套餐 ${shortDate(start) || '?'} → ${shortDate(end) || '?'}` : '',
+    start || end
+      ? t('components.accountCards.profilePlanRange', {
+          start: shortDate(start) || '?',
+          end: shortDate(end) || '?',
+        })
+      : '',
     value('register_location'),
     value('payment_method'),
     value('register_device'),
-    value('balance') ? '余量 ' + value('balance') : '',
+    value('balance') ? t('components.accountCards.balancePrefix') + ' ' + value('balance') : '',
   ].filter(Boolean)
   const title = fields
     .filter((f) => !summaryHidden.has(f.key) && f.value && f.value !== '—')
-    .map((f) => `${f.label}：${f.value}${f.diff ? `（本地 ${f.local}）` : ''}`)
+    .map(
+      (f) =>
+        t('components.accountCards.profileLine', {
+          label: f.label,
+          value: f.value,
+        }) + (f.diff ? t('components.accountCards.localDiff', { local: f.local }) : ''),
+    )
     .join('\n')
   return { summary: parts.join(' · '), title, diff: fields.some((f) => f.diff) }
 }
@@ -377,7 +461,12 @@ const cards = computed<Card[]>(() =>
         return { profileSummary: p.summary, profileTitle: p.title, profileDiff: p.diff }
       })(),
       tags: formatTags(row.platform?.profile?.tags).split('、').filter(Boolean),
-      footer: state === 'linked' ? '' : state === 'submitting' ? '上号结果自动更新' : '尚未完成平台上号',
+      footer:
+        state === 'linked'
+          ? ''
+          : state === 'submitting'
+            ? t('components.accountCards.autoUpdating')
+            : t('components.accountCards.notOnboarded'),
     }
   }),
 )

@@ -1,12 +1,17 @@
 <template>
-  <PageHead eyebrow="CHANNEL USAGE" title="渠道用量" />
+  <PageHead eyebrow="CHANNEL USAGE" :title="t('channelUsage.title')" />
   <ErrorNotice :error="notice" compact closable @close="notice = null" />
   <div class="cu-toolbar">
-    <el-select class="cu-conn" v-model="connectionId" placeholder="平台连接" @change="onConnectionChange">
+    <el-select
+      class="cu-conn"
+      v-model="connectionId"
+      :placeholder="t('channelUsage.connection')"
+      @change="onConnectionChange"
+    >
       <el-option
         v-for="c in connections"
         :key="c.id"
-        :label="c.name + (c.web_configured ? '' : '（未配置网页登录）')"
+        :label="c.name + (c.web_configured ? '' : t('channelUsage.webNotConfigured'))"
         :value="c.id"
       />
     </el-select>
@@ -15,9 +20,9 @@
       v-model="range"
       type="daterange"
       value-format="YYYY-MM-DD"
-      range-separator="至"
-      start-placeholder="开始"
-      end-placeholder="结束"
+      :range-separator="t('common.to')"
+      :start-placeholder="t('common.start')"
+      :end-placeholder="t('common.end')"
       :clearable="false"
     />
     <el-select
@@ -26,7 +31,7 @@
       multiple
       filterable
       clearable
-      placeholder="账号 ID（上游交付）"
+      :placeholder="t('channelUsage.accountId')"
     >
       <el-option v-for="a in filteredAccounts" :key="a.upstream_id" :label="optionLabel(a)" :value="a.upstream_id" />
     </el-select>
@@ -37,54 +42,56 @@
       multiple
       filterable
       clearable
-      placeholder="所属人"
+      :placeholder="t('channelUsage.owner')"
       @change="onOwnerChange"
     >
       <el-option v-for="o in owners" :key="o.id" :label="ownerLabel(o)" :value="o.id" />
     </el-select>
     <el-button class="cu-query" type="primary" :loading="loading" :disabled="!connectionId" @click="reload"
-      ><Search :size="14" />查询</el-button
+      ><Search :size="14" />{{ t('common.query') }}</el-button
     >
     <el-button
       class="cu-export"
       :loading="exporting"
       :disabled="!connectionId || !range?.[0] || !range?.[1]"
       @click="exportExcel"
-      ><Download :size="14" />导出 Excel</el-button
+      ><Download :size="14" />{{ t('channelUsage.exportExcel') }}</el-button
     >
   </div>
-  <p class="cu-note">数据来自供应商网页后台同步，约每 2 小时更新一次。</p>
+  <p class="cu-note">{{ t('channelUsage.note') }}</p>
   <el-table
     class="cu-table"
     :data="tableRows"
     v-loading="loading"
     size="small"
-    empty-text="暂无数据"
+    :empty-text="t('common.empty')"
     table-layout="fixed"
     :row-class-name="rowClassName"
   >
-    <el-table-column label="日期" min-width="120">
+    <el-table-column :label="t('channelUsage.colDate')" min-width="120">
       <template #default="{ row }">
-        <template v-if="row.kind === 'day_total'">当日合计</template>
+        <template v-if="row.kind === 'day_total'">{{ t('channelUsage.dayTotal') }}</template>
         <template v-else>{{ row.bill_date }}</template>
       </template>
     </el-table-column>
-    <el-table-column label="账号 ID" min-width="120">
+    <el-table-column :label="t('channelUsage.colAccountId')" min-width="120">
       <template #default="{ row }">
         <span v-if="row.kind === 'detail'" class="mono">{{ row.platform_account_id }}</span>
       </template>
     </el-table-column>
-    <el-table-column label="账号" min-width="120" show-overflow-tooltip>
+    <el-table-column :label="t('channelUsage.colAccount')" min-width="120" show-overflow-tooltip>
       <template #default="{ row }">
-        <template v-if="row.kind === 'detail'">{{ row.account || '（未关联本地账号）' }}</template>
+        <template v-if="row.kind === 'detail'">{{ row.account || t('channelUsage.notLinked') }}</template>
       </template>
     </el-table-column>
-    <el-table-column label="所属人" min-width="120" show-overflow-tooltip>
+    <el-table-column :label="t('channelUsage.colOwner')" min-width="120" show-overflow-tooltip>
       <template #default="{ row }">
-        <template v-if="row.kind === 'detail'">{{ row.owner_nickname || row.owner_username || '—' }}</template>
+        <template v-if="row.kind === 'detail'">{{
+          row.owner_nickname || row.owner_username || t('common.none')
+        }}</template>
       </template>
     </el-table-column>
-    <el-table-column label="消耗额度（美元）" min-width="120" align="right">
+    <el-table-column :label="t('channelUsage.colSpendUsd')" min-width="120" align="right">
       <template #default="{ row }">
         <b>${{ row.cost_usd }}</b>
       </template>
@@ -106,6 +113,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { Download, Search } from 'lucide-vue-next'
 import { ApiError, api } from '../api'
 import ErrorNotice from '../components/ErrorNotice.vue'
@@ -124,6 +132,7 @@ type DetailRow = ChannelUsageRow & { kind: 'detail' }
 type DayTotalRow = { kind: 'day_total'; bill_date: string; cost_usd: string }
 type TableRow = DetailRow | DayTotalRow
 
+const { t } = useI18n()
 const { user } = useSession()
 const isAdmin = computed(() => !!user.value?.is_admin)
 
@@ -187,8 +196,8 @@ function defaultRange(): [string, string] {
 }
 function optionLabel(a: ChannelUsageAccount) {
   const id = a.platform_account_id || a.upstream_id
-  const account = a.account || '未关联'
-  const owner = a.owner_nickname || a.owner_username || '—'
+  const account = a.account || t('channelUsage.notLinked')
+  const owner = a.owner_nickname || a.owner_username || t('common.none')
   return `ID ${id} · ${account} · ${owner}`
 }
 function ownerLabel(o: ChannelUsageOwner) {
@@ -278,7 +287,7 @@ async function exportExcel() {
       throw new ApiError(
         res.status,
         payload.error?.code || 'HTTP_' + res.status,
-        payload.error?.message || '导出失败',
+        payload.error?.message || t('channelUsage.exportFailed'),
         {
           hint: payload.error?.hint,
           requestId: payload.request_id || res.headers.get('X-Request-ID') || undefined,
@@ -296,11 +305,11 @@ async function exportExcel() {
     URL.revokeObjectURL(url)
   } catch (e) {
     if (e instanceof DOMException && e.name === 'TimeoutError') {
-      notice.value = new ApiError(0, 'TIMEOUT', '导出超时')
+      notice.value = new ApiError(0, 'TIMEOUT', t('api.exportTimeout'))
     } else if (e instanceof ApiError) {
       notice.value = e
     } else {
-      notice.value = new ApiError(0, 'NETWORK', '无法连接服务')
+      notice.value = new ApiError(0, 'NETWORK', t('api.network'))
     }
   } finally {
     exporting.value = false

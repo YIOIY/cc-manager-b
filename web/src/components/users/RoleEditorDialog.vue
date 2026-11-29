@@ -1,7 +1,7 @@
 <template>
   <el-dialog
     :model-value="modelValue"
-    :title="role ? '编辑角色 · ' + role.name : '新建角色'"
+    :title="role ? t('permissions.editor.editTitle', { name: role.name }) : t('permissions.editor.createTitle')"
     width="860px"
     class="access-dialog access-role-dialog"
     :close-on-click-modal="!saving"
@@ -10,24 +10,24 @@
   >
     <el-form label-position="top" :disabled="saving" @submit.prevent="save">
       <div class="form-grid two">
-        <el-form-item label="角色名称" required>
+        <el-form-item :label="t('permissions.editor.roleName')" required>
           <el-input
             v-model="form.name"
             :disabled="!!role?.builtin"
             maxlength="40"
             show-word-limit
-            placeholder="例如：网络巡检"
+            :placeholder="t('permissions.editor.namePlaceholder')"
           />
         </el-form-item>
-        <el-form-item label="描述">
-          <el-input v-model="form.description" maxlength="120" placeholder="这个角色负责什么" />
+        <el-form-item :label="t('permissions.editor.description')">
+          <el-input v-model="form.description" maxlength="120" :placeholder="t('permissions.editor.descPlaceholder')" />
         </el-form-item>
       </div>
 
       <div class="access-pages">
         <div class="access-pages-head">
-          <strong><Eye :size="14" />可见页面</strong>
-          <span class="muted">关闭后该页面从导航中消失，页内的其他动作权限也会一并移除</span>
+          <strong><Eye :size="14" />{{ t('permissions.editor.visiblePages') }}</strong>
+          <span class="muted">{{ t('permissions.editor.visiblePagesHint') }}</span>
         </div>
         <div class="access-pages-grid">
           <label
@@ -42,7 +42,7 @@
               size="small"
               @change="setPermission(viewKey(mod), $event as boolean)"
             />
-            <span>{{ mod.page }}</span>
+            <span>{{ permissionModuleNav(mod.key) }}</span>
           </label>
         </div>
       </div>
@@ -50,17 +50,17 @@
       <div class="access-editor">
         <aside class="access-editor-nav">
           <div class="access-editor-nav-head">
-            <span>模块</span>
+            <span>{{ t('permissions.editor.modules') }}</span>
             <el-dropdown trigger="click" @command="applyPreset">
-              <el-button text size="small">预设<ChevronDown :size="13" /></el-button>
+              <el-button text size="small">{{ t('permissions.editor.preset') }}<ChevronDown :size="13" /></el-button>
               <template #dropdown>
                 <el-dropdown-menu>
-                  <el-dropdown-item command="readonly">只读（所有查看权限）</el-dropdown-item>
-                  <el-dropdown-item v-for="r in presetRoles" :key="r.id" :command="'role:' + r.id"
-                    >同「{{ r.name }}」</el-dropdown-item
-                  >
-                  <el-dropdown-item command="all" divided>全选可授予</el-dropdown-item>
-                  <el-dropdown-item command="none">清空</el-dropdown-item>
+                  <el-dropdown-item command="readonly">{{ t('permissions.editor.presetReadonly') }}</el-dropdown-item>
+                  <el-dropdown-item v-for="r in presetRoles" :key="r.id" :command="'role:' + r.id">{{
+                    t('permissions.editor.presetSameAs', { name: r.name })
+                  }}</el-dropdown-item>
+                  <el-dropdown-item command="all" divided>{{ t('permissions.editor.presetAll') }}</el-dropdown-item>
+                  <el-dropdown-item command="none">{{ t('permissions.editor.presetNone') }}</el-dropdown-item>
                 </el-dropdown-menu>
               </template>
             </el-dropdown>
@@ -74,22 +74,31 @@
             @click="activeModule = mod.key"
           >
             <span
-              ><EyeOff v-if="mod.page && !hasView(mod)" :size="12" class="access-module-hidden" />{{ mod.label }}</span
+              ><EyeOff v-if="mod.page && !hasView(mod)" :size="12" class="access-module-hidden" />{{
+                permissionModuleLabel(mod.key)
+              }}</span
             >
             <b :class="{ 'is-full': moduleCount(mod) === grantableIn(mod).length && moduleCount(mod) > 0 }"
               >{{ moduleCount(mod) }}/{{ grantableIn(mod).length }}</b
             >
           </button>
           <div class="access-editor-total">
-            已选 <b>{{ form.permissions.length }}</b> / {{ grantable.length }}
+            {{ t('permissions.editor.selectedTotal') }} <b>{{ form.permissions.length }}</b> / {{ grantable.length }}
           </div>
         </aside>
 
         <section v-if="currentModule" class="access-editor-body">
           <header class="access-editor-body-head">
             <div>
-              <h4>{{ currentModule.label }}</h4>
-              <p>{{ moduleCount(currentModule) }} / {{ grantableIn(currentModule).length }} 项已授予</p>
+              <h4>{{ permissionModuleLabel(currentModule.key) }}</h4>
+              <p>
+                {{
+                  t('permissions.editor.grantedInModule', {
+                    granted: moduleCount(currentModule),
+                    total: grantableIn(currentModule).length,
+                  })
+                }}
+              </p>
             </div>
             <div class="access-editor-body-actions">
               <el-button
@@ -98,13 +107,13 @@
                   !grantableIn(currentModule).length || moduleCount(currentModule) === grantableIn(currentModule).length
                 "
                 @click="setModule(currentModule, true)"
-                >全选</el-button
+                >{{ t('permissions.editor.selectAll') }}</el-button
               >
               <el-button
                 size="small"
                 :disabled="moduleCount(currentModule) === 0"
                 @click="setModule(currentModule, false)"
-                >清空</el-button
+                >{{ t('permissions.editor.clearModule') }}</el-button
               >
             </div>
           </header>
@@ -121,14 +130,16 @@
               <label>
                 <span class="access-perm-text">
                   <strong
-                    >{{ p.label }}<code>{{ p.key }}</code
+                    >{{ permissionLabel(p.key) }}<code>{{ p.key }}</code
                     ><em v-if="p.key === viewKey(currentModule) && currentModule.page" class="access-page-tag"
-                      ><Eye :size="11" />页面可见</em
+                      ><Eye :size="11" />{{ t('permissions.editor.pageVisibleTag') }}</em
                     ></strong
                   >
-                  <small v-if="!canGrant(p.key)">你自己没有这项权限，不能授予</small>
-                  <small v-else-if="needsView(currentModule, p.key)">先开启「{{ currentModule.page }}」页面可见</small>
-                  <small v-else-if="p.hint">{{ p.hint }}</small>
+                  <small v-if="!canGrant(p.key)">{{ t('permissions.editor.cannotGrant') }}</small>
+                  <small v-else-if="needsView(currentModule, p.key)">{{
+                    t('permissions.editor.enablePageFirst', { page: permissionModuleNav(currentModule.key) })
+                  }}</small>
+                  <small v-else-if="permissionHint(p.key)">{{ permissionHint(p.key) }}</small>
                 </span>
                 <el-switch
                   :model-value="form.permissions.includes(p.key)"
@@ -145,11 +156,13 @@
     </el-form>
     <template #footer>
       <div class="access-dialog-footer">
-        <span class="muted">{{ dirty ? '保存后对已绑定用户立即生效' : '没有改动' }}</span>
+        <span class="muted">{{
+          dirty ? t('permissions.editor.saveHintDirty') : t('permissions.editor.saveHintClean')
+        }}</span>
         <div>
-          <el-button :disabled="saving" @click="emit('update:modelValue', false)">取消</el-button>
+          <el-button :disabled="saving" @click="emit('update:modelValue', false)">{{ t('common.cancel') }}</el-button>
           <el-button type="primary" :loading="saving" :disabled="!form.name.trim() || !dirty" @click="save">{{
-            role ? '保存' : '创建角色'
+            role ? t('common.save') : t('permissions.editor.createRole')
           }}</el-button>
         </div>
       </div>
@@ -159,6 +172,8 @@
 
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { permissionHint, permissionLabel, permissionModuleLabel, permissionModuleNav } from '../../i18n/permissions'
 import { ChevronDown, Eye, EyeOff } from 'lucide-vue-next'
 import { api, errorMessage } from '../../api'
 import { useSession } from '../../composables/useSession'
@@ -183,6 +198,7 @@ const props = defineProps<{
   roles: RoleRecord[]
 }>()
 const emit = defineEmits<{ 'update:modelValue': [value: boolean]; saved: [] }>()
+const { t } = useI18n()
 const { user: me } = useSession()
 
 const form = reactive<{ name: string; description: string; permissions: Permission[] }>({
@@ -216,7 +232,7 @@ watch(
     } else {
       const from = props.copyFrom
       Object.assign(form, {
-        name: from ? from.name + ' 副本' : '',
+        name: from ? from.name + t('permissions.editor.copySuffix') : '',
         description: from?.description || '',
         permissions: from ? from.permissions.filter(canGrant) : [],
       })

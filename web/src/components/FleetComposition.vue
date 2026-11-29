@@ -2,21 +2,26 @@
   <section class="dashboard-panel fleet-composition">
     <div class="dashboard-panel-head">
       <div>
-        <h2>账号构成</h2>
-        <p class="panel-sub">同一批账号，从四个角度看。</p>
+        <h2>{{ t('dashboard.fleet.title') }}</h2>
+        <p class="panel-sub">{{ t('dashboard.fleet.sub') }}</p>
       </div>
     </div>
     <div v-for="group in groups" :key="group.title" class="share-group">
       <div class="share-title">
         <span>{{ group.title }}</span
-        ><small>{{ group.total }} 个</small>
+        ><small>{{ t('dashboard.fleet.unitCount', { n: group.total }) }}</small>
       </div>
-      <div v-if="group.segments.length" class="share-bar" role="img" :aria-label="group.title + '分布'">
+      <div
+        v-if="group.segments.length"
+        class="share-bar"
+        role="img"
+        :aria-label="t('dashboard.fleet.distributionAria', { title: group.title })"
+      >
         <i
           v-for="s in group.segments"
           :key="s.key"
           :style="{ width: s.percent + '%', background: s.color }"
-          :title="s.label + ' ' + s.count + ' 个（' + s.percent + '%）'"
+          :title="t('dashboard.fleet.segmentTitle', { label: s.label, count: s.count, percent: s.percent })"
         ></i>
       </div>
       <div v-if="group.segments.length" class="share-legend">
@@ -31,10 +36,12 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { runtimeLabel } from '../account-workflow'
-import { deliveryLabels, deliveryOrder, expiryLabels, expiryOrder, shareSegments } from '../model/dashboard'
+import { deliveryLabel, deliveryOrder, expiryLabel, expiryOrder, shareSegments } from '../model/dashboard'
 import { planLabel } from '../utils/format'
 
+const { t } = useI18n()
 const props = defineProps<{
   statusCounts: Record<string, number>
   planCounts: Record<string, number>
@@ -92,36 +99,36 @@ function build(
 
 const groups = computed(() => [
   build(
-    '平台状态',
+    t('dashboard.fleet.groupPlatformStatus'),
     props.statusCounts,
     ['using'],
     runtimeLabel,
     (key) => statusColors[key] || (failing.has(key) ? '#c9423d' : '#e0a030'),
-    '配置网页登录后显示',
+    t('dashboard.fleet.emptyWebLogin'),
   ),
   build(
-    '上号状态',
+    t('dashboard.fleet.groupDelivery'),
     props.deliveryCounts,
     deliveryOrder,
-    (k) => deliveryLabels[k] || k,
+    (k) => deliveryLabel(k),
     (k) => deliveryColors[k] || '#c9d3d6',
-    '暂无账号',
+    t('dashboard.fleet.emptyAccounts'),
   ),
   build(
-    '套餐',
+    t('dashboard.fleet.groupPlan'),
     props.planCounts,
     [],
     (k) => planLabel(k),
     (_k, i) => planRamp[Math.min(i, planRamp.length - 1)]!,
-    '暂无账号',
+    t('dashboard.fleet.emptyAccounts'),
   ),
   build(
-    '到期',
+    t('dashboard.fleet.groupExpiry'),
     props.expiryCounts,
     expiryOrder,
-    (k) => expiryLabels[k] || k,
+    (k) => expiryLabel(k),
     (k) => expiryColors[k] || '#c9d3d6',
-    '暂无已上号账号',
+    t('dashboard.fleet.emptyOnboarded'),
   ),
 ])
 </script>

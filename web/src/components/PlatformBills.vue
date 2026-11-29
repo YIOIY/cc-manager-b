@@ -5,11 +5,11 @@
         <div class="bill-query-title">
           <span class="bill-query-icon"><ReceiptText :size="22" /></span>
           <div>
-            <h2>账号区间账单</h2>
-            <p>按所选日期汇总，每个账号一条账单</p>
+            <h2>{{ t('platformBills.sectionTitle') }}</h2>
+            <p>{{ t('platformBills.sectionSub') }}</p>
           </div>
         </div>
-        <div class="bill-range-presets" role="group" aria-label="日期快捷选择">
+        <div class="bill-range-presets" role="group" :aria-label="t('platformBills.datePresetsAria')">
           <button
             v-for="days in [1, 7, 30, 90]"
             :key="days"
@@ -19,30 +19,32 @@
             :disabled="loading"
             @click="quickRange(days)"
           >
-            {{ days === 1 ? '今天' : '近 ' + days + ' 天' }}
+            {{ days === 1 ? t('platformBills.today') : t('platformBills.lastNDays', { n: days }) }}
           </button>
         </div>
       </div>
       <form class="bill-summary-form" @submit.prevent="runQuery">
         <div class="bill-main-filters">
           <div class="bill-field">
-            <label for="bill-connection">平台连接 <span>*</span></label
+            <label for="bill-connection">{{ t('platformBills.platformConnection') }} <span>*</span></label
             ><el-select
               id="bill-connection"
               v-model="connectionId"
               :disabled="loading || initializing"
-              placeholder="选择启用的平台"
+              :placeholder="t('platformBills.selectEnabledPlatform')"
               filterable
               ><el-option
                 v-for="c in connections"
                 :key="c.id"
-                :label="c.name + (c.enabled ? '' : '（已停用）')"
+                :label="c.name + (c.enabled ? '' : t('platformBills.connectionDisabled'))"
                 :value="c.id"
                 :disabled="!c.enabled"
             /></el-select>
           </div>
           <div class="bill-field">
-            <label for="bill-dates">查询日期 <span>*</span><small>包含开始和结束日期</small></label
+            <label for="bill-dates"
+              >{{ t('platformBills.queryDates') }} <span>*</span
+              ><small>{{ t('platformBills.includesEndDates') }}</small></label
             ><el-date-picker
               id="bill-dates"
               v-model="dates"
@@ -51,16 +53,17 @@
               :clearable="false"
               :disabled="loading"
               :disabled-date="disabledDate"
-              start-placeholder="开始日期"
-              end-placeholder="结束日期"
-              range-separator="至"
+              :start-placeholder="t('platformBills.startDate')"
+              :end-placeholder="t('platformBills.endDate')"
+              :range-separator="t('common.to')"
             />
           </div>
         </div>
         <div class="bill-field bill-account-field">
           <div class="bill-account-label">
             <label for="bill-accounts"
-              >查询账号 <span>*</span><small>已选 {{ accountIds.length }} / 100</small></label
+              >{{ t('platformBills.queryAccounts') }} <span>*</span
+              ><small>{{ t('platformBills.selectedCount', { n: accountIds.length }) }}</small></label
             >
             <div>
               <button
@@ -68,8 +71,10 @@
                 :disabled="loading || accountsLoading || !eligibleAccounts.length || eligibleAccounts.length > 100"
                 @click="selectAll"
               >
-                全选 {{ eligibleAccounts.length }} 个</button
-              ><button type="button" :disabled="loading || !accountIds.length" @click="accountIds = []">清空</button>
+                {{ t('platformBills.selectAll', { n: eligibleAccounts.length }) }}</button
+              ><button type="button" :disabled="loading || !accountIds.length" @click="accountIds = []">
+                {{ t('platformBills.clear') }}
+              </button>
             </div>
           </div>
           <el-select
@@ -84,7 +89,7 @@
             clearable
             :loading="accountsLoading"
             :disabled="loading || !connectionId || accountsLoading"
-            placeholder="选择已上号账号，可搜索邮箱、别名或交付 ID"
+            :placeholder="t('platformBills.accountPlaceholder')"
             ><el-option
               class="bill-account-choice"
               v-for="a in eligibleAccounts"
@@ -93,35 +98,45 @@
               :value="a.supplier_account_id"
               ><div class="bill-account-option">
                 <span>{{ shortPlatformAlias(a.alias) || a.alias || a.account }}</span
-                ><small>{{ a.alias ? a.account + ' · ' : '' }}交付 ID {{ a.supplier_account_id }}</small>
+                ><small
+                  >{{ a.alias ? a.account + ' · ' : '' }}{{ t('platformBills.deliveryId') }}
+                  {{ a.supplier_account_id }}</small
+                >
               </div></el-option
             ></el-select
           >
           <p class="bill-field-hint">
-            使用上号返回的交付 ID 查询，单次最多 100 个账号。<span v-if="eligibleAccounts.length > 100"
-              >当前账号较多，请选择本次需要查询的账号。</span
-            >
+            {{ t('platformBills.accountHint')
+            }}<span v-if="eligibleAccounts.length > 100">{{ t('platformBills.manyAccountsHint') }}</span>
           </p>
         </div>
         <div v-if="!enabledConnections.length && !initializing" class="bill-setup-notice">
-          <Info :size="17" /><span>请先配置并启用平台连接。</span
-          ><el-button text type="primary" @click="$emit('configure')">前往设置 <ArrowUpRight :size="14" /></el-button>
+          <Info :size="17" /><span>{{ t('platformBills.configureConnection') }}</span
+          ><el-button text type="primary" @click="$emit('configure')"
+            >{{ t('platformBills.goToSettings') }} <ArrowUpRight :size="14"
+          /></el-button>
         </div>
         <div v-else-if="connectionId && !accountsLoading && !eligibleAccounts.length" class="bill-setup-notice">
-          <Info :size="17" /><span>该平台暂无可查询的已上号账号。</span
+          <Info :size="17" /><span>{{ t('platformBills.noEligibleAccounts') }}</span
           ><el-button text type="primary" @click="$emit('manage-accounts')"
-            >账号管理 <ArrowUpRight :size="14"
+            >{{ t('platformBills.accountManagement') }} <ArrowUpRight :size="14"
           /></el-button>
         </div>
         <el-alert v-if="error" class="bill-error" :title="error" type="error" show-icon :closable="false" />
         <div class="bill-query-footer">
           <div>
             <CalendarDays :size="15" /><span
-              >开始日期最早 {{ earliestDay }}<small>业务时区 {{ currentConnection?.timezone || '待配置' }}</small></span
+              >{{ t('platformBills.earliestStart', { day: earliestDay })
+              }}<small
+                >{{ t('platformBills.bizTimezone') }}
+                {{ currentConnection?.timezone || t('platformBills.timezonePending') }}</small
+              ></span
             >
           </div>
           <el-button type="primary" native-type="submit" :loading="loading" :disabled="!canQuery"
-            ><Search v-if="!loading" :size="16" />{{ loading ? '正在查询…' : '查询平台账单' }}</el-button
+            ><Search v-if="!loading" :size="16" />{{
+              loading ? t('platformBills.querying') : t('platformBills.queryBills')
+            }}</el-button
           >
         </div>
       </form>
@@ -131,14 +146,14 @@
       <div>
         <span class="bill-result-dot" /><strong
           >{{ result.range.start_ds }}<span>—</span>{{ result.range.end_ds }}</strong
-        ><span>平台实际查询范围</span>
+        ><span>{{ t('platformBills.actualRange') }}</span>
       </div>
-      <span>{{ displayTime(result.queried_at) }} 查询</span>
+      <span>{{ t('platformBills.queriedAt', { time: displayTime(result.queried_at) }) }}</span>
     </div>
     <el-alert
       v-if="result && dirty"
       class="bill-result-notice"
-      title="查询条件已修改，当前仍展示上次查询结果。点击“查询平台账单”更新。"
+      :title="t('platformBills.staleResult')"
       type="info"
       show-icon
       :closable="false"
@@ -146,60 +161,87 @@
     <el-alert
       v-if="result?.range_adjusted"
       class="bill-result-notice"
-      :title="`平台调整了查询窗口：请求 ${result.requested_range.start_ds} 至 ${result.requested_range.end_ds}；以下数据按实际返回范围汇总。`"
+      :title="
+        t('platformBills.rangeAdjusted', {
+          reqStart: result.requested_range.start_ds,
+          reqEnd: result.requested_range.end_ds,
+        })
+      "
       type="warning"
       show-icon
       :closable="false"
     />
-    <section class="bill-summary" aria-label="所选账号账单合计">
+    <section class="bill-summary" :aria-label="t('platformBills.summaryAria')">
       <div class="panel bill-cost-summary">
         <div>
           <span class="bill-stat-icon"><Wallet :size="18" /></span
-          ><small>{{ result?.totals.is_partial ? '已返回账号消费合计' : '平台消费合计' }}</small>
+          ><small>{{
+            result?.totals.is_partial ? t('platformBills.partialTotal') : t('platformBills.platformTotal')
+          }}</small>
         </div>
         <strong>{{ formatBillUsd(result?.totals.cost_usd) }}</strong>
         ><span>{{
           result
-            ? `已返回 ${result.returned_count} / ${result.account_count} 个账号`
+            ? t('platformBills.returnedAccounts', {
+                returned: result.returned_count,
+                total: result.account_count,
+              })
             : error
-              ? '查询未完成'
-              : '选择账号与日期后查询'
+              ? t('platformBills.queryIncomplete')
+              : t('platformBills.pickAccountsAndDates')
         }}</span>
       </div>
       <div class="panel">
         <div>
-          <span class="bill-stat-icon"><Activity :size="18" /></span><small>请求数合计</small>
+          <span class="bill-stat-icon"><Activity :size="18" /></span
+          ><small>{{ t('platformBills.requestCountTotal') }}</small>
         </div>
         <strong>{{ formatBillCount(result?.totals.request_count) }}</strong
-        ><span>{{ result ? '所选区间累计请求数' : error ? '查询未完成' : '尚未查询' }}</span>
+        ><span>{{
+          result
+            ? t('platformBills.rangeRequestTotal')
+            : error
+              ? t('platformBills.queryIncomplete')
+              : t('platformBills.notQueriedYet')
+        }}</span>
       </div>
       <div class="panel bill-token-summary">
         <div>
-          <span class="bill-stat-icon"><Layers3 :size="18" /></span><small>Token 用量合计</small>
+          <span class="bill-stat-icon"><Layers3 :size="18" /></span
+          ><small>{{ t('platformBills.tokenUsageTotal') }}</small>
         </div>
         <div class="bill-token-pair">
           <span
-            ><small>输入</small><b>{{ formatBillCount(result?.totals.prompt_tokens) }}</b></span
+            ><small>{{ t('platformBills.input') }}</small
+            ><b>{{ formatBillCount(result?.totals.prompt_tokens) }}</b></span
           ><i /><span
-            ><small>输出</small><b>{{ formatBillCount(result?.totals.completion_tokens) }}</b></span
+            ><small>{{ t('platformBills.output') }}</small
+            ><b>{{ formatBillCount(result?.totals.completion_tokens) }}</b></span
           >
         </div>
         <span
-          >缓存读取 {{ formatBillCount(result?.totals.cache_read_input_tokens) }}<em>·</em>缓存写入
-          {{ formatBillCount(result?.totals.cache_write_input_tokens) }}</span
+          >{{ t('platformBills.cacheRead') }} {{ formatBillCount(result?.totals.cache_read_input_tokens) }}<em>·</em
+          >{{ t('platformBills.cacheWrite') }} {{ formatBillCount(result?.totals.cache_write_input_tokens) }}</span
         >
       </div>
     </section>
     <div v-if="result && !result.complete" class="bill-partial-notice">
       <Info :size="18" />
       <div>
-        <strong>{{ result.returned_count ? '部分账号未返回有效账单' : '平台未返回有效账单' }}</strong>
+        <strong>{{
+          result.returned_count ? t('platformBills.partialSomeTitle') : t('platformBills.partialNoneTitle')
+        }}</strong>
         <p>
-          已返回 {{ result.returned_count }} 个<span v-if="result.no_data_count"
-            >，未返回 {{ result.no_data_count }} 个</span
-          ><span v-if="result.invalid_count">，数据异常 {{ result.invalid_count }} 个</span>。{{
-            result.returned_count ? '合计仅包含有效返回的账号。' : '暂无可计算的合计。'
-          }}未返回不代表零消费。
+          {{
+            t('platformBills.partialBody', {
+              returned: result.returned_count,
+              noData: result.no_data_count ? t('platformBills.noDataSuffix', { n: result.no_data_count }) : '',
+              invalid: result.invalid_count ? t('platformBills.invalidSuffix', { n: result.invalid_count }) : '',
+              partialNote: result.returned_count
+                ? t('platformBills.partialNoteSome')
+                : t('platformBills.partialNoteNone'),
+            })
+          }}
         </p>
       </div>
     </div>
@@ -208,19 +250,21 @@
       <div class="bill-table-heading">
         <div>
           <span class="bill-table-icon"><ListFilter :size="18" /></span>
-          <h2>账号账单汇总</h2>
-          <span v-if="result" class="bill-result-count">{{ result.account_count }} 个账号</span>
+          <h2>{{ t('platformBills.tableTitle') }}</h2>
+          <span v-if="result" class="bill-result-count">{{
+            t('platformBills.accountCount', { n: result.account_count })
+          }}</span>
         </div>
-        <span>金额单位：美元</span>
+        <span>{{ t('platformBills.currencyUsd') }}</span>
       </div>
       <el-table :data="pagedRows" v-loading="loading" row-key="account_id" class="bill-summary-table">
-        <el-table-column label="账号" min-width="245"
+        <el-table-column :label="t('platformBills.colAccount')" min-width="245"
           ><template #default="{ row }"
             ><strong class="bill-account-name">{{ shortPlatformAlias(row.alias) || row.alias || row.account }}</strong>
             <div v-if="row.alias" class="bill-secondary">{{ row.account }}</div></template
           ></el-table-column
         >
-        <el-table-column label="交付 ID" width="105"
+        <el-table-column :label="t('platformBills.colDeliveryId')" width="105"
           ><template #default="{ row }"
             ><span class="bill-delivery-id">{{ row.supplier_account_id }}</span></template
           ></el-table-column
@@ -234,34 +278,36 @@
           class-name="bill-number-column"
           ><template #default="{ row }">{{ formatBillCount(row[column.key]) }}</template></el-table-column
         >
-        <el-table-column label="消费（美元）" min-width="135" align="right"
+        <el-table-column :label="t('platformBills.colSpendUsd')" min-width="135" align="right"
           ><template #default="{ row }"
             ><span class="bill-cost-cell">{{ formatBillUsd(row.cost_usd) }}</span></template
           ></el-table-column
         >
-        <el-table-column label="返回状态" width="108" fixed="right"
+        <el-table-column :label="t('platformBills.colReturnState')" width="108" fixed="right"
           ><template #default="{ row }"
-            ><el-tag :type="summaryStates[row.state as keyof typeof summaryStates].tone" effect="light">{{
-              summaryStates[row.state as keyof typeof summaryStates].label
+            ><el-tag :type="summaryStateMeta(row.state as SummaryStateKey).tone" effect="light">{{
+              summaryStateMeta(row.state as SummaryStateKey).label
             }}</el-tag></template
           ></el-table-column
         >
         <template #empty
           ><div class="bill-empty-state">
             <span><ReceiptText :size="29" :stroke-width="1.4" /></span
-            ><strong>{{ loading ? '正在向平台查询账单' : error ? '查询暂未完成' : '选择范围，查看账号账单' }}</strong>
+            ><strong>{{
+              loading
+                ? t('platformBills.emptyQuerying')
+                : error
+                  ? t('platformBills.emptyError')
+                  : t('platformBills.emptyIdle')
+            }}</strong>
             <p>
-              {{
-                error
-                  ? '请根据上方提示调整查询条件或平台设置后重试。'
-                  : '指定账号和日期后，查看每个账号的请求数、Token 与消费汇总。'
-              }}
+              {{ error ? t('platformBills.emptyErrorHint') : t('platformBills.emptyIdleHint') }}
             </p>
           </div></template
         >
       </el-table>
       <div class="bill-table-footer">
-        <span><Info :size="13" />每行是整个查询区间的合计；“—”表示平台未返回有效数值。</span
+        <span><Info :size="13" />{{ t('platformBills.tableFooter') }}</span
         ><el-pagination
           v-if="result && result.items.length > 10"
           v-model:current-page="page"
@@ -278,6 +324,10 @@
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { getLocale } from '../i18n'
+
+const { t } = useI18n()
 import { api, errorMessage } from '../api'
 import { billGet, billPost, businessDay, shiftBillDay, formatBillCount, type BillConnection } from '../bills-api'
 import { formatUsd } from '../model/money'
@@ -289,9 +339,10 @@ function formatBillUsd(value: string | null | undefined) {
 import {
   eligibleBillAccount,
   summaryValidation,
-  summaryStates,
+  summaryStateMeta,
   type SummaryAccount,
   type SummaryResult,
+  type SummaryStateKey,
 } from '../bill-summary'
 import { shortPlatformAlias } from '../model/platform-card'
 import {
@@ -357,19 +408,22 @@ const selectionKey = computed(() => JSON.stringify([connectionId.value, [...acco
 const pagedRows = computed(
   () => result.value?.items.slice((page.value - 1) * pageSize.value, page.value * pageSize.value) || [],
 )
-const tokenColumns = [
-  { key: 'request_count', label: '请求数', width: 110 },
-  { key: 'prompt_tokens', label: '输入 Token', width: 135 },
-  { key: 'completion_tokens', label: '输出 Token', width: 135 },
-  { key: 'cache_read_input_tokens', label: '缓存读取 Token', width: 150 },
-  { key: 'cache_write_input_tokens', label: '缓存写入 Token', width: 150 },
-]
+const tokenColumns = computed(() => [
+  { key: 'request_count', label: t('platformBills.colRequestCount'), width: 110 },
+  { key: 'prompt_tokens', label: t('platformBills.colPromptTokens'), width: 135 },
+  { key: 'completion_tokens', label: t('platformBills.colCompletionTokens'), width: 135 },
+  { key: 'cache_read_input_tokens', label: t('platformBills.colCacheRead'), width: 150 },
+  { key: 'cache_write_input_tokens', label: t('platformBills.colCacheWrite'), width: 150 },
+])
 function accountLabel(a: SummaryAccount) {
   const alias = shortPlatformAlias(a.alias) || a.alias
   return (alias ? alias + ' · ' : '') + a.account + ' · ' + a.supplier_account_id
 }
 function displayTime(value: string) {
-  return new Date(value).toLocaleString('zh-CN', { timeZone: result.value?.timezone || 'Asia/Shanghai', hour12: false })
+  return new Date(value).toLocaleString(getLocale(), {
+    timeZone: result.value?.timezone || 'Asia/Shanghai',
+    hour12: false,
+  })
 }
 function disabledDate(value: Date) {
   const day = [
@@ -394,7 +448,7 @@ async function runQuery() {
   error.value = summaryValidation(connectionId.value, accountIds.value, dates.value || [], today.value)
   if (error.value) return
   if (!validTimezone.value) {
-    error.value = '请先在平台设置中配置有效的业务时区'
+    error.value = t('platformBills.invalidTimezone')
     return
   }
   const request = ++sequence,
@@ -435,7 +489,7 @@ watch(connectionId, async (conn) => {
     if (!stopped && request === sequence) {
       accounts.value = value
       if (eligibleAccounts.value.length <= 100) selectAll()
-      if (!validTimezone.value) error.value = '平台业务时区无效，请先在平台设置中修正'
+      if (!validTimezone.value) error.value = t('platformBills.badTimezone')
     }
   } catch (e) {
     if (!stopped && request === sequence) error.value = errorMessage(e)

@@ -59,6 +59,28 @@ var FieldLabels = map[string]string{
 	"onboarding_state": "上号状态", "archived": "库存状态", "proxy": "代理绑定", "clear_password": "清除密码",
 }
 
+// FieldLabelsEN mirrors FieldLabels for English UI copy.
+var FieldLabelsEN = map[string]string{
+	"account": "Account", "password": "Password", "plan": "Plan", "register_location": "Registration region",
+	"register_time": "Registration date", "plan_start_time": "Plan start date", "plan_end_time": "Plan end date",
+	"platform_connection_id": "Platform connection", "proxy_id": "Delivery proxy",
+	"auth_json":              "Claude credentials",
+	"auth_json.access_token": "Access credential", "auth_json.refresh_token": "Refresh credential", "auth_json.id_token": "ID credential",
+	"auth_json.email": "Credential email", "auth_json.account_uuid": "Account ID", "auth_json.organization_uuid": "Organization ID",
+	"auth_json.organization_name": "Organization name", "auth_json.last_refresh": "Last refresh time", "auth_json.expired": "Expiry time",
+	"auth_json.proxy_url": "Proxy URL", "auth_json.type": "Credential type", "auth_json.verification_status": "Verification status",
+	"auth_json.claude_device_ids": "Device IDs",
+	"name":                        "Name", "scheme": "Protocol", "host": "Host", "port": "Port", "username": "Username", "nickname": "Nickname",
+	"base_url": "Platform URL", "token": "Platform credential", "timezone": "Timezone", "role_ids": "Roles", "permissions": "Permissions",
+	"page": "Page", "page_size": "Page size",
+	"remark": "Notes", "payment_method": "Payment method", "register_device": "Registration device", "recharge_time": "Top-up time",
+	"balance": "Balance percent", "warranty_period": "Warranty period", "tags": "Tags",
+	"connection_id": "Platform connection", "accounts": "Accounts", "scope": "Sync scope", "idempotency_key": "Idempotency key",
+	"upstream_url": "Upstream proxy URL", "mode": "Probe mode", "timeout_seconds": "Probe timeout", "enabled": "Enabled", "description": "Description",
+	"sort": "Sort", "state": "State", "revision_min": "Revision", "from": "Start date", "to": "End date", "content": "Import content",
+	"onboarding_state": "Onboarding state", "archived": "Archive state", "proxy": "Proxy binding", "clear_password": "Clear password",
+}
+
 // Label returns the user-facing label for a field path, or the path itself.
 func Label(field string) string {
 	if l, ok := FieldLabels[field]; ok {

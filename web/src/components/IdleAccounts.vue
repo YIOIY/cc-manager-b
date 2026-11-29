@@ -2,8 +2,8 @@
   <section class="dashboard-panel idle-panel">
     <div class="dashboard-panel-head">
       <div>
-        <h2>闲置账号</h2>
-        <p class="panel-sub">在用、但 5 小时和 7 天用量都不到 10%；套餐剩得越多越靠前。</p>
+        <h2>{{ t('dashboard.idle.title') }}</h2>
+        <p class="panel-sub">{{ t('dashboard.idle.sub') }}</p>
       </div>
     </div>
     <ul v-if="rows.length" class="idle-list">
@@ -21,23 +21,26 @@
           <small v-if="accountMeta(row)" class="meta" :title="accountMeta(row)">{{ accountMeta(row) }}</small>
           <small v-if="shortPlatformAlias(row.alias)">{{ shortPlatformAlias(row.alias) }}</small>
         </div>
-        <span class="idle-week" title="7 天窗口已用">7d {{ percent(row.week_percent) }}</span>
+        <span class="idle-week" :title="t('dashboard.idle.weekUsed')">7d {{ percent(row.week_percent) }}</span>
         <span class="idle-left" :class="{ soon: row.days_left !== null && row.days_left <= 7 }" :title="row.plan_end">{{
-          row.days_left === null ? '到期未知' : `剩 ${row.days_left} 天`
+          row.days_left === null
+            ? t('dashboard.idle.expiryUnknown')
+            : t('dashboard.idle.daysLeft', { n: row.days_left })
         }}</span>
       </li>
     </ul>
     <div v-else class="dashboard-muted idle-empty">
-      {{
-        failed ? '数据暂时读取失败，点右上角「刷新」重试。' : loading ? '正在读取…' : '没有闲置账号，在用账号都有使用。'
-      }}
+      {{ failed ? t('dashboard.idle.loadFailed') : loading ? t('dashboard.idle.loading') : t('dashboard.idle.empty') }}
     </div>
   </section>
 </template>
 
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n'
 import type { IdleRow } from '../types/api'
 import { shortPlatformAlias } from '../model/platform-card'
+
+const { t } = useI18n()
 
 defineProps<{ rows: IdleRow[]; loading: boolean; failed?: boolean }>()
 const emit = defineEmits<{ open: [row: IdleRow] }>()
@@ -50,13 +53,12 @@ function accountMeta(row: IdleRow) {
   const parts: string[] = []
   if (row.platform_account_id) parts.push('ID ' + row.platform_account_id)
   const owner = ownerLabel(row)
-  if (owner) parts.push('所属 ' + owner)
+  if (owner) parts.push(t('dashboard.quota.owner', { name: owner }))
   return parts.join(' · ')
 }
 
-function percent(value: number | null): string {
-  if (value === null || value === undefined) return '—'
-  return (Number.isInteger(value) ? value : value.toFixed(1)) + '%'
+function percent(value: number | null) {
+  return value === null ? '—' : Math.round(value) + '%'
 }
 </script>
 
@@ -68,26 +70,26 @@ function percent(value: number | null): string {
 }
 .idle-list li {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto 64px;
-  align-items: center;
+  grid-template-columns: minmax(0, 1fr) 72px 88px;
   gap: 12px;
+  align-items: center;
   padding: 9px 6px;
-  border-top: 1px solid var(--line-tint, #eef2f2);
-  border-radius: 8px;
+  border-bottom: 1px solid var(--line-soft);
   cursor: pointer;
-  font-size: 12.5px;
+  border-radius: 8px;
 }
-.idle-list li:first-child {
-  border-top: 0;
+.idle-list li:last-child {
+  border-bottom: 0;
 }
 .idle-list li:hover,
 .idle-list li:focus-visible {
-  background: var(--tint-50);
+  background: #eaf5ff;
   outline: none;
 }
 .idle-account {
   display: flex;
   flex-direction: column;
+  gap: 4px;
   min-width: 0;
 }
 .idle-account strong,
@@ -98,28 +100,26 @@ function percent(value: number | null): string {
 }
 .idle-account strong {
   color: var(--ink);
-  font-weight: 500;
+  font: 500 13px/1.5 inherit;
 }
 .idle-account small {
-  color: var(--muted);
+  color: var(--muted-soft);
   font-size: 11px;
 }
 .idle-account small.meta {
-  font-variant-numeric: tabular-nums;
+  color: var(--muted);
 }
-.idle-week {
-  color: var(--muted-strong);
-  font-variant-numeric: tabular-nums;
-}
+.idle-week,
 .idle-left {
-  text-align: right;
+  font-size: 12px;
   color: var(--ink-mid);
   font-variant-numeric: tabular-nums;
 }
 .idle-left.soon {
-  color: var(--pending);
+  color: var(--danger);
+  font-weight: 600;
 }
 .idle-empty {
-  padding: 14px 0 6px;
+  padding: 18px 0 6px;
 }
 </style>

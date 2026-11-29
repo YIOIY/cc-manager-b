@@ -7,29 +7,50 @@
           ><span class="usage-fill" :class="'tone-' + row.tone" :style="{ width: row.width + '%' }"></span
         ></span>
         <b class="usage-percent" :class="'tone-' + row.tone">{{ row.percent }}</b>
-        <small class="usage-reset" :title="'重置时间 ' + row.resetFull">{{ row.reset }} 重置</small>
+        <small class="usage-reset" :title="t('components.platformUsage.resetAt', { time: row.resetFull })"
+          >{{ row.reset }} {{ t('components.platformUsage.resets') }}</small
+        >
       </div>
       <div class="usage-summary">
         <b v-if="usd" class="usd-number" data-usd>{{ usd }}</b>
         <b v-else class="muted-number">—</b>
         <span
-          :title="'累计输入 ' + formatTokens(usage.input_tokens) + ' · 累计输出 ' + formatTokens(usage.output_tokens)"
-          >入 {{ compactTokens(usage.input_tokens) }} · 出 {{ compactTokens(usage.output_tokens) }}</span
+          :title="
+            t('components.platformUsage.tokensTitle', {
+              input: formatTokens(usage.input_tokens),
+              output: formatTokens(usage.output_tokens),
+            })
+          "
+          >{{
+            t('components.platformUsage.tokensInOut', {
+              input: compactTokens(usage.input_tokens),
+              output: compactTokens(usage.output_tokens),
+            })
+          }}</span
         >
-        <small :class="{ stale }" :title="'观察于 ' + formatResetAt(usage.observed_at)">{{
-          stale ? '数据可能过期' : shortTime(usage.observed_at) + ' 同步'
-        }}</small>
+        <small
+          :class="{ stale }"
+          :title="t('components.platformUsage.observedAt', { time: formatResetAt(usage.observed_at) })"
+          >{{
+            stale
+              ? t('components.platformUsage.stale')
+              : t('components.platformUsage.synced', { time: shortTime(usage.observed_at) })
+          }}</small
+        >
       </div>
     </template>
-    <p v-else class="platform-usage-empty">平台未返回用量</p>
+    <p v-else class="platform-usage-empty">{{ t('components.platformUsage.empty') }}</p>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import type { PlatformUsage } from '../types/api'
 import { formatResetAt, formatTokens, usageStale, usageTone } from '../model/platform-card'
 import { formatUsd } from '../model/money'
+
+const { t } = useI18n()
 
 const props = defineProps<{
   usage: PlatformUsage | null
@@ -49,7 +70,6 @@ function percentText(value: number | null | undefined): string {
   return (Number.isInteger(n) ? String(n) : n.toFixed(1)) + '%'
 }
 
-// "17:30" when the moment is today, otherwise "11-22 00:00".
 function shortTime(iso: string | null | undefined): string {
   const full = formatResetAt(iso)
   if (full === '—') return full

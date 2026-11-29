@@ -1,6 +1,8 @@
 // Display helpers for the platform account card and its usage block. Pure
 // functions so the thresholds and formats are testable without a component.
 
+import { getLocale, t } from '../i18n'
+
 export type UsageTone = 'ok' | 'warn' | 'danger' | 'none'
 
 export const USAGE_WARN_PERCENT = 80
@@ -47,32 +49,35 @@ export function usageStale(observedAt: string | null | undefined, now: Date = ne
   return now.getTime() - observed > USAGE_STALE_MS
 }
 
-const locations: Record<string, string> = {
-  US: '美国',
-  CN: '中国',
-  GB: '英国',
-  SG: '新加坡',
-  HK: '中国香港',
-  TW: '中国台湾',
+const locationKeys: Record<string, string> = {
+  US: 'model.platformCard.locations.US',
+  CN: 'model.platformCard.locations.CN',
+  GB: 'model.platformCard.locations.GB',
+  SG: 'model.platformCard.locations.SG',
+  HK: 'model.platformCard.locations.HK',
+  TW: 'model.platformCard.locations.TW',
 }
 
 export function locationLabel(code: string | null | undefined): string {
   if (!code) return '—'
-  return locations[code] ?? code
+  const key = locationKeys[code]
+  return key ? t(key) : code
 }
 
-const payments: Record<string, string> = {
+const paymentKeys: Record<string, string> = {
   google_pay: 'GooglePay',
   apple_pay: 'ApplePay',
   paypal: 'PayPal',
-  credit_card: '信用卡',
-  alipay: '支付宝',
-  wechat_pay: '微信支付',
+  credit_card: 'model.platformCard.payments.credit_card',
+  alipay: 'model.platformCard.payments.alipay',
+  wechat_pay: 'model.platformCard.payments.wechat_pay',
 }
 
 export function paymentLabel(value: string | null | undefined): string {
   if (!value) return '—'
-  return payments[value] ?? value
+  const key = paymentKeys[value]
+  if (!key) return value
+  return key.includes('.') ? t(key) : key
 }
 
 /** Upstream: 速刷/慢蒸. Stored locally as 速刷coding/coding. */
@@ -83,10 +88,9 @@ const tagCanonical: Record<string, string> = {
   coding: 'coding',
 }
 
-/** Page-only labels; stored values and upstream mapping stay unchanged. */
-const tagLabels: Record<string, string> = {
-  速刷coding: '快速 coding',
-  coding: '慢速 coding',
+const tagLabelKeys: Record<string, string> = {
+  速刷coding: 'model.platformCard.tags.fast',
+  coding: 'model.platformCard.tags.slow',
 }
 
 export function normalizeAccountTag(tag: string): string {
@@ -95,7 +99,13 @@ export function normalizeAccountTag(tag: string): string {
 
 export function formatTags(tags: string[] | null | undefined): string {
   if (!tags?.length) return ''
-  return [...new Set(tags.map(normalizeAccountTag).filter(Boolean))].map((tag) => tagLabels[tag] ?? tag).join('、')
+  const sep = getLocale() === 'zh-CN' ? '、' : ', '
+  return [...new Set(tags.map(normalizeAccountTag).filter(Boolean))]
+    .map((tag) => {
+      const key = tagLabelKeys[tag]
+      return key ? t(key) : tag
+    })
+    .join(sep)
 }
 
 export function formatTokens(n: number | null | undefined): string {

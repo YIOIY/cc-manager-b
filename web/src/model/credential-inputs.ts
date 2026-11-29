@@ -1,4 +1,5 @@
 import type { CredentialKey } from './account-form'
+import { t } from '../i18n'
 
 interface CredentialInput {
   key: CredentialKey
@@ -11,60 +12,107 @@ interface CredentialInput {
   wide?: boolean
   hint?: string
 }
-export const credentialInputs: CredentialInput[] = [
-  {
-    key: 'access_token',
-    label: '访问令牌',
-    code: 'access_token',
-    placeholder: '粘贴 access token',
-    secret: true,
-    required: true,
-  },
-  {
-    key: 'refresh_token',
-    label: '刷新令牌',
-    code: 'refresh_token',
-    placeholder: '粘贴 refresh token',
-    secret: true,
-    required: true,
-  },
-  { key: 'credential_email', label: '凭证邮箱', code: 'email', placeholder: '与账号邮箱一致', required: true },
-  { key: 'account_uuid', label: '账号标识', code: 'account_uuid', placeholder: '账号 UUID', required: true },
-  { key: 'organization_uuid', label: '组织标识', code: 'organization_uuid', placeholder: '组织 UUID', required: true },
-  { key: 'organization_name', label: '组织名称', code: 'organization_name', placeholder: '组织名称', required: true },
-  {
-    key: 'last_refresh',
-    label: '最近刷新时间',
-    code: 'last_refresh',
-    placeholder: '2026-11-06T08:00:00Z',
-    required: true,
-  },
-  { key: 'expired', label: '到期时间', code: 'expired', placeholder: '2026-12-06T08:00:00Z', required: true },
-  {
-    key: 'credential_proxy_url',
-    secret: true,
-    label: '代理地址',
-    code: 'proxy_url',
-    placeholder: 'http://user:pwd@host:8080',
-    required: true,
-  },
-  {
-    key: 'verification_status',
-    label: '验证状态',
-    code: 'verification_status',
-    placeholder: 'not_required',
-    required: true,
-  },
-  { key: 'credential_type', label: '凭证类型', code: 'type', placeholder: 'claude', required: true },
-  { key: 'id_token', label: '身份令牌', code: 'id_token · 选填', placeholder: '可留空', secret: true, required: false },
-  {
-    key: 'claude_device_ids_text',
-    label: '设备标识',
-    code: 'claude_device_ids',
-    placeholder: '填写设备 ID，多个 ID 用逗号或换行分隔',
-    textarea: true,
-    wide: true,
-    required: false,
-    hint: '选填。有真实设备标识时填写；未填时提交会自动生成 UUID。',
-  },
-]
+
+/** Credential form rows; labels follow the active locale. */
+export function getCredentialInputs(): CredentialInput[] {
+  return [
+    {
+      key: 'access_token',
+      label: t('model.credentialInputs.access_token.label'),
+      code: 'access_token',
+      placeholder: t('model.credentialInputs.access_token.placeholder'),
+      secret: true,
+      required: true,
+    },
+    {
+      key: 'refresh_token',
+      label: t('model.credentialInputs.refresh_token.label'),
+      code: 'refresh_token',
+      placeholder: t('model.credentialInputs.refresh_token.placeholder'),
+      secret: true,
+      required: true,
+    },
+    {
+      key: 'credential_email',
+      label: t('model.credentialInputs.credential_email.label'),
+      code: 'email',
+      placeholder: t('model.credentialInputs.credential_email.placeholder'),
+      required: true,
+    },
+    {
+      key: 'account_uuid',
+      label: t('model.credentialInputs.account_uuid.label'),
+      code: 'account_uuid',
+      placeholder: t('model.credentialInputs.account_uuid.placeholder'),
+      required: true,
+    },
+    {
+      key: 'organization_uuid',
+      label: t('model.credentialInputs.organization_uuid.label'),
+      code: 'organization_uuid',
+      placeholder: t('model.credentialInputs.organization_uuid.placeholder'),
+      required: true,
+    },
+    {
+      key: 'organization_name',
+      label: t('model.credentialInputs.organization_name.label'),
+      code: 'organization_name',
+      placeholder: t('model.credentialInputs.organization_name.placeholder'),
+      required: true,
+    },
+    {
+      key: 'last_refresh',
+      label: t('model.credentialInputs.last_refresh.label'),
+      code: 'last_refresh',
+      placeholder: t('model.credentialInputs.last_refresh.placeholder'),
+      required: true,
+    },
+    {
+      key: 'expired',
+      label: t('model.credentialInputs.expired.label'),
+      code: 'expired',
+      placeholder: t('model.credentialInputs.expired.placeholder'),
+      required: true,
+    },
+    {
+      key: 'credential_proxy_url',
+      secret: true,
+      label: t('model.credentialInputs.credential_proxy_url.label'),
+      code: 'proxy_url',
+      placeholder: t('model.credentialInputs.credential_proxy_url.placeholder'),
+      required: true,
+    },
+    {
+      key: 'verification_status',
+      label: t('model.credentialInputs.verification_status.label'),
+      code: 'verification_status',
+      placeholder: t('model.credentialInputs.verification_status.placeholder'),
+      required: true,
+    },
+    {
+      key: 'credential_type',
+      label: t('model.credentialInputs.credential_type.label'),
+      code: 'type',
+      placeholder: t('model.credentialInputs.credential_type.placeholder'),
+      required: true,
+    },
+    {
+      key: 'id_token',
+      label: t('model.credentialInputs.id_token.label'),
+      code: `id_token · ${t('model.credentialInputs.id_token.codeOptional')}`,
+      placeholder: t('model.credentialInputs.id_token.placeholder'),
+      secret: true,
+      required: false,
+    },
+    {
+      key: 'claude_device_ids_text',
+      label: t('model.credentialInputs.claude_device_ids_text.label'),
+      code: 'claude_device_ids',
+      placeholder: t('model.credentialInputs.claude_device_ids_text.placeholder'),
+      textarea: true,
+      wide: true,
+      required: false,
+      hint: t('model.credentialInputs.claude_device_ids_text.hint'),
+    },
+  ]
+}

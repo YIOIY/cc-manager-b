@@ -3,6 +3,7 @@
 // file can be unit-tested with node --test.
 
 import { randomId } from '../utils/id'
+import { getLocale, t } from '../i18n'
 
 export interface CredentialPayload {
   id_token: string
@@ -68,15 +69,21 @@ export const RFC3339_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?
 export const PROXY_URL_PATTERN = /^(https?|socks5h?):\/\/[^\s]+$/i
 
 export const accountRequiredFields: ReadonlyArray<readonly [string, string]> = [
-  ['account', '账号'],
-  ['password', '密码'],
-  ['plan', '套餐'],
-  ['register_location', '注册地区'],
-  ['register_time', '注册日期'],
-  ['plan_start_time', '套餐开始日期'],
-  ['plan_end_time', '套餐结束日期'],
-  ['platform_connection_id', '平台连接'],
+  ['account', 'account'],
+  ['password', 'password'],
+  ['plan', 'plan'],
+  ['register_location', 'register_location'],
+  ['register_time', 'register_time'],
+  ['plan_start_time', 'plan_start_time'],
+  ['plan_end_time', 'plan_end_time'],
+  ['platform_connection_id', 'platform_connection_id'],
 ]
+
+export function accountFieldLabel(fieldKey: string): string {
+  const key = `model.accountForm.fields.${fieldKey}`
+  const localized = t(key)
+  return localized !== key ? localized : fieldKey
+}
 
 /** form key → auth_json field (device ids are handled separately). */
 export const credentialFields: ReadonlyArray<readonly [CredentialKey, keyof CredentialPayload]> = [
@@ -93,20 +100,16 @@ export const credentialFields: ReadonlyArray<readonly [CredentialKey, keyof Cred
   ['verification_status', 'verification_status'],
 ]
 
-export const credentialLabels: Record<string, string> = {
-  access_token: 'access_token',
-  refresh_token: 'refresh_token',
-  credential_email: '凭证 email',
-  account_uuid: 'account_uuid',
-  organization_uuid: 'organization_uuid',
-  organization_name: 'organization_name',
-  credential_type: 'type',
-  last_refresh: 'last_refresh',
-  expired: 'expired',
-  credential_proxy_url: 'proxy_url',
-  verification_status: 'verification_status',
-  claude_device_ids_text: 'claude_device_ids',
+export function credentialFieldLabel(key: string): string {
+  if (key === 'credential_email') return t('model.accountForm.credentialEmail')
+  return key
 }
+
+export const credentialLabels: Record<string, string> = new Proxy({} as Record<string, string>, {
+  get(_target, prop: string) {
+    return credentialFieldLabel(prop)
+  },
+})
 
 export const accountPayloadKeys = [
   'account',
@@ -144,10 +147,8 @@ export function parseDeviceIds(text: unknown): string[] {
 
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/
 
-const accountDateLabels: Record<AccountDateKey, string> = {
-  register_time: '注册日期',
-  plan_start_time: '套餐开始日期',
-  plan_end_time: '套餐结束日期',
+function accountDateLabel(key: AccountDateKey): string {
+  return accountFieldLabel(key)
 }
 
 const accountDateKeys: AccountDateKey[] = ['register_time', 'plan_start_time', 'plan_end_time']
@@ -167,20 +168,20 @@ export function accountDateErrors(
   for (const key of accountDateKeys) {
     const value = String(edit[key] ?? '').trim()
     if (!value) {
-      if (requirePresent) errors[key] = `请填写${accountDateLabels[key]}`
+      if (requirePresent) errors[key] = t('model.accountForm.dateRequired', { field: accountDateLabel(key) })
       continue
     }
     if (!DATE_PATTERN.test(value)) {
-      errors[key] = `${accountDateLabels[key]}格式不正确`
+      errors[key] = t('model.accountForm.dateInvalid', { field: accountDateLabel(key) })
       continue
     }
     values[key] = value
   }
   if (values.register_time && values.plan_start_time && values.register_time > values.plan_start_time) {
-    errors.register_time = '注册日期不能晚于套餐开始日期'
+    errors.register_time = t('model.accountForm.registerAfterPlan')
   }
   if (values.plan_start_time && values.plan_end_time && values.plan_start_time >= values.plan_end_time) {
-    errors.plan_end_time = '套餐结束日期须至少晚于开始日期一天'
+    errors.plan_end_time = t('model.accountForm.planEndAfterStart')
   }
   return errors
 }
@@ -192,10 +193,10 @@ function firstAccountDateError(errors: Partial<Record<AccountDateKey, string>>):
 /** Labels of everything still missing; empty means the form can be submitted. */
 export function missingAccountFields(edit: AccountForm): string[] {
   const missing: string[] = []
-  for (const [key, label] of accountRequiredFields) {
+  for (const [key] of accountRequiredFields) {
     if (key === 'password' && edit.password_configured) continue
     if (accountDateKeys.includes(key as AccountDateKey)) continue
-    if (!hasValue(edit[key])) missing.push(label)
+    if (!hasValue(edit[key])) missing.push(accountFieldLabel(key))
   }
   for (const message of Object.values(accountDateErrors(edit))) {
     if (message) missing.push(message)
@@ -227,17 +228,18 @@ export function buildCredential(
   const missing = credentialFields
     .filter(([key]) => !reusableFields.has(key) && credentialMissing(edit, key))
     .map(([, field]) => field as string)
-  if (missing.length) throw new Error('Claude 凭证缺少：' + missing.join('、'))
+  const listSep = getLocale() === 'zh-CN' ? '、' : ', '
+  if (missing.length) throw new Error(t('model.accountForm.credMissing', { fields: missing.join(listSep) }))
   const email = String(edit.credential_email).trim()
-  if (!EMAIL_PATTERN.test(email)) throw new Error('凭证 email 格式不正确')
+  if (!EMAIL_PATTERN.test(email)) throw new Error(t('model.accountForm.emailInvalid'))
   if (edit.account && email.toLowerCase() !== String(edit.account).trim().toLowerCase())
-    throw new Error('凭证 email 必须与账号一致')
+    throw new Error(t('model.accountForm.emailMismatch'))
   for (const key of ['last_refresh', 'expired'] as const) {
-    if (!RFC3339_PATTERN.test(String(edit[key]))) throw new Error(`${key} 必须是有效的 RFC3339 时间`)
+    if (!RFC3339_PATTERN.test(String(edit[key]))) throw new Error(t('model.accountForm.rfc3339', { field: key }))
   }
   const proxy = edit.proxy_id ? '' : String(edit.credential_proxy_url ?? '').trim()
   if (!edit.proxy_id && (proxy || !options.reuseSavedFields) && !PROXY_URL_PATTERN.test(proxy))
-    throw new Error('proxy_url 必须以 http://、https://、socks5:// 或 socks5h:// 开头')
+    throw new Error(t('model.accountForm.proxyUrl'))
   // Leave empty when reusing sealed fields so the API can inherit; otherwise
   // mint once and write back so retries keep a stable idempotent payload.
   const parsed = parseDeviceIds(edit.claude_device_ids_text)
@@ -266,18 +268,18 @@ export function buildCredential(
 
 /** Validates the whole form and returns the onboarding request body. */
 export function buildOnboardPayload(edit: AccountForm): Record<string, unknown> {
-  for (const [key, label] of accountRequiredFields) {
+  for (const [key] of accountRequiredFields) {
     if (key === 'password' && edit.password_configured) continue
     if (accountDateKeys.includes(key as AccountDateKey)) continue
-    if (!hasValue(edit[key])) throw new Error(`${label}不能为空`)
+    if (!hasValue(edit[key])) throw new Error(t('model.accountForm.fieldRequired', { field: accountFieldLabel(key) }))
   }
   const dateErrors = accountDateErrors(edit)
   const dateKey = firstAccountDateError(dateErrors)
   if (dateKey) throw new Error(dateErrors[dateKey]!)
   const account = String(edit.account)
-  if (account.includes('@') && !EMAIL_PATTERN.test(account)) throw new Error('账号邮箱格式不正确')
+  if (account.includes('@') && !EMAIL_PATTERN.test(account)) throw new Error(t('model.accountForm.accountEmailInvalid'))
   const credential = buildCredential(edit)
-  if (!credential && !edit.credentials_configured) throw new Error('Claude 凭证为必填，请补齐全部字段')
+  if (!credential && !edit.credentials_configured) throw new Error(t('model.accountForm.credRequired'))
   const payload: Record<string, unknown> = { platform_connection_id: edit.platform_connection_id }
   if (credential) payload.auth_json = credential
   if (edit.oauth_session_id) payload.oauth_session_id = edit.oauth_session_id
@@ -304,7 +306,7 @@ export function buildReauthorizePayload(edit: AccountForm): {
     return ids.length ? { proxy_id, claude_device_ids: ids } : { proxy_id }
   }
   const credential = buildCredential(edit, { reuseSavedFields: !!edit.id && !!edit.credentials_configured })
-  if (!credential) throw new Error('请先完成 Claude 授权或导入凭证')
+  if (!credential) throw new Error(t('model.accountForm.finishOAuth'))
   return {
     auth_json: credential,
     proxy_id,
@@ -343,10 +345,10 @@ export function applyCredentialJson(edit: AccountForm, text: string, now = new D
   try {
     value = JSON.parse(text)
   } catch {
-    throw new Error('不是合法的 JSON，请粘贴完整的凭证对象')
+    throw new Error(t('model.accountForm.jsonInvalid'))
   }
   if (Array.isArray(value)) value = value[0]
-  if (!value || typeof value !== 'object') throw new Error('请粘贴一个 JSON 对象')
+  if (!value || typeof value !== 'object') throw new Error(t('model.accountForm.jsonObject'))
   const record = value as Record<string, unknown>
   let auth = record
   let accountFilled = false
@@ -413,7 +415,7 @@ export interface OAuthResult {
 export function applyOAuthResult(edit: AccountForm, result: OAuthResult): CredentialFillResult {
   const email = result.auth_json.email?.trim()
   if (email && edit.account && email.toLowerCase() !== edit.account.trim().toLowerCase())
-    throw new Error('授权邮箱与当前账号不一致，请登录对应账号后重新授权；新账号请先清空账号栏')
+    throw new Error(t('model.accountForm.oauthEmailMismatch'))
   const next: AccountForm = { ...edit, oauth_session_id: result.oauth_session_id }
   for (const [key] of credentialFields) next[key] = ''
   next.id_token = ''
@@ -467,24 +469,24 @@ export function completionChecklist(
   if (!hasValue(edit.account))
     items.push({
       key: 'account',
-      label: '账号邮箱',
-      hint: '授权未返回邮箱，请填写登录账号',
+      label: t('model.accountForm.checklist.account'),
+      hint: t('model.accountForm.checklist.accountHint'),
       done: false,
       anchor: fieldAnchors.account,
     })
   if (!hasValue(edit.plan))
     items.push({
       key: 'plan',
-      label: '套餐',
-      hint: '授权未识别套餐，请手动选择',
+      label: t('model.accountForm.checklist.plan'),
+      hint: t('model.accountForm.checklist.planHint'),
       done: false,
       anchor: fieldAnchors.plan,
     })
   if (!hasValue(edit.register_time))
     items.push({
       key: 'register_time',
-      label: '注册日期',
-      hint: '授权未返回注册时间',
+      label: t('model.accountForm.checklist.register_time'),
+      hint: t('model.accountForm.checklist.registerHint'),
       done: false,
       anchor: fieldAnchors.registerTime,
     })
@@ -492,48 +494,48 @@ export function completionChecklist(
   items.push(
     {
       key: 'password',
-      label: '交付密码',
-      hint: 'Claude 授权不返回密码',
+      label: t('model.accountForm.checklist.password'),
+      hint: t('model.accountForm.checklist.passwordHint'),
       done: hasValue(edit.password) || !!edit.password_configured,
       anchor: fieldAnchors.password,
     },
     {
       key: 'plan_dates',
-      label: '套餐开始 / 结束日期',
-      hint: '按账单或供应商约定确认',
+      label: t('model.accountForm.checklist.plan_dates'),
+      hint: t('model.accountForm.checklist.planDatesHint'),
       done: hasValue(edit.plan_start_time) && hasValue(edit.plan_end_time),
       anchor: fieldAnchors.planStart,
     },
     {
       key: 'device_ids',
-      label: '设备资料',
+      label: t('model.accountForm.checklist.device_ids'),
       hint: saved
-        ? '沿用已保存资料；未填可留空'
+        ? t('model.accountForm.checklist.deviceReuse')
         : deviceCount
-          ? `已填写 ${deviceCount} 个`
-          : '选填；未填时提交会自动生成 UUID',
+          ? t('model.accountForm.checklist.deviceFilled', { n: deviceCount })
+          : t('model.accountForm.checklist.deviceOptional'),
       done: true,
       anchor: fieldAnchors.deviceIds,
     },
     {
       key: 'connection',
-      label: '平台连接',
+      label: t('model.accountForm.checklist.connection'),
       hint:
         hasValue(edit.platform_connection_id) && names.connection
-          ? `已选 ${names.connection}`
-          : '选择要提交的供应商平台',
+          ? t('model.accountForm.checklist.connectionPicked', { name: names.connection })
+          : t('model.accountForm.checklist.connectionPick'),
       done: hasValue(edit.platform_connection_id),
       anchor: fieldAnchors.connection,
     },
     {
       key: 'proxy',
-      label: '交付代理',
+      label: t('model.accountForm.checklist.proxy'),
       hint:
         hasValue(edit.proxy_id) && names.proxy
-          ? `已选 ${names.proxy}`
+          ? t('model.accountForm.checklist.proxyPicked', { name: names.proxy })
           : !hasValue(edit.proxy_id) && hasValue(edit.credential_proxy_url)
-            ? '已填写 proxy_url'
-            : '选择代理池记录或填写 proxy_url',
+            ? t('model.accountForm.checklist.proxyUrlFilled')
+            : t('model.accountForm.checklist.proxyPick'),
       done: saved || hasValue(edit.proxy_id) || hasValue(edit.credential_proxy_url),
       anchor: fieldAnchors.proxy,
     },
@@ -547,8 +549,8 @@ export function completionChecklist(
     if (gaps.length)
       items.push({
         key: 'credentials',
-        label: '凭证字段',
-        hint: `缺少 ${gaps.join('、')}`,
+        label: t('model.accountForm.checklist.credentials'),
+        hint: t('model.accountForm.checklist.credGaps', { fields: gaps.join(getLocale() === 'zh-CN' ? '、' : ', ') }),
         done: false,
         anchor: fieldAnchors.credentials,
       })
@@ -580,9 +582,9 @@ export function describeTokenExpiry(expired: unknown, now = new Date()): string 
   const at = Date.parse(expired)
   if (Number.isNaN(at)) return ''
   const minutes = Math.round((at - now.getTime()) / 60000)
-  if (minutes <= 0) return '令牌已过期'
-  if (minutes < 60) return `令牌 ${minutes} 分钟后到期`
+  if (minutes <= 0) return t('model.accountForm.tokenExpired')
+  if (minutes < 60) return t('model.accountForm.tokenMinutes', { n: minutes })
   const hours = Math.round(minutes / 60)
-  if (hours < 48) return `令牌 ${hours} 小时后到期`
-  return `令牌 ${Math.round(hours / 24)} 天后到期`
+  if (hours < 48) return t('model.accountForm.tokenHours', { n: hours })
+  return t('model.accountForm.tokenDays', { n: Math.round(hours / 24) })
 }

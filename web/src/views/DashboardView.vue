@@ -1,45 +1,52 @@
 <template>
-  <PageHead eyebrow="WORKSPACE" title="仪表盘" description="还剩多少能用、花了多少、有多少要处理、什么时候要续。">
-    <el-button :loading="loading" @click="load"><RefreshCw :size="15" />刷新</el-button>
+  <PageHead eyebrow="WORKSPACE" :title="t('dashboard.title')" :description="t('dashboard.description')">
+    <el-button :loading="loading" @click="load"><RefreshCw :size="15" />{{ t('common.refresh') }}</el-button>
   </PageHead>
   <el-alert v-if="error" :title="error" type="error" show-icon @close="error = ''" />
 
   <div class="stat-grid dashboard-stats">
     <div class="stat" data-stat="accounts" role="button" tabindex="0" @click="go({})" @keyup.enter="go({})">
-      <span>可用容量</span>
+      <span>{{ t('dashboard.stats.capacity') }}</span>
       <b v-if="dash && webChannel"
-        >{{ usingCount }}<em> / {{ fleetTotal }} 在用</em></b
+        >{{ usingCount }}<em>{{ t('dashboard.stats.inUse', { total: fleetTotal }) }}</em></b
       >
-      <b v-else>{{ dash ? fleetTotal : '—' }}</b>
-      <small v-if="webChannel"
-        >平均已用：5h {{ insights ? insights.fleet.avg_five_hour_percent.toFixed(0) + '%' : '—' }} · 7d
-        {{ insights ? insights.fleet.avg_week_percent.toFixed(0) + '%' : '—' }}</small
-      >
-      <small v-else>配置网页登录后显示平台状态</small>
+      <b v-else>{{ dash ? fleetTotal : t('common.none') }}</b>
+      <small v-if="webChannel">{{
+        t('dashboard.stats.avgUsage', {
+          five: insights ? insights.fleet.avg_five_hour_percent.toFixed(0) + '%' : t('common.none'),
+          week: insights ? insights.fleet.avg_week_percent.toFixed(0) + '%' : t('common.none'),
+        })
+      }}</small>
+      <small v-else>{{ t('dashboard.stats.configureWebLogin') }}</small>
     </div>
     <div class="stat" data-stat="today_cost">
-      <span>今日消费</span>
-      <b class="money">{{ todayUsd || '—' }}</b>
+      <span>{{ t('dashboard.stats.todaySpend') }}</span>
+      <b class="money">{{ todayUsd || t('common.none') }}</b>
       <p class="stat-total">
-        <span>总消费</span>
-        <strong>{{ totalUsd || '—' }}</strong>
+        <span>{{ t('dashboard.stats.totalSpend') }}</span>
+        <strong>{{ totalUsd || t('common.none') }}</strong>
       </p>
       <small
-        >7 天 {{ weekUsd || '—' }} · 日均 {{ dailyAverageUsd || '—'
+        >{{
+          t('dashboard.stats.sevenDayAvg', {
+            week: weekUsd || t('common.none'),
+            avg: dailyAverageUsd || t('common.none'),
+          })
         }}<template v-if="change"
-          >，昨天比前一天<i :class="change.up ? 'up' : 'down'"
-            >{{ change.up ? '多' : '少' }} {{ change.percent }}%</i
+          >{{ t('dashboard.stats.vsYesterday')
+          }}<i :class="change.up ? 'up' : 'down'"
+            >{{ change.up ? t('dashboard.stats.more') : t('dashboard.stats.less') }} {{ change.percent }}%</i
           ></template
         ></small
       >
-      <small class="stat-foot">今日数据约有 2 小时延迟</small>
+      <small class="stat-foot">{{ t('dashboard.stats.todayLag') }}</small>
     </div>
     <div class="stat" data-stat="action" :class="{ attention: actionTotal > 0 }">
-      <span>需要动手</span>
-      <b>{{ dash ? actionTotal : '—' }}</b>
+      <span>{{ t('dashboard.stats.needsAction') }}</span>
+      <b>{{ dash ? actionTotal : t('common.none') }}</b>
       <small class="stat-links">
         <a role="button" tabindex="0" data-stat="banned" @click="scrollToAttention" @keyup.enter="scrollToAttention"
-          >封禁 / 失败 {{ attention?.counts?.banned ?? (webChannel ? bannedCount : 0) }}</a
+          >{{ t('dashboard.stats.bannedFailed') }} {{ attention?.counts?.banned ?? (webChannel ? bannedCount : 0) }}</a
         >
         <a
           role="button"
@@ -48,16 +55,25 @@
           :class="{ hot: nearLimit > 0 }"
           @click="go({ five_hour_min: '80' })"
           @keyup.enter="go({ five_hour_min: '80' })"
-          >接近限额 {{ nearLimit }}</a
+          >{{ t('dashboard.stats.nearLimit') }} {{ nearLimit }}</a
         >
       </small>
     </div>
     <div class="stat" data-stat="expiry" :class="{ warn: (expiry.within_7 || 0) + (expiry.expired || 0) > 0 }">
-      <span>到期节奏</span>
-      <b>{{ insights ? expiringSoon : '—' }}<em v-if="insights"> 个 30 天内到期</em></b>
+      <span>{{ t('dashboard.stats.expiryRhythm') }}</span>
+      <b
+        >{{ insights ? expiringSoon : t('common.none')
+        }}<em v-if="insights">{{ t('dashboard.stats.expiring30') }}</em></b
+      >
       <small
-        >7 天内 {{ expiry.within_7 || 0 }} · 已到期 {{ expiry.expired || 0
-        }}<template v-if="nextExpiry"> · 最早 {{ nextExpiry.slice(5) }}</template></small
+        >{{
+          t('dashboard.stats.expiryDetail', {
+            w7: expiry.within_7 || 0,
+            expired: expiry.expired || 0,
+          })
+        }}<template v-if="nextExpiry">{{
+          t('dashboard.stats.earliest', { date: nextExpiry.slice(5) })
+        }}</template></small
       >
     </div>
   </div>
@@ -93,8 +109,8 @@
 
   <details class="dashboard-more" :open="systemAlert || undefined">
     <summary>
-      {{ recentJobs ? '账号构成、最近上号与系统状态' : '账号构成与系统状态' }}
-      <el-tag v-if="systemAlert" size="small" type="danger">同步异常</el-tag>
+      {{ recentJobs ? t('dashboard.moreSummary.withJobs') : t('dashboard.moreSummary.withoutJobs') }}
+      <el-tag v-if="systemAlert" size="small" type="danger">{{ t('dashboard.syncAbnormal') }}</el-tag>
     </summary>
     <div class="dashboard-grid three">
       <FleetComposition
@@ -107,42 +123,64 @@
       <section class="dashboard-panel system-panel">
         <div class="dashboard-panel-head">
           <div>
-            <h2>系统状态</h2>
-            <p class="panel-sub">数据从哪来、多久之前更新的。</p>
+            <h2>{{ t('dashboard.systemStatus') }}</h2>
+            <p class="panel-sub">{{ t('dashboard.systemSub') }}</p>
           </div>
         </div>
         <dl class="system-list">
           <div>
-            <dt>网页同步</dt>
+            <dt>{{ t('dashboard.webSync') }}</dt>
             <dd>
-              {{ webHealthSource?.last_sync_at ? formatDateTime(webHealthSource.last_sync_at) : '尚未同步' }}
+              {{
+                webHealthSource?.last_sync_at
+                  ? formatDateTime(webHealthSource.last_sync_at)
+                  : t('dashboard.health.never')
+              }}
               <el-tag size="small" :type="webHealth.tone">{{ webHealth.label }}</el-tag>
             </dd>
           </div>
           <div>
-            <dt>指标同步</dt>
+            <dt>{{ t('dashboard.metricsSync') }}</dt>
             <dd>
-              {{ dash?.platform.last_sync_at ? formatDateTime(dash.platform.last_sync_at) : '尚未同步' }}
+              {{
+                dash?.platform.last_sync_at ? formatDateTime(dash.platform.last_sync_at) : t('dashboard.health.never')
+              }}
               <el-tag size="small" :type="metricsHealth.tone">{{ metricsHealth.label }}</el-tag>
             </dd>
           </div>
           <div>
-            <dt>代理</dt>
-            <dd>{{ dash?.proxies.enabled ?? '—' }} 个启用，{{ dash?.proxies.disabled ?? '—' }} 个停用</dd>
+            <dt>{{ t('dashboard.proxies') }}</dt>
+            <dd>
+              {{
+                t('dashboard.proxiesDetail', {
+                  enabled: dash?.proxies.enabled ?? t('common.none'),
+                  disabled: dash?.proxies.disabled ?? t('common.none'),
+                })
+              }}
+            </dd>
           </div>
           <div>
-            <dt>任务</dt>
+            <dt>{{ t('nav.jobs') }}</dt>
             <dd>
-              运行 {{ dash?.jobs.running ?? '—' }}，排队 {{ dash?.jobs.queued ?? '—' }}，失败
-              {{ dash?.jobs.failed ?? '—' }}
+              {{
+                t('dashboard.jobsDetail', {
+                  running: dash?.jobs.running ?? t('common.none'),
+                  queued: dash?.jobs.queued ?? t('common.none'),
+                  failed: dash?.jobs.failed ?? t('common.none'),
+                })
+              }}
             </dd>
           </div>
         </dl>
         <p v-if="webHealth.detail" class="system-note" role="status">
-          网页同步：{{ webHealth.detail }}{{ webHealth.hint ? '，' + webHealth.hint : '' }}
+          {{ t('dashboard.syncNoteWeb', { detail: webHealth.detail + (webHealth.hint ? '，' + webHealth.hint : '') }) }}
         </p>
         <p v-if="metricsHealth.detail" class="system-note" role="status">
-          指标同步：{{ metricsHealth.detail }}{{ metricsHealth.hint ? '，' + metricsHealth.hint : '' }}
+          {{
+            t('dashboard.syncNoteMetrics', {
+              detail: metricsHealth.detail + (metricsHealth.hint ? '，' + metricsHealth.hint : ''),
+            })
+          }}
         </p>
       </section>
     </div>
@@ -152,6 +190,7 @@
 <script setup lang="ts">
 import { describeMetricsHealth, describeSyncHealth, type SyncHealthView } from '../model/sync-health'
 import { computed, onMounted, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { RefreshCw } from 'lucide-vue-next'
 import PageHead from '../components/PageHead.vue'
@@ -167,6 +206,7 @@ import { formatDateTime } from '../utils/format'
 import { accountQuery, dailyAverageCents, dayChange } from '../model/dashboard'
 import { formatUsd, formatUsdCents } from '../model/money'
 
+const { t } = useI18n()
 const router = useRouter()
 const dash = ref<Dashboard>()
 const attention = ref<AttentionResponse>()
@@ -233,11 +273,13 @@ function scrollToAttention() {
 }
 const recentJobs = computed(() => insights.value?.recent_jobs ?? null)
 const metricsHealth = computed<SyncHealthView>(() =>
-  dash.value ? describeMetricsHealth(dash.value.platform) : { tone: 'info', label: '未开始' },
+  dash.value ? describeMetricsHealth(dash.value.platform) : { tone: 'info', label: t('dashboard.health.notStarted') },
 )
 const webHealthSource = computed(() => dash.value?.platform.web_sync_health)
 const webHealth = computed<SyncHealthView>(() =>
-  webHealthSource.value ? describeSyncHealth(webHealthSource.value) : { tone: 'info', label: '未配置' },
+  webHealthSource.value
+    ? describeSyncHealth(webHealthSource.value)
+    : { tone: 'info', label: t('dashboard.health.notConfigured') },
 )
 
 // Open the folded section by default when a sync channel is failing.

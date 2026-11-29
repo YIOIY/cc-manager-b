@@ -30,6 +30,12 @@ func TestRegistryInvariants(t *testing.T) {
 		if strings.TrimSpace(d.Message) == "" {
 			t.Fatalf("%s has no message", d.Code)
 		}
+		if strings.TrimSpace(d.MessageEN) == "" {
+			t.Fatalf("%s has no MessageEN", d.Code)
+		}
+		if strings.TrimSpace(d.Hint) != "" && strings.TrimSpace(d.HintEN) == "" {
+			t.Fatalf("%s has Hint but no HintEN", d.Code)
+		}
 		for _, w := range []string{"JSON", "DB", "worker", "token", "payload", "抱歉", "对不起"} {
 			if strings.Contains(d.Message, w) || strings.Contains(d.Hint, w) {
 				t.Fatalf("%s uses banned word %q", d.Code, w)

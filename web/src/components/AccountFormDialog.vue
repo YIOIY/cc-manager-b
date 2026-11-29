@@ -11,17 +11,17 @@
   >
     <template #header>
       <div class="account-dialog-heading">
-        <h2>{{ forceReauth ? '重新授权' : edit.id ? '完善资料并上号' : '添加 Claude 账号' }}</h2>
+        <h2>
+          {{ forceReauth ? t('onboard.title.reauth') : edit.id ? t('onboard.title.edit') : t('onboard.title.create') }}
+        </h2>
         <a class="dialog-help-link" href="/help?topic=onboard" target="_blank" rel="noopener noreferrer"
-          ><BookOpen :size="13" />上号手册</a
+          ><BookOpen :size="13" />{{ t('onboard.manual') }}</a
         >
       </div>
       <p v-if="forceReauth" class="account-dialog-sub">
-        {{
-          savedCredentials ? '可直接用已保存凭证同步到平台，也可重新授权。' : '重新登录 Claude，更新凭证并同步到平台。'
-        }}
+        {{ savedCredentials ? t('onboard.reauthSubSaved') : t('onboard.reauthSubFresh') }}
       </p>
-      <ol class="wizard-steps" aria-label="上号步骤">
+      <ol class="wizard-steps" :aria-label="t('onboard.stepsAria')">
         <li
           v-for="(label, index) in stepLabels"
           :key="label"
@@ -36,15 +36,20 @@
     </template>
     <ErrorNotice :error="notice" compact closable @close="notice = null" />
     <el-form label-position="top" class="account-form" @submit.prevent="step < 3 ? advance() : save()">
-      <section v-show="step === 1" class="wizard-page" aria-label="连接账号">
-        <el-form-item :id="fieldAnchors.connection" label="上号到" required :error="fieldErrors.platform_connection_id">
+      <section v-show="step === 1" class="wizard-page" :aria-label="t('onboard.connectAria')">
+        <el-form-item
+          :id="fieldAnchors.connection"
+          :label="t('onboard.onboardTo')"
+          required
+          :error="fieldErrors.platform_connection_id"
+        >
           <el-select
             v-model="edit.platform_connection_id"
             clearable
             filterable
             :disabled="busy || linkedReauth"
-            placeholder="选择上号平台"
-            aria-label="上号平台"
+            :placeholder="t('onboard.selectPlatform')"
+            :aria-label="t('onboard.platformAria')"
             ><el-option
               v-for="c in connections"
               :key="c.id"
@@ -55,14 +60,14 @@
           <div class="field-hint">
             {{
               linkedReauth
-                ? `凭证将更新到已绑定平台「${linkedConnectionName}」，不可更换。`
+                ? t('onboard.hintLinked', { name: linkedConnectionName })
                 : enabledConnections.length
-                  ? '账号将提交到所选平台，授权后继续确认所需资料。'
-                  : '暂无启用的平台连接，请先配置平台。'
+                  ? t('onboard.hintSubmit')
+                  : t('onboard.hintNoConnection')
             }}
           </div>
         </el-form-item>
-        <el-form-item :id="fieldAnchors.proxy" label="授权与上号代理" :error="fieldErrors.proxy_id">
+        <el-form-item :id="fieldAnchors.proxy" :label="t('onboard.proxyLabel')" :error="fieldErrors.proxy_id">
           <OnboardingProxyPicker
             v-if="modelValue"
             :model-value="edit.proxy_id"
@@ -74,58 +79,60 @@
             @dirty="proxyDirty = $event"
             @pending="proxyPending = $event"
           />
-          <div v-if="savedCredentials && !edit.proxy_id" class="field-hint">未更换代理时沿用已保存凭证中的代理。</div>
+          <div v-if="savedCredentials && !edit.proxy_id" class="field-hint">{{ t('onboard.hintProxySaved') }}</div>
           <div v-if="edit.proxy_id && connected && !(linkedReauth && savedCredentials)" class="field-hint">
-            更换代理后需要重新授权，已填写的交付资料会保留。
+            {{ t('onboard.hintProxyChange') }}
           </div>
           <div v-if="linkedReauth && savedCredentials" class="field-hint">
-            沿用已保存凭证时请保持原代理；更换或清空代理选择后需要重新授权。
+            {{ t('onboard.hintProxyKeep') }}
           </div>
         </el-form-item>
         <p v-if="proxyChanged" class="wizard-inline-notice" role="status">
-          代理已变更，请明确作废旧授权并重新获取链接；其他已填写资料已保留。
+          {{ t('onboard.proxyChanged') }}
         </p>
         <template v-if="savedCredentials">
           <div class="wizard-connected">
             <CheckCircle2 :size="22" />
             <div>
               <strong>{{ edit.account }}</strong>
-              <p>{{ linkedReauth ? '将使用库内已保存凭证同步到平台。' : '账号凭证已保存，无需重复授权。' }}</p>
+              <p>{{ linkedReauth ? t('onboard.syncWithSaved') : t('onboard.credSaved') }}</p>
               <p v-if="fieldErrors.expired" class="wizard-inline-notice" data-saved-expired role="alert">
                 {{ fieldErrors.expired }}
               </p>
             </div>
-            <el-button text data-reauthorize @click="startReauthorize">重新授权</el-button>
+            <el-button text data-reauthorize @click="startReauthorize">{{ t('onboard.reauthorize') }}</el-button>
           </div>
           <el-form-item
             v-if="linkedReauth"
             :id="fieldAnchors.deviceIds"
             data-saved-devices
-            label="设备资料"
+            :label="t('onboard.devices')"
             :class="fieldClass(fieldAnchors.deviceIds)"
             :error="fieldErrors.claude_device_ids_text"
             ><el-input
               v-model="edit.claude_device_ids_text"
               type="textarea"
               :rows="2"
-              placeholder="填写设备 ID，多个 ID 用逗号或换行分隔"
+              :placeholder="t('onboard.devicePlaceholder')"
             />
             <div class="field-hint">
-              选填。有真实设备标识时填写；留空则沿用库内标识，库内也没有时提交会自动生成 UUID。
-              <a class="dialog-help-link" href="/help?topic=device-id" target="_blank" rel="noopener noreferrer"
-                >如何获取？</a
-              >
+              {{ t('onboard.deviceHintSaved') }}
+              <a class="dialog-help-link" href="/help?topic=device-id" target="_blank" rel="noopener noreferrer">{{
+                t('onboard.howToGetDevice')
+              }}</a>
             </div>
-            <el-button text type="primary" @click="deviceImportOpen = !deviceImportOpen"
-              >从已有凭证导入设备资料</el-button
-            >
+            <el-button text type="primary" @click="deviceImportOpen = !deviceImportOpen">{{
+              t('onboard.importDevices')
+            }}</el-button>
             <div v-if="deviceImportOpen" class="wizard-device-import">
               <el-input
                 v-model="devicePaste"
                 type="textarea"
                 :rows="2"
-                placeholder="仅提取 JSON 中的 claude_device_ids，不更换账号凭证"
-              /><el-button :disabled="!devicePaste.trim()" @click="importDevices">提取设备资料</el-button>
+                :placeholder="t('onboard.devicePastePlaceholder')"
+              /><el-button :disabled="!devicePaste.trim()" @click="importDevices">{{
+                t('onboard.extractDevices')
+              }}</el-button>
             </div></el-form-item
           >
         </template>
@@ -152,12 +159,12 @@
           <div v-if="source === 'import' || source === 'manual'" class="wizard-connected">
             <CheckCircle2 :size="22" />
             <div>
-              <strong>{{ edit.account || edit.credential_email || '凭证已导入' }}</strong>
+              <strong>{{ edit.account || edit.credential_email || t('onboard.imported') }}</strong>
               <p>
-                {{ source === 'import' ? '导入完成，下一步检查并补充缺失资料。' : '下一步填写账号资料与完整凭证。' }}
+                {{ source === 'import' ? t('onboard.importNext') : t('onboard.manualNext') }}
               </p>
             </div>
-            <el-button text :disabled="busy" @click="startReauthorize">改用浏览器授权</el-button>
+            <el-button text :disabled="busy" @click="startReauthorize">{{ t('onboard.useBrowserAuth') }}</el-button>
           </div>
           <div class="wizard-connection-actions">
             <button
@@ -167,9 +174,9 @@
               data-oauth-blocker
               @click="jumpTo(oauthBlocker.anchor)"
             >
-              <AlertCircle :size="14" />还不能登录：{{ oauthBlocker.text }}
+              <AlertCircle :size="14" />{{ t('onboard.cannotLogin', { reason: oauthBlocker.text }) }}
             </button>
-            <span v-else class="field-hint">服务端授权使用所选代理；浏览器登录使用浏览器自身网络。</span
+            <span v-else class="field-hint">{{ t('onboard.oauthProxyHint') }}</span
             ><el-button
               v-if="connected && !edit.id"
               data-change-account
@@ -177,11 +184,11 @@
               type="primary"
               :disabled="busy"
               @click="changeAccount"
-              >更换账号</el-button
+              >{{ t('onboard.changeAccount') }}</el-button
             >
           </div>
           <details class="wizard-import">
-            <summary>已有凭证？从 JSON 导入或手动填写</summary>
+            <summary>{{ t('onboard.importSummary') }}</summary>
             <div class="credential-paste">
               <el-input
                 v-model="credentialPaste"
@@ -189,65 +196,65 @@
                 type="textarea"
                 :rows="3"
                 :disabled="busy"
-                placeholder="粘贴 auth_json 或含账号资料的单条 JSON 记录"
+                :placeholder="t('onboard.credentialPaste')"
                 autocomplete="off"
                 spellcheck="false"
               />
               <div class="credential-paste-actions">
-                <el-button data-import :disabled="busy || !credentialPaste.trim()" @click="fillFromPaste"
-                  >解析并填充</el-button
-                ><el-button text :disabled="busy" @click="startManual">手动填写凭证</el-button>
+                <el-button data-import :disabled="busy || !credentialPaste.trim()" @click="fillFromPaste">{{
+                  t('onboard.parseAndFill')
+                }}</el-button
+                ><el-button text :disabled="busy" @click="startManual">{{ t('onboard.manualCredential') }}</el-button>
               </div>
-              <p class="field-hint">导入后统一检查资料，完整记录可直接进入确认页。</p>
+              <p class="field-hint">{{ t('onboard.importHint') }}</p>
             </div>
           </details>
         </template>
       </section>
-      <section v-if="step === 2 && linkedReauth" class="wizard-page" aria-label="补充设备与凭证" data-reauth-devices>
+      <section
+        v-if="step === 2 && linkedReauth"
+        class="wizard-page"
+        :aria-label="t('onboard.reauthDevicesAria')"
+        data-reauth-devices
+      >
         <div class="wizard-connected">
           <CheckCircle2 :size="22" />
           <div>
-            <strong>{{ edit.account || edit.credential_email || '凭证已连接' }}</strong>
+            <strong>{{ edit.account || edit.credential_email || t('onboard.connected') }}</strong>
             <p>
-              {{
-                canReuseCredentialFields
-                  ? '已保存的设备和代理资料会自动沿用，需要更换时可在此填写。'
-                  : '授权不返回设备标识；可在此选填，未填时提交会自动生成 UUID。'
-              }}
+              {{ canReuseCredentialFields ? t('onboard.reauthDeviceHintReuse') : t('onboard.reauthDeviceHintEmpty') }}
             </p>
           </div>
         </div>
         <el-form-item
           :id="fieldAnchors.deviceIds"
-          label="设备资料"
+          :label="t('onboard.devices')"
           :class="fieldClass(fieldAnchors.deviceIds)"
           :error="fieldErrors.claude_device_ids_text"
           ><el-input
             v-model="edit.claude_device_ids_text"
             type="textarea"
             :rows="2"
-            placeholder="填写设备 ID，多个 ID 用逗号或换行分隔"
+            :placeholder="t('onboard.devicePlaceholder')"
           />
           <div class="field-hint">
-            {{
-              canReuseCredentialFields
-                ? '选填。留空沿用已保存设备标识；库内也没有时提交会自动生成 UUID。'
-                : '选填。有真实设备标识时填写；未填时提交会自动生成 UUID。'
-            }}
-            <a class="dialog-help-link" href="/help?topic=device-id" target="_blank" rel="noopener noreferrer"
-              >如何获取？</a
-            >
+            {{ canReuseCredentialFields ? t('onboard.deviceHintReuse') : t('onboard.deviceHintOptional') }}
+            <a class="dialog-help-link" href="/help?topic=device-id" target="_blank" rel="noopener noreferrer">{{
+              t('onboard.howToGetDevice')
+            }}</a>
           </div>
-          <el-button text type="primary" @click="deviceImportOpen = !deviceImportOpen"
-            >从已有凭证导入设备资料</el-button
-          >
+          <el-button text type="primary" @click="deviceImportOpen = !deviceImportOpen">{{
+            t('onboard.importDevices')
+          }}</el-button>
           <div v-if="deviceImportOpen" class="wizard-device-import">
             <el-input
               v-model="devicePaste"
               type="textarea"
               :rows="2"
-              placeholder="仅提取 JSON 中的 claude_device_ids，不更换账号凭证"
-            /><el-button :disabled="!devicePaste.trim()" @click="importDevices">提取设备资料</el-button>
+              :placeholder="t('onboard.devicePastePlaceholder')"
+            /><el-button :disabled="!devicePaste.trim()" @click="importDevices">{{
+              t('onboard.extractDevices')
+            }}</el-button>
           </div></el-form-item
         >
         <details
@@ -256,9 +263,12 @@
           :open="credentialDetailsOpen"
           @toggle="credentialDetailsOpen = ($event.target as HTMLDetailsElement).open"
         >
-          <summary><ShieldCheck :size="15" />高级凭证字段<span class="field-hint">默认隐藏敏感值</span></summary>
+          <summary>
+            <ShieldCheck :size="15" />{{ t('onboard.advancedCred')
+            }}<span class="field-hint">{{ t('onboard.hideSecrets') }}</span>
+          </summary>
           <p v-if="canReuseCredentialFields" class="field-hint">
-            账号资料会在核对身份后自动沿用，无法确认的字段仍需补填。
+            {{ t('onboard.credReuseHint') }}
           </p>
           <div v-if="credentialDetailsOpen" class="form-grid two credential-grid">
             <el-form-item
@@ -287,15 +297,17 @@
           </div>
         </details>
       </section>
-      <section v-if="step === 2 && !linkedReauth" class="wizard-page" aria-label="补充资料">
+      <section v-if="step === 2 && !linkedReauth" class="wizard-page" :aria-label="t('onboard.profileAria')">
         <div class="wizard-identity">
           <span class="account-dialog-icon"><UsersRound :size="20" /></span>
           <div>
-            <strong>{{ edit.account || edit.credential_email || '待填写账号' }}</strong
+            <strong>{{ edit.account || edit.credential_email || t('onboard.accountPending') }}</strong
             ><span class="wizard-badge">{{ sourceLabel }}</span>
             <p>
-              {{ planLabel || '套餐待确认'
-              }}<template v-if="edit.register_time"> · 注册于 {{ edit.register_time }}</template>
+              {{ planLabel || t('onboard.planPending')
+              }}<template v-if="edit.register_time">
+                · ' + t('onboard.registeredAt') + ' {{ edit.register_time }}</template
+              >
             </p>
           </div>
         </div>
@@ -310,7 +322,7 @@
           <el-form-item
             v-if="showProfile('account')"
             :id="fieldAnchors.account"
-            label="账号邮箱"
+            :label="t('onboard.accountEmail')"
             required
             :error="fieldErrors.account"
             ><el-input
@@ -318,40 +330,43 @@
               :disabled="!!edit.id || !!oauthSummary?.email"
               placeholder="name@example.com"
             />
-            <div v-if="source === 'oauth'" class="field-hint">更换授权账号请返回第一步。</div></el-form-item
+            <div v-if="source === 'oauth'" class="field-hint">{{ t('onboard.changeOAuthAccount') }}</div></el-form-item
           >
           <el-form-item
             v-if="showProfile('plan')"
             :id="fieldAnchors.plan"
-            label="套餐"
+            :label="t('onboard.plan')"
             required
             :error="fieldErrors.plan"
             ><el-select
               v-model="edit.plan"
-              placeholder="选择实际订阅套餐"
+              :placeholder="t('onboard.selectPlan')"
               filterable
               :loading="plansLoading"
               :disabled="plansLoading || (!plans.length && !edit.plan)"
             >
               <el-option v-for="p in plans" :key="p.value" :label="p.label" :value="p.value" />
             </el-select>
-            <div v-if="plansNotice" class="field-hint">套餐列表加载失败，请检查平台网页通道后重试。</div>
+            <div v-if="plansNotice" class="field-hint">{{ t('onboard.plansLoadFailed') }}</div>
             <div v-else-if="!plansLoading && connectionReady && !plans.length" class="field-hint">
-              当前连接未返回可用套餐，请确认网页通道已配置。
+              {{ t('onboard.plansEmpty') }}
             </div></el-form-item
           >
           <el-form-item
             v-if="showProfile('register_time')"
             :id="fieldAnchors.registerTime"
-            label="注册日期"
+            :label="t('onboard.registerDate')"
             required
             :error="fieldErrors.register_time"
-            ><el-date-picker v-model="edit.register_time" value-format="YYYY-MM-DD" placeholder="请选择注册日期"
+            ><el-date-picker
+              v-model="edit.register_time"
+              value-format="YYYY-MM-DD"
+              :placeholder="t('onboard.pickRegisterDate')"
           /></el-form-item>
         </div>
         <el-form-item
           :id="fieldAnchors.password"
-          label="交付密码"
+          :label="t('onboard.deliveryPassword')"
           :required="!edit.password_configured"
           :class="fieldClass(fieldAnchors.password)"
           :error="fieldErrors.password"
@@ -360,9 +375,9 @@
             type="password"
             show-password
             autocomplete="new-password"
-            :placeholder="edit.password_configured ? '已保存，留空保留原密码' : '输入账号密码'"
+            :placeholder="edit.password_configured ? t('onboard.passwordKeep') : t('onboard.passwordEnter')"
           />
-          <div class="field-hint">上号平台要求的账号密码，Claude 授权不会提供。</div></el-form-item
+          <div class="field-hint">{{ t('onboard.passwordHint') }}</div></el-form-item
         >
         <div class="form-grid two">
           <el-form-item
@@ -373,60 +388,62 @@
             required
             :class="fieldClass(field.anchor)"
             :error="fieldErrors[field.key]"
-            ><el-date-picker v-model="edit[field.key]" value-format="YYYY-MM-DD" placeholder="请选择"
+            ><el-date-picker v-model="edit[field.key]" value-format="YYYY-MM-DD" :placeholder="t('onboard.pickDate')"
           /></el-form-item>
         </div>
-        <p class="field-hint wizard-date-hint">请按账单确认本期订阅日期，与授权凭证的有效期无关。</p>
+        <p class="field-hint wizard-date-hint">{{ t('onboard.subscriptionDateHint') }}</p>
         <el-form-item
           v-if="!savedCredentials"
           :id="fieldAnchors.deviceIds"
-          label="设备资料"
+          :label="t('onboard.devices')"
           :class="fieldClass(fieldAnchors.deviceIds)"
           :error="fieldErrors.claude_device_ids_text"
           ><el-input
             v-model="edit.claude_device_ids_text"
             type="textarea"
             :rows="2"
-            placeholder="填写设备 ID，多个 ID 用逗号或换行分隔"
+            :placeholder="t('onboard.devicePlaceholder')"
           />
           <div class="field-hint">
-            选填。有真实设备标识时填写；未填时提交会自动生成 UUID。
-            <a class="dialog-help-link" href="/help?topic=device-id" target="_blank" rel="noopener noreferrer"
-              >如何获取？</a
-            >
+            {{ t('onboard.deviceHintOptional') }}
+            <a class="dialog-help-link" href="/help?topic=device-id" target="_blank" rel="noopener noreferrer">{{
+              t('onboard.howToGetDevice')
+            }}</a>
           </div>
-          <el-button text type="primary" @click="deviceImportOpen = !deviceImportOpen"
-            >从已有凭证导入设备资料</el-button
-          >
+          <el-button text type="primary" @click="deviceImportOpen = !deviceImportOpen">{{
+            t('onboard.importDevices')
+          }}</el-button>
           <div v-if="deviceImportOpen" class="wizard-device-import">
             <el-input
               v-model="devicePaste"
               type="textarea"
               :rows="2"
-              placeholder="仅提取 JSON 中的 claude_device_ids，不更换账号凭证"
-            /><el-button :disabled="!devicePaste.trim()" @click="importDevices">提取设备资料</el-button>
+              :placeholder="t('onboard.devicePastePlaceholder')"
+            /><el-button :disabled="!devicePaste.trim()" @click="importDevices">{{
+              t('onboard.extractDevices')
+            }}</el-button>
           </div></el-form-item
         >
         <details class="wizard-known">
-          <summary>查看已获取的信息与交付设置</summary>
+          <summary>{{ t('onboard.knownSummary') }}</summary>
           <dl class="wizard-facts">
-            <dt>账号</dt>
-            <dd>{{ edit.account || '待填写' }} · {{ knownSource('account') }}</dd>
-            <dt>套餐</dt>
-            <dd>{{ planLabel || '待填写' }} · {{ knownSource('plan') }}</dd>
-            <dt>注册日期</dt>
-            <dd>{{ edit.register_time || '待填写' }} · {{ knownSource('register_time') }}</dd>
-            <dt>注册地区</dt>
-            <dd>{{ edit.register_location === 'US' ? '美国（US）· 当前平台支持' : edit.register_location }}</dd>
-            <dt>上号平台</dt>
+            <dt>{{ t('onboard.factAccount') }}</dt>
+            <dd>{{ edit.account || t('onboard.pendingFill') }} · {{ knownSource('account') }}</dd>
+            <dt>{{ t('onboard.factPlan') }}</dt>
+            <dd>{{ planLabel || t('onboard.pendingFill') }} · {{ knownSource('plan') }}</dd>
+            <dt>{{ t('onboard.factRegister') }}</dt>
+            <dd>{{ edit.register_time || t('onboard.pendingFill') }} · {{ knownSource('register_time') }}</dd>
+            <dt>{{ t('onboard.factRegion') }}</dt>
+            <dd>{{ edit.register_location === 'US' ? t('onboard.usSupported') : edit.register_location }}</dd>
+            <dt>{{ t('onboard.factPlatform') }}</dt>
             <dd>{{ selectedConnectionName }}</dd>
-            <dt>代理</dt>
+            <dt>{{ t('onboard.factProxy') }}</dt>
             <dd>{{ selectedProxyName }}</dd>
           </dl>
           <el-button text type="primary" @click="editKnownFields = !editKnownFields">{{
-            editKnownFields ? '收起已获取字段' : '修改账号资料'
+            editKnownFields ? t('onboard.collapseKnown') : t('onboard.editProfile')
           }}</el-button
-          ><el-button text @click="backToConnection">修改平台或代理</el-button>
+          ><el-button text @click="backToConnection">{{ t('onboard.changePlatformProxy') }}</el-button>
         </details>
         <details
           v-if="!savedCredentials"
@@ -435,7 +452,10 @@
           :open="credentialDetailsOpen"
           @toggle="credentialDetailsOpen = ($event.target as HTMLDetailsElement).open"
         >
-          <summary><ShieldCheck :size="15" />高级凭证字段<span class="field-hint">默认隐藏敏感值</span></summary>
+          <summary>
+            <ShieldCheck :size="15" />{{ t('onboard.advancedCred')
+            }}<span class="field-hint">{{ t('onboard.hideSecrets') }}</span>
+          </summary>
           <div v-if="credentialDetailsOpen" class="form-grid two credential-grid">
             <el-form-item
               v-for="field in visibleCredentialInputs"
@@ -458,94 +478,99 @@
         </details>
         <AccountOptionalFields v-model="edit" />
       </section>
-      <section v-if="submitted" data-submitted class="wizard-page wizard-success" aria-label="已提交">
+      <section
+        v-if="submitted"
+        data-submitted
+        class="wizard-page wizard-success"
+        :aria-label="t('onboard.submittedAria')"
+      >
         <div class="wizard-connected">
           <CheckCircle2 :size="24" />
           <div>
-            <strong>已提交 {{ edit.account }}</strong>
+            <strong>{{ t('onboard.submittedTitle', { account: edit.account }) }}</strong>
             <p>
-              平台正在处理，结果会显示在账号卡片上。平台「{{
-                selectedConnectionName
-              }}」和代理已保留，可以直接添加下一个账号。
+              {{ t('onboard.submittedBody', { platform: selectedConnectionName }) }}
             </p>
           </div>
         </div>
       </section>
-      <section v-else-if="step === 3" data-review class="wizard-page" aria-label="确认上号">
+      <section v-else-if="step === 3" data-review class="wizard-page" :aria-label="t('onboard.reviewAria')">
         <div class="wizard-connected">
           <CheckCircle2 :size="24" />
           <div>
-            <strong>{{ linkedReauth ? (pushFailed ? '同步未成功，凭证仍保留' : '凭证已就绪') : '资料已齐全' }}</strong>
+            <strong>{{
+              linkedReauth
+                ? pushFailed
+                  ? t('onboard.reviewSyncFailed')
+                  : t('onboard.reviewCredReady')
+                : t('onboard.reviewReady')
+            }}</strong>
             <p>
               {{
                 linkedReauth
                   ? pushFailed
-                    ? '可修改代理后重试同步，或主动重新授权。关闭窗口不会保存本次未成功推送的新令牌。'
+                    ? t('onboard.reviewRetryHint')
                     : savedCredentials
-                      ? '核对后将使用库内已保存凭证推送到平台。'
-                      : '核对后将更新本地凭证并推送到平台。'
-                  : '核对信息后，提交到所选平台。'
+                      ? t('onboard.reviewPushSaved')
+                      : t('onboard.reviewPushUpdate')
+                  : t('onboard.reviewSubmit')
               }}
             </p>
           </div>
         </div>
         <dl class="wizard-facts wizard-review">
-          <dt>账号</dt>
+          <dt>{{ t('onboard.factAccount') }}</dt>
           <dd>{{ edit.account }}</dd>
           <template v-if="!linkedReauth">
-            <dt>套餐</dt>
+            <dt>{{ t('onboard.factPlan') }}</dt>
             <dd>{{ planLabel }}</dd>
-            <dt>本期订阅</dt>
-            <dd>{{ edit.plan_start_time }} 至 {{ edit.plan_end_time }}</dd>
-            <dt>注册日期</dt>
+            <dt>{{ t('onboard.subscriptionPeriod') }}</dt>
+            <dd>{{ edit.plan_start_time }} {{ t('common.to') }} {{ edit.plan_end_time }}</dd>
+            <dt>{{ t('onboard.factRegister') }}</dt>
             <dd>{{ edit.register_time }}</dd>
-            <dt>注册地区</dt>
-            <dd>{{ edit.register_location === 'US' ? '美国（US）' : edit.register_location }}</dd>
+            <dt>{{ t('onboard.factRegion') }}</dt>
+            <dd>{{ edit.register_location === 'US' ? t('onboard.usOnly') : edit.register_location }}</dd>
           </template>
-          <dt>上号平台</dt>
+          <dt>{{ t('onboard.factPlatform') }}</dt>
           <dd>{{ linkedReauth ? linkedConnectionName : selectedConnectionName }}</dd>
-          <dt>所选代理</dt>
+          <dt>{{ t('onboard.selectedProxy') }}</dt>
           <dd>{{ selectedProxyName }}</dd>
-          <dt>{{ linkedReauth ? '凭证' : '凭证与密码' }}</dt>
-          <dd>{{ savedCredentials ? '沿用已保存凭证' : '已填写 · 内容已隐藏' }}</dd>
-          <dt>设备资料</dt>
+          <dt>{{ linkedReauth ? t('onboard.credOnly') : t('onboard.credAndPassword') }}</dt>
+          <dd>{{ savedCredentials ? t('onboard.keepSavedCred') : t('onboard.filledHidden') }}</dd>
+          <dt>{{ t('onboard.devices') }}</dt>
           <dd>
             {{
               edit.claude_device_ids_text?.trim()
                 ? savedCredentials
-                  ? '本次补填'
-                  : '已填写'
+                  ? t('onboard.deviceFilledNow')
+                  : t('onboard.deviceFilled')
                 : savedCredentials || canReuseCredentialFields
-                  ? '沿用已保存或自动生成'
-                  : '未填写，提交时自动生成'
+                  ? t('onboard.deviceAuto')
+                  : t('onboard.deviceAutoOnSubmit')
             }}
           </dd>
         </dl>
         <p class="field-hint">
-          {{
-            linkedReauth
-              ? '仅平台确认接收后才算同步成功；失败时本次新兑换凭证不会写入本地。'
-              : '提交后可查看平台处理进度；平台确认接收后才算上号成功。'
-          }}
+          {{ linkedReauth ? t('onboard.reauthSuccessHint') : t('onboard.submitSuccessHint') }}
         </p>
       </section>
     </el-form>
     <template #footer
       ><div v-if="submitted" class="wizard-footer wizard-footer-done">
-        <el-button data-finish @click="finish">完成</el-button>
-        <el-button data-add-another type="primary" @click="addAnother">继续添加下一个</el-button>
+        <el-button data-finish @click="finish">{{ t('common.finish') }}</el-button>
+        <el-button data-add-another type="primary" @click="addAnother">{{ t('onboard.addAnother') }}</el-button>
       </div>
       <div v-else class="wizard-footer">
         <div class="create-dialog-actions">
-          <el-button data-cancel :disabled="busy" @click="requestClose">取消</el-button
-          ><el-button v-if="step > 1" data-back :disabled="busy" @click="goBack">上一步</el-button
+          <el-button data-cancel :disabled="busy" @click="requestClose">{{ t('common.cancel') }}</el-button
+          ><el-button v-if="step > 1" data-back :disabled="busy" @click="goBack">{{ t('common.back') }}</el-button
           ><el-button
             v-if="linkedReauth && (step === 3 || savedCredentials)"
             data-reauthorize
             text
             :disabled="busy"
             @click="startReauthorize"
-            >重新授权</el-button
+            >{{ t('onboard.reauthorize') }}</el-button
           >
         </div>
         <el-button
@@ -556,8 +581,8 @@
           @click="advance"
           >{{
             linkedReauth || (step === 1 && connected && !missingFields.length) || step > 1
-              ? '继续，核对信息'
-              : '继续，补充资料'
+              ? t('onboard.continueReview')
+              : t('onboard.continueProfile')
           }}</el-button
         ><el-button
           v-else
@@ -574,6 +599,9 @@
 </template>
 <script setup lang="ts">
 import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n()
 import { UsersRound, ShieldCheck, CheckCircle2, BookOpen, AlertCircle } from 'lucide-vue-next'
 import { useAccountOnboarding, type AccountOnboardingProps } from '../composables/useAccountOnboarding'
 import type { OnboardResult, ReauthorizeResult } from '../types/api'

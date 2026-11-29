@@ -1,56 +1,58 @@
 <template>
   <el-dialog
     :model-value="open"
-    title="同步平台账单"
+    :title="t('bills.sync.title')"
     width="min(580px, calc(100vw - 24px))"
     destroy-on-close
     @update:model-value="$emit('update:open', $event)"
   >
-    <el-alert
-      type="info"
-      :closable="false"
-      show-icon
-      :title="`按 ${timezone} 业务日期补采；平台账单约延迟 2 小时，数据可修订。`"
-    />
+    <el-alert type="info" :closable="false" show-icon :title="t('bills.sync.alert', { timezone })" />
     <el-form label-position="top" class="sync-form" @submit.prevent="submit">
-      <el-form-item label="同步账号范围"
+      <el-form-item :label="t('bills.sync.scope')"
         ><el-radio-group v-model="scope"
-          ><el-radio-button value="selected">指定账号</el-radio-button
-          ><el-radio-button value="all_linked">全部关联账号</el-radio-button></el-radio-group
+          ><el-radio-button value="selected">{{ t('bills.sync.scopeSelected') }}</el-radio-button
+          ><el-radio-button value="all_linked">{{ t('bills.sync.scopeAll') }}</el-radio-button></el-radio-group
         ></el-form-item
       >
-      <el-form-item v-if="scope === 'selected'" label="账号"
-        ><el-select v-model="ids" multiple filterable clearable placeholder="选择要同步的账号"
+      <el-form-item v-if="scope === 'selected'" :label="t('bills.sync.accounts')"
+        ><el-select v-model="ids" multiple filterable clearable :placeholder="t('bills.sync.selectAccounts')"
           ><el-option
             v-for="a in linkedAccounts"
             :key="a.id"
             :label="a.account + ' · ' + a.supplier_account_id"
             :value="a.id" /></el-select
       ></el-form-item>
-      <el-form-item label="账单日期"
+      <el-form-item :label="t('bills.sync.billDates')"
         ><el-date-picker
           v-model="dates"
           type="daterange"
           value-format="YYYY-MM-DD"
           :clearable="false"
-          start-placeholder="开始日期"
-          end-placeholder="结束日期"
+          :start-placeholder="t('platformBills.startDate')"
+          :end-placeholder="t('platformBills.endDate')"
           :disabled-date="disabledDate"
       /></el-form-item>
-      <p class="muted">可补采 {{ earliest }} 至 {{ today }}；本次 {{ count }} 个账号。历史记录查询不受此窗口限制。</p>
+      <p class="muted">
+        {{ t('bills.sync.windowHint', { earliest: earliest, today: today, count: count }) }}
+      </p>
       <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon />
     </el-form>
     <template #footer
-      ><el-button @click="$emit('update:open', false)">取消</el-button
-      ><el-button type="primary" :loading="busy" :disabled="!count" @click="submit">开始同步</el-button></template
+      ><el-button @click="$emit('update:open', false)">{{ t('common.cancel') }}</el-button
+      ><el-button type="primary" :loading="busy" :disabled="!count" @click="submit">{{
+        t('bills.sync.startSync')
+      }}</el-button></template
     >
   </el-dialog>
 </template>
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { errorMessage } from '../api'
 import { randomId } from '../utils/id'
 import { billPost, businessDay, shiftBillDay, type BillAccount, type BillSelection } from '../bills-api'
+
+const { t } = useI18n()
 const props = defineProps<{ open: boolean; accounts: BillAccount[]; selection: BillSelection; timezone: string }>()
 const emit = defineEmits<{ (event: 'update:open', value: boolean): void; (event: 'submitted', value: unknown): void }>()
 let submissionKey = '',
@@ -89,7 +91,7 @@ async function submit() {
     dates.value[1]! > today.value ||
     dates.value[0]! > dates.value[1]!
   ) {
-    error.value = '请选择可补采窗口内的有效日期'
+    error.value = t('bills.validation.syncDateWindow')
     return
   }
   busy.value = true

@@ -1,6 +1,7 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { ElMessageBox } from 'element-plus'
 import { api, ApiError, errorMessage } from '../api'
+import { t } from '../i18n'
 import { planAliases, type Choice } from '../list-model'
 import {
   buildOnboardPayload,
@@ -23,8 +24,9 @@ import {
   accountDateErrors,
   parseDeviceIds,
 } from '../model/account-form'
-import { credentialInputs } from '../model/credential-inputs'
+import { getCredentialInputs } from '../model/credential-inputs'
 import { applyFieldErrors } from '../errors'
+import { localizedFieldLabel } from '../errors-i18n'
 import { randomId } from '../utils/id'
 import type { Account, OnboardResult, ReauthorizeResult, ConnectionOption, ProxyOption } from '../types/api'
 import { deliveryState } from '../account-workflow'
@@ -135,19 +137,19 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
     () =>
       props.connections.find((c) => c.id === edit.value.platform_connection_id)?.name ||
       props.connections.find((c) => c.id === edit.value.platform_connection_id)?.base_url ||
-      '未选择',
+      t('onboard.notSelected'),
   )
   const selectedProxyName = computed(() => {
     const p = availableProxies.value.find((p) => p.id === edit.value.proxy_id)
     return p
       ? `${p.name || p.host} · ${p.scheme.toUpperCase()} · ${p.host}:${p.port}`
       : edit.value.proxy_id
-        ? '所选代理不可用'
+        ? t('onboard.proxyUnavailable')
         : edit.value.credential_proxy_url
-          ? '使用凭证中的代理（认证信息已隐藏）'
+          ? t('onboard.proxyFromCredential')
           : savedCredentials.value || canReuseCredentialFields.value
-            ? '沿用已保存凭证中的代理'
-            : '未选择'
+            ? t('onboard.proxyFromSaved')
+            : t('onboard.notSelected')
   })
   const catalogPlans = ref<Choice[]>([])
   const plansLoading = ref(false)
@@ -182,19 +184,23 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
     const current = String(edit.value.plan || '')
     if (!current || catalogPlans.value.some((p) => p.value === current)) return catalogPlans.value
     const alias = planAliases.find((p) => p.value === current)
-    return [{ label: alias?.label || current, value: current }, ...catalogPlans.value]
+    return [
+      { label: alias ? t(alias.label) : current, value: current },
+      ...catalogPlans.value.map((p) => ({ ...p, label: p.label.includes('.') ? t(p.label) : p.label })),
+    ]
   })
-  const planLabel = computed(
-    () =>
+  const planLabel = computed(() => {
+    const raw =
       plans.value.find((p) => p.value === edit.value.plan)?.label ||
       planAliases.find((p) => p.value === edit.value.plan)?.label ||
       edit.value.plan ||
-      '',
-  )
-  const sourceLabel = computed(
-    () =>
-      ({ oauth: '授权完成', import: '凭证已导入', saved: '已保存', manual: '手动录入', '': '待连接' })[source.value],
-  )
+      ''
+    return raw.includes('.') ? t(raw) : raw
+  })
+  const sourceLabel = computed(() => {
+    const key = source.value || 'pending'
+    return t(`onboard.source.${key}`)
+  })
   const oauthIdentity = ref<(Omit<OAuthSummary, 'expiry'> & { expired?: string }) | null>(null)
   const now = ref(Date.now())
   const oauthSummary = computed<OAuthSummary | null>(() =>
@@ -226,7 +232,7 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
       row?.name ||
       row?.base_url ||
       props.account?.platform_links?.find((l) => l.connection_id === id)?.connection_name ||
-      '已绑定平台'
+      t('onboard.linkedPlatform')
     )
   })
   const missingFields = computed(() => {
@@ -236,7 +242,7 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
       buildReauthorizePayload(edit.value)
       return [] as string[]
     } catch (e) {
-      return [errorMessage(e, '凭证待补充')]
+      return [errorMessage(e, t('onboard.credentialPending'))]
     }
   })
   const checklist = computed(() => {
@@ -252,13 +258,13 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
   const pendingAnchors = computed(() => new Set(checklist.value.filter((i) => !i.done).map((i) => i.anchor)))
   const gapCount = computed(() => pendingAnchors.value.size)
   const visibleCredentialInputs = computed(() =>
-    credentialInputs.filter(
+    getCredentialInputs().filter(
       (f) => f.key !== 'claude_device_ids_text' && !(f.key === 'credential_proxy_url' && edit.value.proxy_id),
     ),
   )
   const subscriptionDates = [
-    { key: 'plan_start_time', label: '本期订阅开始', anchor: fieldAnchors.planStart },
-    { key: 'plan_end_time', label: '本期订阅结束', anchor: fieldAnchors.planEnd },
+    { key: 'plan_start_time', label: t('onboard.subscriptionStart'), anchor: fieldAnchors.planStart },
+    { key: 'plan_end_time', label: t('onboard.subscriptionEnd'), anchor: fieldAnchors.planEnd },
   ] as const
   const LAST_CONNECTION_KEY = 'cc-manager:last-connection'
   const LAST_PROXY_KEY = 'cc-manager:last-proxy'
@@ -330,7 +336,9 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
     return editKnownFields.value || !knownKeys.value.has(key) || !!fieldErrors.value[key]
   }
   function knownSource(key: string) {
-    return knownKeys.value.has(key) && knownValues.value[key] === edit.value[key] ? sourceLabel.value : '手动填写'
+    return knownKeys.value.has(key) && knownValues.value[key] === edit.value[key]
+      ? sourceLabel.value
+      : t('onboard.manualFill')
   }
   function fieldClass(anchor: string) {
     return { 'is-flash': flashAnchor.value === anchor }
@@ -430,7 +438,7 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
         delete fieldErrors.value.proxy_id
       } catch (e) {
         notice.value = e
-        fieldErrors.value.proxy_id = errorMessage(e, '代理重绑失败')
+        fieldErrors.value.proxy_id = errorMessage(e, t('onboard.proxyRebindFailed'))
         return
       } finally {
         rebinding = false
@@ -499,11 +507,11 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
   async function changeAccount() {
     if (busy.value || edit.value.id) return
     try {
-      await ElMessageBox.confirm(
-        '更换账号会清空当前账号的密码、订阅日期、设备资料和凭证，平台与代理选择会保留。',
-        '更换账号',
-        { confirmButtonText: '更换账号', cancelButtonText: '继续填写', type: 'warning' },
-      )
+      await ElMessageBox.confirm(t('onboard.confirmChangeAccount.message'), t('onboard.confirmChangeAccount.title'), {
+        confirmButtonText: t('onboard.confirmChangeAccount.confirm'),
+        cancelButtonText: t('onboard.confirmChangeAccount.cancel'),
+        type: 'warning',
+      })
     } catch {
       return
     }
@@ -524,21 +532,22 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
     try {
       let value: unknown = JSON.parse(credentialPaste.value)
       if (Array.isArray(value)) value = value[0]
-      if (!value || typeof value !== 'object') throw new Error('请粘贴单条凭证 JSON 对象')
+      if (!value || typeof value !== 'object') throw new Error(t('onboard.errors.pasteJsonObject'))
       const record = value as Record<string, unknown>
       const auth =
         typeof record.auth_json === 'string'
           ? (JSON.parse(record.auth_json) as Record<string, unknown>)
           : ((record.auth_json || record) as Record<string, unknown>)
-      if (!auth || typeof auth !== 'object' || Array.isArray(auth)) throw new Error('凭证应为 JSON 对象')
+      if (!auth || typeof auth !== 'object' || Array.isArray(auth))
+        throw new Error(t('onboard.errors.credMustBeObject'))
       const authEmail = String(auth.email || '').trim()
       const recordEmail = String(record.account || '').trim()
       if (authEmail && recordEmail && authEmail.toLowerCase() !== recordEmail.toLowerCase())
-        throw new Error('账号与凭证中的邮箱不一致，请检查导入内容')
+        throw new Error(t('onboard.errors.emailMismatch'))
       const email = authEmail || recordEmail
-      if (!email && edit.value.account) throw new Error('导入凭证缺少账号邮箱，无法确认是否属于当前账号')
+      if (!email && edit.value.account) throw new Error(t('onboard.errors.importMissingEmail'))
       if (edit.value.id && email && email.toLowerCase() !== edit.value.account?.toLowerCase())
-        throw new Error('导入凭证必须属于当前账号')
+        throw new Error(t('onboard.errors.importWrongAccount'))
       const different = email && edit.value.account && email.toLowerCase() !== edit.value.account.toLowerCase()
       const next: AccountForm = different
         ? { ...blank(), proxy_id: edit.value.proxy_id, platform_connection_id: edit.value.platform_connection_id }
@@ -562,7 +571,7 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
       captureKnown([...(email ? ['account'] : []), ...['plan', 'register_time'].filter((key) => hasValue(record[key]))])
       resetNotices()
     } catch (e) {
-      notice.value = e instanceof SyntaxError ? new Error('不是合法的 JSON，请粘贴完整凭证对象') : e
+      notice.value = e instanceof SyntaxError ? new Error(t('onboard.errors.invalidJson')) : e
     }
   }
   function importDevices() {
@@ -575,12 +584,12 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
             .map((v) => v.trim())
             .filter(Boolean)
         : parseDeviceIds(raw)
-      if (!ids.length) throw new Error('JSON 中没有有效的 claude_device_ids')
+      if (!ids.length) throw new Error(t('onboard.errors.noDeviceIds'))
       edit.value.claude_device_ids_text = ids.join('\n')
       devicePaste.value = ''
       deviceImportOpen.value = false
     } catch (e) {
-      notice.value = e instanceof SyntaxError ? new Error('设备资料不是合法的 JSON') : e
+      notice.value = e instanceof SyntaxError ? new Error(t('onboard.errors.invalidDeviceJson')) : e
     }
   }
   async function startManual() {
@@ -639,12 +648,12 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
   }
   function checkConnectionAndProxy() {
     if (!connectionReady.value) {
-      fieldErrors.value.platform_connection_id = '请选择启用的上号平台'
+      fieldErrors.value.platform_connection_id = t('onboard.errors.selectPlatform')
       void jumpTo(fieldAnchors.connection)
       return false
     }
     if (!proxyReady.value) {
-      fieldErrors.value.proxy_id = '请选择启用的代理，或保存并使用新代理'
+      fieldErrors.value.proxy_id = t('onboard.errors.selectProxy')
       void jumpTo(fieldAnchors.proxy)
       return false
     }
@@ -657,7 +666,7 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
     } catch (e) {
       notice.value = e
       const message = errorMessage(e)
-      if (message.includes('设备')) {
+      if (message.includes('claude_device') || message.includes(localizedFieldLabel('claude_device_ids'))) {
         fieldErrors.value.claude_device_ids_text = message
         await jumpTo(fieldAnchors.deviceIds)
       } else {
@@ -679,13 +688,13 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
     for (const [key, label] of accountRequiredFields) {
       if (key === 'register_time' || key === 'plan_start_time' || key === 'plan_end_time') continue
       if (!hasValue(edit.value[key]) && !(key === 'password' && edit.value.password_configured))
-        fieldErrors.value[key] = `请填写${label}`
+        fieldErrors.value[key] = t('onboard.errors.fillField', { label })
     }
     Object.assign(fieldErrors.value, dateErrors)
     if (gapCount.value || Object.keys(dateErrors).length) {
       const firstDate = (['register_time', 'plan_start_time', 'plan_end_time'] as const).find((key) => dateErrors[key])
       notice.value = new Error(
-        gapCount.value ? `还有 ${gapCount.value} 组资料待补充，已定位到第一项` : dateErrors[firstDate!]!,
+        gapCount.value ? t('onboard.errors.gapsRemaining', { n: gapCount.value }) : dateErrors[firstDate!]!,
       )
       await jumpTo(
         (firstDate && dateFieldAnchors[firstDate]) || firstMissingAnchor(edit.value) || fieldAnchors.credentials,
@@ -703,7 +712,7 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
       if (orderKey) {
         Object.assign(fieldErrors.value, orderErrors)
         await jumpTo(dateFieldAnchors[orderKey])
-      } else if (message.includes('设备')) {
+      } else if (message.includes('claude_device') || message.includes(localizedFieldLabel('claude_device_ids'))) {
         fieldErrors.value.claude_device_ids_text = message
         await jumpTo(fieldAnchors.deviceIds)
       } else {
@@ -719,7 +728,7 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
     if (!checkConnectionAndProxy()) return
     if (step.value === 1) {
       if (!connected.value) {
-        notice.value = new Error('请先授权或导入凭证')
+        notice.value = new Error(t('onboard.errors.authorizeFirst'))
         return
       }
       if (linkedReauth.value) {
@@ -857,14 +866,15 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
           )
           if (deviceError) {
             fieldErrors.value.claude_device_ids_text =
-              e.fields.find((field) => field.field.includes('claude_device_ids'))?.message || '请填写设备资料'
+              e.fields.find((field) => field.field.includes('claude_device_ids'))?.message ||
+              t('onboard.errors.fillDevices')
             step.value = 1
             await jumpTo(fieldAnchors.deviceIds)
             return
           }
           const expiredError = e.fields.find((field) => field.field === 'auth_json.expired')
           if (expiredError) {
-            fieldErrors.value.expired = expiredError.message || '访问令牌已过期，请重新授权'
+            fieldErrors.value.expired = expiredError.message || t('onboard.errors.tokenExpired')
             step.value = 1
             scrollTop()
             return
@@ -872,15 +882,13 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
           scrollTop()
           return
         }
-        if (keys.some((k) => credentialInputs.some((f) => f.key === k))) credentialDetailsOpen.value = true
+        if (keys.some((k) => getCredentialInputs().some((f) => f.key === k))) credentialDetailsOpen.value = true
         await jumpTo(anchorForKey(keys[0]!))
         return
       }
       if (
         e instanceof ApiError &&
-        (e.details?.platform_updated === true ||
-          e.message.includes('平台已更新凭证') ||
-          e.code === 'STORAGE_UNAVAILABLE') &&
+        (e.details?.platform_updated === true || e.code === 'STORAGE_UNAVAILABLE') &&
         linkedReauth.value
       ) {
         // Platform accepted the push but local persist failed — require
@@ -926,11 +934,13 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
       return true
     try {
       await ElMessageBox.confirm(
-        linkedReauth.value
-          ? '退出会清空本次未成功同步的新凭证。下次打开将使用库内已保存的凭证；若本次推送未成功，刚兑换的令牌不会保留。已保存的新代理会保留在代理池。'
-          : '资料尚未提交，退出会清空本次填写的账号资料和授权凭证。已保存的新代理会保留在代理池。',
-        linkedReauth.value ? '退出重新授权？' : '退出上号？',
-        { confirmButtonText: '退出', cancelButtonText: '继续填写', type: 'warning' },
+        linkedReauth.value ? t('onboard.confirmExit.reauthMessage') : t('onboard.confirmExit.draftMessage'),
+        linkedReauth.value ? t('onboard.confirmExit.reauthTitle') : t('onboard.confirmExit.draftTitle'),
+        {
+          confirmButtonText: t('onboard.confirmExit.confirm'),
+          cancelButtonText: t('onboard.confirmExit.cancel'),
+          type: 'warning',
+        },
       )
       await releaseOAuthSession()
       return true
@@ -981,10 +991,11 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
   /** Why 「登录 Claude」 is disabled right now, with the field that fixes it. */
   const oauthBlocker = computed(() => {
     if (savedCredentials.value || source.value === 'import' || source.value === 'manual') return null
-    if (!connectionReady.value) return { text: '先选择上号平台', anchor: fieldAnchors.connection }
-    if (proxyPending.value) return { text: '新代理还没检测保存', anchor: fieldAnchors.proxy }
+    if (!connectionReady.value)
+      return { text: t('onboard.oauthBlocker.selectPlatform'), anchor: fieldAnchors.connection }
+    if (proxyPending.value) return { text: t('onboard.oauthBlocker.proxyPending'), anchor: fieldAnchors.proxy }
     if (!poolProxyReady.value && !savedProxyAccountId.value)
-      return { text: '先选择或添加代理', anchor: fieldAnchors.proxy }
+      return { text: t('onboard.oauthBlocker.selectProxy'), anchor: fieldAnchors.proxy }
     return null
   })
   function stopTimers() {
@@ -1093,9 +1104,9 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
     retainedDevices = null
   })
   const stepLabels = computed(() => {
-    if (!linkedReauth.value) return ['连接账号', '补充资料', '确认上号']
-    if (savedCredentials.value) return ['同步凭证', '确认更新']
-    return ['重新授权', '补充设备', '确认更新']
+    if (!linkedReauth.value) return [t('onboard.step.connect'), t('onboard.step.profile'), t('onboard.step.review')]
+    if (savedCredentials.value) return [t('onboard.step.syncCred'), t('onboard.step.confirmUpdate')]
+    return [t('onboard.step.reauth'), t('onboard.step.devices'), t('onboard.step.confirmUpdate')]
   })
   const displayStep = computed(() => {
     if (submitted.value) return stepLabels.value.length + 1
@@ -1104,15 +1115,15 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
     return step.value
   })
   const submitLabel = computed(() => {
-    if (saving.value) return linkedReauth.value ? '正在同步…' : '正在保存并提交…'
-    if (pushBlocked.value) return '请先核实平台状态'
-    if (submitRetryAfter.value > 0) return `等待 ${submitRetryAfter.value}s 后重试`
+    if (saving.value) return linkedReauth.value ? t('onboard.submit.syncing') : t('onboard.submit.saving')
+    if (pushBlocked.value) return t('onboard.submit.verifyPlatform')
+    if (submitRetryAfter.value > 0) return t('onboard.submit.retryIn', { n: submitRetryAfter.value })
     if (linkedReauth.value) {
-      if (pushFailed.value) return '重试同步'
-      if (savedCredentials.value) return '同步到平台'
-      return '确认并更新凭证'
+      if (pushFailed.value) return t('onboard.submit.retrySync')
+      if (savedCredentials.value) return t('onboard.submit.syncToPlatform')
+      return t('onboard.submit.confirmUpdate')
     }
-    return pushFailed.value ? '重试提交' : '确认并上号'
+    return pushFailed.value ? t('onboard.submit.retrySubmit') : t('onboard.submit.confirmOnboard')
   })
   return {
     stepLabels,

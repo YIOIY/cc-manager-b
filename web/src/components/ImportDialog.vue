@@ -1,7 +1,7 @@
 <template>
   <el-dialog
     :model-value="modelValue"
-    title="JSON 批量导入账号"
+    :title="t('components.importDialog.title')"
     width="920px"
     class="import-dialog"
     destroy-on-close
@@ -10,25 +10,32 @@
     <div class="import-dialog-intro">
       <div class="heading-icon"><FileJson :size="20" /></div>
       <div>
-        <strong>批量导入账号与鉴权信息</strong>
-        <p>单批最多 100 条，支持 password 和 auth_json；敏感字段会加密保存，预览只显示是否已配置。</p>
+        <strong>{{ t('components.importDialog.introTitle') }}</strong>
+        <p>{{ t('components.importDialog.intro') }}</p>
       </div>
     </div>
     <div class="import-layout">
       <div class="import-editor">
         <div class="import-editor-head">
-          <label for="import-json">账号 JSON</label><span class="import-shortcut">Ctrl / ⌘ + Enter 校验</span>
+          <label for="import-json">{{ t('components.importDialog.jsonLabel') }}</label
+          ><span class="import-shortcut">{{ t('components.importDialog.shortcut') }}</span>
         </div>
-        <div class="json-toolbar" role="toolbar" aria-label="JSON 编辑工具">
-          <el-button text size="small" :disabled="!text.trim()" @click="format">格式化</el-button>
-          <el-button text size="small" :disabled="!text.trim()" @click="minify">压缩</el-button>
+        <div class="json-toolbar" role="toolbar" :aria-label="t('components.importDialog.toolbarAria')">
+          <el-button text size="small" :disabled="!text.trim()" @click="format">{{
+            t('components.importDialog.format')
+          }}</el-button>
+          <el-button text size="small" :disabled="!text.trim()" @click="minify">{{
+            t('components.importDialog.minify')
+          }}</el-button>
           <span class="toolbar-divider"></span>
-          <el-button text size="small" :disabled="!text.trim()" @click="validate">校验</el-button>
+          <el-button text size="small" :disabled="!text.trim()" @click="validate">{{
+            t('components.importDialog.validate')
+          }}</el-button>
           <el-button text size="small" :disabled="!text.trim()" @click="copy"
-            ><Copy :size="14" />{{ copied ? '已复制' : '复制' }}</el-button
+            ><Copy :size="14" />{{ copied ? t('common.copied') : t('common.copy') }}</el-button
           >
           <el-button text size="small" class="danger-action" :disabled="!text.trim()" @click="clear"
-            ><Trash2 :size="14" />清空</el-button
+            ><Trash2 :size="14" />{{ t('components.importDialog.clear') }}</el-button
           >
         </div>
         <el-input
@@ -40,47 +47,63 @@
           :rows="16"
           spellcheck="false"
           autocomplete="off"
-          placeholder="粘贴 JSON 对象或数组，需包含 account、password、auth_json"
+          :placeholder="t('components.importDialog.placeholder')"
           @keydown.ctrl.enter.prevent="preview"
           @keydown.meta.enter.prevent="preview"
         />
         <div class="json-status" :class="{ 'is-error': parseError, 'is-success': jsonValid && !parseError }">
           <span v-if="parseError">{{ parseError }}</span>
-          <span v-else-if="jsonValid"><CheckCircle2 :size="14" />格式正确 · {{ jsonCount }} 条记录</span>
-          <span v-else>等待输入 JSON · 支持对象或数组</span>
-          <span v-if="text.trim()" class="json-stats">{{ lineCount }} 行 · {{ text.length }} 字符</span>
+          <span v-else-if="jsonValid"
+            ><CheckCircle2 :size="14" />{{ t('components.importDialog.validRecords', { n: jsonCount }) }}</span
+          >
+          <span v-else>{{ t('components.importDialog.waiting') }}</span>
+          <span v-if="text.trim()" class="json-stats">{{
+            t('components.importDialog.linesChars', { lines: lineCount, chars: text.length })
+          }}</span>
         </div>
         <div class="card-actions">
-          <el-button type="primary" :loading="busy" :disabled="!text.trim() || !!parseError" @click="preview"
-            >校验并预览</el-button
-          >
-          <el-button v-if="importId" :loading="busy" @click="commit">确认导入 {{ validCount }} 条</el-button>
+          <el-button type="primary" :loading="busy" :disabled="!text.trim() || !!parseError" @click="preview">{{
+            t('components.importDialog.preview')
+          }}</el-button>
+          <el-button v-if="importId" :loading="busy" @click="commit">{{
+            t('components.importDialog.commit', { n: validCount })
+          }}</el-button>
         </div>
       </div>
       <div class="import-reference">
         <div class="reference-title">
-          <span>格式示例</span>
+          <span>{{ t('components.importDialog.exampleTitle') }}</span>
           <div class="reference-actions">
-            <el-button text size="small" @click="fillExample">填入示例</el-button>
-            <el-button text size="small" :disabled="!text.trim()" @click="clear">清空输入</el-button>
+            <el-button text size="small" @click="fillExample">{{ t('components.importDialog.fillExample') }}</el-button>
+            <el-button text size="small" :disabled="!text.trim()" @click="clear">{{
+              t('components.importDialog.clearInput')
+            }}</el-button>
           </div>
         </div>
         <pre>{{ importExample }}</pre>
-        <p>auth_json 需包含 Claude 所需字段；id_token 可为空字符串，其余字段必须有效。真实 token 不会在预览中回显。</p>
+        <p>{{ t('components.importDialog.authHint') }}</p>
       </div>
     </div>
     <div v-if="rows.length" class="import-results">
-      <strong>校验结果 · {{ validCount }} 条可导入</strong>
+      <strong>{{ t('components.importDialog.resultsTitle', { n: validCount }) }}</strong>
       <div v-for="row in rows" :key="row.row_index">
         <span>
-          第 {{ row.row_index }} 行 · {{ row.masked_identity }}
-          <em v-if="row.password_configured" class="import-mark">密码已配置</em
-          ><em v-if="row.auth_configured" class="import-mark auth">鉴权已配置</em>
+          {{ t('components.importDialog.row', { n: row.row_index, identity: row.masked_identity }) }}
+          <em v-if="row.password_configured" class="import-mark">{{
+            t('components.importDialog.passwordConfigured')
+          }}</em
+          ><em v-if="row.auth_configured" class="import-mark auth">{{
+            t('components.importDialog.authConfigured')
+          }}</em>
         </span>
         <el-tag
           :type="row.issues.length ? 'danger' : 'success'"
           :title="row.issues.map((issue) => issue.code).join(' ')"
-          >{{ row.issues.length ? row.issues.map((issue) => issue.message).join('、') : '通过' }}</el-tag
+          >{{
+            row.issues.length
+              ? row.issues.map((issue) => issue.message).join(getLocale() === 'zh-CN' ? '、' : ', ')
+              : t('components.importDialog.pass')
+          }}</el-tag
         >
       </div>
     </div>
@@ -90,6 +113,10 @@
 <script setup lang="ts">
 import { copyText } from '../utils/clipboard'
 import { computed, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { getLocale } from '../i18n'
+
+const { t } = useI18n()
 import { FileJson, Copy, Trash2, CheckCircle2 } from 'lucide-vue-next'
 import { api, errorMessage } from '../api'
 import type { ImportPreview, ImportResult, ImportRow } from '../types/api'
@@ -143,7 +170,7 @@ const importExample = JSON.stringify(
       recharge_time: '2026-11-04',
       warranty_period: 30,
       tags: ['速刷coding'],
-      remark: '示例备注',
+      remark: 'Example remark',
     },
   ],
   null,
@@ -152,29 +179,33 @@ const importExample = JSON.stringify(
 
 function parse(): unknown | null {
   if (!text.value.trim()) {
-    parseError.value = '请输入 JSON 内容'
+    parseError.value = t('components.importDialog.enterJson')
     jsonValid.value = false
     jsonCount.value = 0
     return null
   }
   try {
     const value: unknown = JSON.parse(text.value)
-    if (!value || typeof value !== 'object') throw new Error('顶层必须是对象或数组')
-    if (Array.isArray(value) && !value.length) throw new Error('数组不能为空')
+    if (!value || typeof value !== 'object') throw new Error(t('components.importDialog.topLevelObject'))
+    if (Array.isArray(value) && !value.length) throw new Error(t('components.importDialog.arrayEmpty'))
     parseError.value = ''
     jsonValid.value = true
     jsonCount.value = Array.isArray(value) ? value.length : 1
     return value
   } catch (error) {
-    const message = error instanceof Error ? error.message : 'JSON 格式错误'
+    const message = error instanceof Error ? error.message : t('components.importDialog.jsonError')
     const match = message.match(/position (\d+)/i)
-    let location = ''
     if (match) {
       const position = Number(match[1])
       const before = text.value.slice(0, position)
-      location = `（第 ${before.split('\n').length} 行，第 ${position - before.lastIndexOf('\n')} 列）`
+      parseError.value = t('components.importDialog.jsonErrorAt', {
+        line: before.split('\n').length,
+        col: position - before.lastIndexOf('\n'),
+        msg: message.replace(/ in JSON at position \d+/i, ''),
+      })
+    } else {
+      parseError.value = message
     }
-    parseError.value = `JSON 格式错误${location}：${message.replace(/ in JSON at position \d+/i, '')}`
     jsonValid.value = false
     jsonCount.value = 0
     return null
@@ -190,16 +221,16 @@ function minify() {
 }
 function validate() {
   parse()
-  if (!parseError.value) emit('feedback', `JSON 格式正确，共 ${jsonCount.value} 条记录`, 'success')
+  if (!parseError.value) emit('feedback', t('components.importDialog.validateOk', { n: jsonCount.value }), 'success')
 }
 async function copy() {
   if (!text.value.trim()) return
   if (await copyText(text.value)) {
     copied.value = true
     window.setTimeout(() => (copied.value = false), 1600)
-    emit('feedback', 'JSON 已复制到剪贴板', 'success')
+    emit('feedback', t('components.importDialog.copyOk'), 'success')
   } else {
-    emit('feedback', '复制失败，请选中文本手动复制', 'warning')
+    emit('feedback', t('components.importDialog.copyFail'), 'warning')
   }
 }
 function clear() {
@@ -212,7 +243,7 @@ function clear() {
 }
 function fillExample() {
   if (text.value.trim()) {
-    emit('feedback', '编辑区已有内容，请先清空后再填入示例', 'warning')
+    emit('feedback', t('components.importDialog.exampleBlocked'), 'warning')
     return
   }
   text.value = importExample

@@ -2,6 +2,7 @@
 // plain Errors) into what a notice or a form needs. Pure functions only; the
 // global side effects (logout on 401, rate-limit toasts) stay in api.ts.
 import { ApiError, type FieldError } from './api'
+import { t } from './i18n'
 
 export interface ErrorView {
   title: string
@@ -14,10 +15,11 @@ export interface ErrorView {
   category: string
 }
 
-export function describeError(err: unknown, fallback = '操作失败'): ErrorView {
+export function describeError(err: unknown, fallback?: string): ErrorView {
+  const fb = fallback ?? t('common.operationFailed')
   if (err instanceof ApiError) {
     return {
-      title: err.message || fallback,
+      title: err.message || fb,
       detail: err.hint,
       requestId: err.requestId,
       action: err.action,
@@ -28,7 +30,7 @@ export function describeError(err: unknown, fallback = '操作失败'): ErrorVie
     }
   }
   const message = err instanceof Error ? err.message : ''
-  return { title: message || fallback, action: 'none', retryable: false, fields: [], code: '', category: 'internal' }
+  return { title: message || fb, action: 'none', retryable: false, fields: [], code: '', category: 'internal' }
 }
 
 /**
@@ -49,7 +51,7 @@ export function errorClipboardText(view: ErrorView): string {
   const lines = [[view.code, view.title].filter(Boolean).join('  ')]
   if (view.detail) lines.push(view.detail)
   for (const f of view.fields) lines.push(`${f.field}: ${f.message}`)
-  if (view.requestId) lines.push(`请求编号 ${view.requestId}`)
+  if (view.requestId) lines.push(`${t('errors.requestId')} ${view.requestId}`)
   lines.push(new Date().toISOString())
   return lines.join('\n')
 }

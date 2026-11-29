@@ -2,8 +2,13 @@
   <div class="completion-card" :class="{ 'is-ready': ready, 'is-compact': compact }">
     <template v-if="compact">
       <div class="completion-compact-head" aria-live="polite">
-        <strong>补充上号资料</strong
-        ><span>{{ blocker || (remaining ? `待补充 ${remaining} 组资料` : '必填资料已齐全') }}</span>
+        <strong>{{ t('components.completionChecklist.compactTitle') }}</strong
+        ><span>{{
+          blocker ||
+          (remaining
+            ? t('components.completionChecklist.remaining', { n: remaining })
+            : t('components.completionChecklist.complete'))
+        }}</span>
       </div>
       <el-alert
         v-for="warning in warnings"
@@ -15,7 +20,7 @@
         class="completion-warning"
       />
       <details v-if="remaining" class="completion-gaps">
-        <summary>查看待补充项</summary>
+        <summary>{{ t('components.completionChecklist.viewGaps') }}</summary>
         <div class="completion-gap-links">
           <el-button
             v-for="item in items.filter((i) => !i.done)"
@@ -36,11 +41,17 @@
             :size="18"
           />
         </span>
-        <strong v-if="ready">资料已齐全，可以上号</strong>
-        <strong v-else-if="remaining === 0">日期顺序有误：{{ blocker }}</strong>
-        <strong v-else>还差 {{ remaining }} 项才能上号</strong>
+        <strong v-if="ready">{{ t('components.completionChecklist.readyTitle') }}</strong>
+        <strong v-else-if="remaining === 0">{{
+          t('components.completionChecklist.dateError', { blocker: blocker ?? '' })
+        }}</strong>
+        <strong v-else>{{ t('components.completionChecklist.remainingTitle', { n: remaining }) }}</strong>
         <span class="completion-head-sub">{{
-          ready ? '可以创建并上号' : remaining === 0 ? '请调整日期后再上号' : '授权不提供，需手动补充'
+          ready
+            ? t('components.completionChecklist.readySub')
+            : remaining === 0
+              ? t('components.completionChecklist.dateErrorSub')
+              : t('components.completionChecklist.manualSub')
         }}</span>
       </div>
       <el-alert
@@ -67,7 +78,7 @@
               text
               type="primary"
               @click="emit('jump', item.anchor)"
-              >去填写</el-button
+              >{{ t('components.completionChecklist.fillIn') }}</el-button
             >
           </div>
           <div v-if="item.key === 'device_ids'" class="completion-inline"><slot name="device" /></div>
@@ -79,8 +90,11 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { AlertTriangle, CheckCircle2, Circle, ListChecks } from 'lucide-vue-next'
 import type { ChecklistItem } from '../model/account-form'
+
+const { t } = useI18n()
 
 const props = defineProps<{
   items: ChecklistItem[]

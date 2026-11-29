@@ -2,9 +2,9 @@
   <form class="search-row" @submit.prevent="emit('apply')">
     <el-input
       :model-value="draftQuery"
-      :placeholder="config.placeholder"
+      :placeholder="config.placeholder ? t(config.placeholder) : ''"
       clearable
-      aria-label="关键词搜索"
+      :aria-label="t('list.panel.keywordSearchAria')"
       @update:model-value="emit('update:draftQuery', $event)"
       @clear="emit('apply')"
     >
@@ -15,38 +15,42 @@
       :aria-expanded="filtersOpen"
       @click="emit('update:filtersOpen', !filtersOpen)"
     >
-      <SlidersHorizontal :size="15" />条件筛选<span v-if="activeFilterCount" class="filter-count">{{
-        activeFilterCount
-      }}</span>
+      <SlidersHorizontal :size="15" />{{ t('list.panel.filterConditions')
+      }}<span v-if="activeFilterCount" class="filter-count">{{ activeFilterCount }}</span>
       <ChevronDown :size="14" :class="{ rotated: filtersOpen }" />
     </el-button>
-    <el-button native-type="submit" type="primary">查询</el-button>
+    <el-button native-type="submit" type="primary">{{ t('common.query') }}</el-button>
     <el-button
       :disabled="!hasConditions && !draftQuery && !Object.values(draftConditions).some(hasValue)"
       @click="emit('reset')"
-      >重置</el-button
+      >{{ t('common.reset') }}</el-button
     >
   </form>
   <div v-show="filtersOpen" class="filter-panel">
     <div class="filter-grid">
       <div v-for="field in config.filters" :key="field.key" class="filter-field">
-        <label :for="'filter-' + field.key">{{ field.label }}</label>
+        <label :for="'filter-' + field.key">{{ t(field.label) }}</label>
         <el-select
           v-if="field.type === 'select'"
           :id="'filter-' + field.key"
           :model-value="draftConditions[field.key] ?? ''"
           clearable
-          :placeholder="'全部' + field.label"
+          :placeholder="t('list.panel.allField', { field: t(field.label) })"
           @update:model-value="set(field.key, $event)"
         >
-          <el-option v-for="option in field.options" :key="option.value" :label="option.label" :value="option.value" />
+          <el-option
+            v-for="option in field.options"
+            :key="option.value"
+            :label="optionLabel(option)"
+            :value="option.value"
+          />
         </el-select>
         <el-date-picker
           v-else-if="field.type === 'date'"
           :id="'filter-' + field.key"
           :model-value="draftConditions[field.key] ?? ''"
           value-format="YYYY-MM-DD"
-          placeholder="选择日期"
+          :placeholder="t('list.panel.selectDate')"
           clearable
           @update:model-value="set(field.key, $event)"
         />
@@ -56,7 +60,7 @@
           :model-value="numberValue(field.key)"
           :min="0"
           :controls="false"
-          placeholder="不限"
+          :placeholder="t('list.panel.noLimit')"
           @update:model-value="set(field.key, $event)"
           @keyup.enter="emit('apply')"
         />
@@ -65,32 +69,37 @@
           :id="'filter-' + field.key"
           :model-value="String(draftConditions[field.key] ?? '')"
           clearable
-          placeholder="输入筛选条件"
+          :placeholder="t('list.panel.filterInput')"
           @update:model-value="set(field.key, $event)"
           @keyup.enter="emit('apply')"
         />
       </div>
     </div>
-    <p class="filter-caption">不同条件同时满足；日期范围包含起止日期。设置后点击「查询」生效。</p>
+    <p class="filter-caption">{{ t('list.panel.caption') }}</p>
   </div>
   <div v-if="hasConditions" class="active-filters">
-    <span>当前筛选</span>
-    <el-tag v-if="query" closable effect="plain" @close="emit('removeQuery')">关键词：{{ query }}</el-tag>
+    <span>{{ t('list.panel.currentFilters') }}</span>
+    <el-tag v-if="query" closable effect="plain" @close="emit('removeQuery')">{{
+      t('list.filters.keyword', { query })
+    }}</el-tag>
     <el-tag
       v-for="field in activeFields"
       :key="field.key"
       closable
       effect="plain"
       @close="emit('removeCondition', field.key)"
-      >{{ field.label }}：{{ conditionLabel(field) }}</el-tag
+      >{{ t(field.label) }}：{{ conditionLabel(field) }}</el-tag
     >
-    <el-button text size="small" @click="emit('reset')">清除全部</el-button>
+    <el-button text size="small" @click="emit('reset')">{{ t('common.clearAll') }}</el-button>
   </div>
 </template>
 
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n'
 import { Search, SlidersHorizontal, ChevronDown } from 'lucide-vue-next'
-import { hasValue, type Conditions, type FilterField, type ListConfig } from '../list-model'
+import { hasValue, type Choice, type Conditions, type FilterField, type ListConfig } from '../list-model'
+
+const { t } = useI18n()
 
 const props = defineProps<{
   config: ListConfig
@@ -113,6 +122,10 @@ const emit = defineEmits<{
   removeCondition: [key: string]
 }>()
 
+function optionLabel(option: Choice) {
+  return option.value === option.label ? option.value : t(option.label)
+}
+
 function set(key: string, value: unknown) {
   emit('update:draftConditions', { ...props.draftConditions, [key]: value as Conditions[string] })
 }
@@ -122,7 +135,9 @@ function numberValue(key: string): number | undefined {
 }
 function conditionLabel(field: FilterField) {
   const value = props.conditions[field.key]
-  return field.options?.find((o) => o.value === value)?.label || value
+  const option = field.options?.find((o) => o.value === value)
+  if (option) return optionLabel(option)
+  return value
 }
 </script>
 

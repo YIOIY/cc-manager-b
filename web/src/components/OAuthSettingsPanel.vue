@@ -1,47 +1,52 @@
 <!-- OAuthSettingsPanel: named in tests because Vitest does not load the unplugin resolver. -->
 <template>
-  <section class="oauth-settings-panel panel" aria-label="上号调度设置">
+  <section class="oauth-settings-panel panel" :aria-label="t('components.oauthSettings.aria')">
     <div class="oauth-settings-heading">
       <span class="heading-icon small"><Gauge :size="18" /></span>
       <div class="oauth-settings-title">
-        <h2>上号调度设置</h2>
-        <p>控制 OAuth 上号的并发与首批请求错峰；429 与 Retry-After 仍按上游指令执行。</p>
+        <h2>{{ t('components.oauthSettings.title') }}</h2>
+        <p>{{ t('components.oauthSettings.desc') }}</p>
       </div>
       <el-button v-if="can('oauth.settings')" :loading="loading" :disabled="saving" @click="openSettings">
-        <Settings2 :size="15" />修改设置
+        <Settings2 :size="15" />{{ t('components.oauthSettings.edit') }}
       </el-button>
     </div>
     <el-alert v-if="loadError" :title="loadError" type="error" :closable="false" show-icon />
     <div v-else-if="settings" class="oauth-settings-grid">
       <div class="oauth-settings-item">
-        <span>全局并发</span><strong>{{ settings.global_concurrency }}</strong>
+        <span>{{ t('components.oauthSettings.globalConcurrency') }}</span
+        ><strong>{{ settings.global_concurrency }}</strong>
       </div>
       <div class="oauth-settings-item">
-        <span>单出口并发</span><strong>{{ settings.exit_concurrency }}</strong>
+        <span>{{ t('components.oauthSettings.exitConcurrency') }}</span
+        ><strong>{{ settings.exit_concurrency }}</strong>
       </div>
       <div class="oauth-settings-item">
-        <span>出口间隔</span><strong>{{ settings.exchange_interval_seconds }}s</strong>
+        <span>{{ t('components.oauthSettings.exitInterval') }}</span
+        ><strong>{{ settings.exchange_interval_seconds }}s</strong>
       </div>
       <div class="oauth-settings-item">
-        <span>探测缓存</span><strong>{{ settings.probe_cache_seconds }}s</strong>
+        <span>{{ t('components.oauthSettings.probeCache') }}</span
+        ><strong>{{ settings.probe_cache_seconds }}s</strong>
       </div>
       <div class="oauth-settings-item">
-        <span>手动预热</span
+        <span>{{ t('components.oauthSettings.manualPreheat') }}</span
         ><strong>{{ preheatLabel(settings.manual_preheat_seconds_min, settings.manual_preheat_seconds_max) }}</strong>
       </div>
       <div class="oauth-settings-item">
-        <span>批量预热</span
+        <span>{{ t('components.oauthSettings.batchPreheat') }}</span
         ><strong>{{ preheatLabel(settings.batch_preheat_seconds_min, settings.batch_preheat_seconds_max) }}</strong>
       </div>
       <div class="oauth-settings-item ua-pool-item">
-        <span>UA 池</span><strong>{{ poolSize }} 个版本</strong>
+        <span>{{ t('components.oauthSettings.uaPool') }}</span
+        ><strong>{{ t('components.oauthSettings.uaVersions', { n: poolSize }) }}</strong>
       </div>
     </div>
   </section>
   <el-dialog
     v-if="draft"
     v-model="settingsOpen"
-    title="修改上号调度设置"
+    :title="t('components.oauthSettings.dialogTitle')"
     width="620px"
     :close-on-click-modal="!saving"
     :close-on-press-escape="!saving"
@@ -51,47 +56,47 @@
     <el-form label-position="top" :disabled="saving" @submit.prevent="save">
       <el-alert v-if="saveError" :title="saveError" type="error" :closable="false" show-icon />
       <div class="oauth-settings-form-grid">
-        <el-form-item label="全局并发（1–10）" required>
+        <el-form-item :label="t('components.oauthSettings.globalRange')" required>
           <el-input-number v-model="draft!.global_concurrency" :min="1" :max="10" />
         </el-form-item>
-        <el-form-item label="单出口并发（1–5）" required>
+        <el-form-item :label="t('components.oauthSettings.exitRange')" required>
           <el-input-number v-model="draft!.exit_concurrency" :min="1" :max="5" />
         </el-form-item>
-        <el-form-item label="出口请求间隔（0–60 秒）" required>
+        <el-form-item :label="t('components.oauthSettings.intervalRange')" required>
           <el-input-number v-model="draft!.exchange_interval_seconds" :min="0" :max="60" />
         </el-form-item>
-        <el-form-item label="探测缓存（0–30 秒）" required>
+        <el-form-item :label="t('components.oauthSettings.cacheRange')" required>
           <el-input-number v-model="draft!.probe_cache_seconds" :min="0" :max="30" />
         </el-form-item>
       </div>
       <fieldset class="oauth-settings-group">
-        <legend>手动导入预热（0–3 秒，上限 0 关闭）</legend>
-        <el-form-item label="下限秒数" required>
+        <legend>{{ t('components.oauthSettings.manualLegend') }}</legend>
+        <el-form-item :label="t('components.oauthSettings.minSeconds')" required>
           <el-input-number v-model="draft!.manual_preheat_seconds_min" :min="0" :max="3" />
         </el-form-item>
-        <el-form-item label="上限秒数" required>
+        <el-form-item :label="t('components.oauthSettings.maxSeconds')" required>
           <el-input-number v-model="draft!.manual_preheat_seconds_max" :min="0" :max="3" />
         </el-form-item>
       </fieldset>
       <fieldset class="oauth-settings-group">
-        <legend>批量导入预热（0–15 秒，上限 0 关闭）</legend>
-        <el-form-item label="下限秒数" required>
+        <legend>{{ t('components.oauthSettings.batchLegend') }}</legend>
+        <el-form-item :label="t('components.oauthSettings.minSeconds')" required>
           <el-input-number v-model="draft!.batch_preheat_seconds_min" :min="0" :max="15" />
         </el-form-item>
-        <el-form-item label="上限秒数" required>
+        <el-form-item :label="t('components.oauthSettings.maxSeconds')" required>
           <el-input-number v-model="draft!.batch_preheat_seconds_max" :min="0" :max="15" />
         </el-form-item>
       </fieldset>
-      <el-form-item label="UA 池（JSON 数组，最多 8 条）" required>
+      <el-form-item :label="t('components.oauthSettings.uaPoolLabel')" required>
         <el-input v-model="draft!.ua_pool_json_text" type="textarea" :rows="5" spellcheck="false" />
       </el-form-item>
-      <p class="oauth-settings-hint">
-        每条一个固定 User-Agent；已有账号保留原指纹，429 与 Retry-After 逻辑不可由页面覆盖。
-      </p>
+      <p class="oauth-settings-hint">{{ t('components.oauthSettings.hint') }}</p>
     </el-form>
     <template #footer>
-      <el-button :disabled="saving" @click="settingsOpen = false">取消</el-button>
-      <el-button type="primary" :loading="saving" :disabled="!draftDirty" @click="save">保存</el-button>
+      <el-button :disabled="saving" @click="settingsOpen = false">{{ t('common.cancel') }}</el-button>
+      <el-button type="primary" :loading="saving" :disabled="!draftDirty" @click="save">{{
+        t('common.save')
+      }}</el-button>
     </template>
   </el-dialog>
 </template>
@@ -99,6 +104,9 @@
 <script setup lang="ts">
 defineOptions({ name: 'OAuthSettingsPanel' })
 import { computed, onMounted, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n()
 import { Gauge, Settings2 } from 'lucide-vue-next'
 import { api, errorMessage } from '../api'
 import { useSession } from '../composables/useSession'
@@ -209,7 +217,7 @@ async function save() {
     delete body.ua_pool_json_text
     const uaPool = draftPool()
     if (!uaPoolIsValid(JSON.stringify(uaPool))) {
-      saveError.value = 'UA 池必须是不超过 8 条、每条不超过 120 字符的非空字符串'
+      saveError.value = t('components.oauthSettings.uaInvalid')
       return
     }
     // Contract of PUT /oauth-settings: the pool travels as a JSON string and the

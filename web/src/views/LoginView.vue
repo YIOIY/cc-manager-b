@@ -1,36 +1,39 @@
 <template>
   <div class="login">
+    <div class="login-locale">
+      <LocaleSwitcher />
+    </div>
     <div class="login-panel">
       <div class="login-card">
         <div class="brand">
           <span class="brand-mark"><KeyRound :size="15" /></span><span class="brand-word">CCMAX <b>MANAGER</b></span>
         </div>
-        <h1>登录</h1>
-        <p class="login-subtitle">使用管理员账号进入控制台</p>
+        <h1>{{ t('login.title') }}</h1>
+        <p class="login-subtitle">{{ t('login.subtitle') }}</p>
         <el-form class="login-form" label-position="top" @submit.prevent="submit">
-          <el-form-item label="账号">
-            <el-input v-model="form.username" autocomplete="username" placeholder="输入管理员账号">
+          <el-form-item :label="t('login.username')">
+            <el-input v-model="form.username" autocomplete="username" :placeholder="t('login.placeholderUsername')">
               <template #prefix><UsersRound :size="16" /></template>
             </el-input>
           </el-form-item>
-          <el-form-item label="密码">
+          <el-form-item :label="t('login.password')">
             <el-input
               v-model="form.password"
               type="password"
               show-password
               autocomplete="current-password"
-              placeholder="输入登录密码"
+              :placeholder="t('login.placeholderPassword')"
             >
               <template #prefix><KeyRound :size="16" /></template>
             </el-input>
           </el-form-item>
-          <el-form-item label="验证码">
+          <el-form-item :label="t('login.captcha')">
             <div class="login-captcha">
               <el-input
                 v-model="form.captcha"
                 autocomplete="off"
                 maxlength="8"
-                placeholder="输入图形验证码"
+                :placeholder="t('login.placeholderCaptcha')"
                 @keyup.enter="submit"
               >
                 <template #prefix><ShieldCheck :size="16" /></template>
@@ -39,18 +42,18 @@
                 type="button"
                 class="login-captcha-image"
                 :disabled="captchaLoading"
-                title="点击刷新验证码"
-                aria-label="点击刷新验证码"
+                :title="t('login.refreshCaptcha')"
+                :aria-label="t('login.refreshCaptcha')"
                 @click="refreshCaptcha"
               >
-                <img v-if="captchaImage" :src="captchaImage" alt="图形验证码" />
-                <span v-else>{{ captchaLoading ? '加载中…' : '点击获取' }}</span>
+                <img v-if="captchaImage" :src="captchaImage" :alt="t('login.captchaAlt')" />
+                <span v-else>{{ captchaLoading ? t('login.captchaLoading') : t('login.captchaFetch') }}</span>
               </button>
             </div>
           </el-form-item>
           <el-alert v-if="error" :title="error" type="error" :closable="false" />
           <el-button native-type="submit" type="primary" class="wfull" :loading="busy">
-            <span>{{ busy ? '正在验证…' : '登录' }}</span>
+            <span>{{ busy ? t('login.submitting') : t('login.submit') }}</span>
           </el-button>
         </el-form>
         <div class="login-footer">CCMAX MANAGER</div>
@@ -61,12 +64,15 @@
 
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { KeyRound, ShieldCheck, UsersRound } from 'lucide-vue-next'
 import { useRoute, useRouter } from 'vue-router'
 import { api, errorMessage } from '../api'
 import { useSession } from '../composables/useSession'
 import { firstAllowedRoute } from '../router'
+import LocaleSwitcher from '../components/LocaleSwitcher.vue'
 
+const { t } = useI18n()
 const { login, can } = useSession()
 const route = useRoute()
 const router = useRouter()
@@ -86,7 +92,7 @@ async function refreshCaptcha() {
     captchaImage.value = r.data.image
     form.captcha = ''
   } catch (e) {
-    error.value = errorMessage(e, '验证码加载失败')
+    error.value = errorMessage(e, t('login.captchaLoadFailed'))
   } finally {
     captchaLoading.value = false
   }
@@ -95,7 +101,7 @@ async function refreshCaptcha() {
 async function submit() {
   if (busy.value) return
   if (!form.captcha.trim() || !captchaId.value) {
-    error.value = '请输入验证码'
+    error.value = t('login.captchaRequired')
     if (!captchaId.value) await refreshCaptcha()
     return
   }
@@ -108,7 +114,7 @@ async function submit() {
     const target = firstAllowedRoute()
     if (route.meta.permission && !can(route.meta.permission)) await router.replace({ name: target })
   } catch (e) {
-    error.value = errorMessage(e, '登录失败')
+    error.value = errorMessage(e, t('login.loginFailed'))
     await refreshCaptcha()
   } finally {
     busy.value = false
@@ -127,6 +133,14 @@ onMounted(() => {
   place-items: center;
   background: #f5f6f8;
   position: relative;
+}
+
+.login-locale {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  z-index: 2;
+  color: #6b7075;
 }
 
 .login-panel {

@@ -1,23 +1,23 @@
 <template>
   <el-dialog
     :model-value="modelValue"
-    title="分配用户"
+    :title="t('components.assignUser.title')"
     width="440px"
     destroy-on-close
     :close-on-click-modal="!busy"
     @update:model-value="emit('update:modelValue', $event)"
   >
     <p v-if="resourceLabel" class="assign-target">
-      将 <strong>{{ resourceLabel }}</strong> 分配给用户后，对方即可查看与管理。
-      <template v-if="endpoint === '/accounts'">独占代理会一并转移；若代理仍被其他账号使用，则只解绑本账号。</template>
+      {{ t('components.assignUser.intro', { name: resourceLabel }) }}
+      <template v-if="endpoint === '/accounts'">{{ t('components.assignUser.accountProxyNote') }}</template>
     </p>
     <el-form label-position="top" :disabled="busy" @submit.prevent="submit">
-      <el-form-item label="所属用户">
+      <el-form-item :label="t('components.assignUser.owner')">
         <el-select
           v-model="userId"
           filterable
           clearable
-          placeholder="选择用户；清空表示未分配（仅管理员可见）"
+          :placeholder="t('components.assignUser.placeholder')"
           style="width: 100%"
           :loading="loading"
         >
@@ -27,16 +27,21 @@
       <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon />
     </el-form>
     <template #footer>
-      <el-button :disabled="busy" @click="emit('update:modelValue', false)">取消</el-button>
-      <el-button type="primary" :loading="busy" :disabled="loading || !listReady" @click="submit">保存分配</el-button>
+      <el-button :disabled="busy" @click="emit('update:modelValue', false)">{{ t('common.cancel') }}</el-button>
+      <el-button type="primary" :loading="busy" :disabled="loading || !listReady" @click="submit">{{
+        t('components.assignUser.save')
+      }}</el-button>
     </template>
   </el-dialog>
 </template>
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { api, errorMessage } from '../api'
 import type { User } from '../types/api'
+
+const { t } = useI18n()
 
 const props = defineProps<{
   modelValue: boolean
@@ -84,7 +89,7 @@ async function loadUsers() {
     users.value = res.data
     listReady.value = true
   } catch (e) {
-    error.value = errorMessage(e, '加载用户列表失败')
+    error.value = errorMessage(e, t('components.assignUser.loadUsersFailed'))
     users.value = []
     listReady.value = false
   } finally {
@@ -92,8 +97,6 @@ async function loadUsers() {
   }
 }
 
-// immediate: callers often mount with v-if when opening; without it the open
-// transition never runs and the form stays empty (save would clear ownership).
 watch(
   () => props.modelValue,
   (open) => {
@@ -124,7 +127,7 @@ async function submit() {
       proxy_action: res.data.proxy_action,
     })
   } catch (e) {
-    error.value = errorMessage(e, '分配失败')
+    error.value = errorMessage(e, t('components.assignUser.assignFailed'))
   } finally {
     busy.value = false
   }

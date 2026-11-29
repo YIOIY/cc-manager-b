@@ -1,8 +1,8 @@
 <template>
-  <section class="usage-trend" aria-label="用量趋势">
+  <section class="usage-trend" :aria-label="t('dashboard.usageTrend.aria')">
     <div class="trend-head">
-      <strong>用量趋势</strong>
-      <span class="trend-range" role="group" aria-label="时间范围">
+      <strong>{{ t('dashboard.usageTrend.title') }}</strong>
+      <span class="trend-range" role="group" :aria-label="t('dashboard.usageTrend.rangeAria')">
         <button
           v-for="d in [7, 30]"
           :key="d"
@@ -11,31 +11,31 @@
           :data-days="d"
           @click="days = d"
         >
-          {{ d }} 天
+          {{ t('dashboard.usageTrend.days', { n: d }) }}
         </button>
       </span>
     </div>
-    <p v-if="state === 'loading'" class="trend-note">正在读取…</p>
-    <p v-else-if="state === 'failed'" class="trend-note">用量历史暂时读取失败。</p>
-    <p v-else-if="points.length < 2" class="trend-note">还没有足够的用量记录，同步几次后会出现趋势。</p>
+    <p v-if="state === 'loading'" class="trend-note">{{ t('dashboard.usageTrend.loading') }}</p>
+    <p v-else-if="state === 'failed'" class="trend-note">{{ t('dashboard.usageTrend.loadFailed') }}</p>
+    <p v-else-if="points.length < 2" class="trend-note">{{ t('dashboard.usageTrend.empty') }}</p>
     <template v-else>
       <svg
         class="trend-lines"
         :viewBox="`0 0 ${W} ${H}`"
         preserveAspectRatio="none"
         role="img"
-        aria-label="5 小时与 7 天占用"
+        :aria-label="t('dashboard.usageTrend.chartAria')"
       >
         <line v-for="g in [25, 50, 75]" :key="g" :x1="0" :x2="W" :y1="y(g)" :y2="y(g)" class="grid" />
         <polyline :points="line('five_hour_used_percent')" class="l5" />
         <polyline :points="line('week_used_percent')" class="l7" />
       </svg>
       <div class="trend-legend">
-        <span class="k5">5 小时 {{ last.five_hour_used_percent }}%</span>
-        <span class="k7">7 天 {{ last.week_used_percent }}%</span>
+        <span class="k5">{{ t('dashboard.usageTrend.fiveHour', { percent: last.five_hour_used_percent }) }}</span>
+        <span class="k7">{{ t('dashboard.usageTrend.sevenDay', { percent: last.week_used_percent }) }}</span>
         <small>{{ rangeText }}</small>
       </div>
-      <div v-if="spend.length" class="trend-spend" role="img" aria-label="每日花费">
+      <div v-if="spend.length" class="trend-spend" role="img" :aria-label="t('dashboard.usageTrend.spendAria')">
         <div v-for="d in spend" :key="d.date" class="spend-bar" :title="d.date + ' ' + money(d.cents)">
           <i><em :style="{ height: Math.max(d.cents ? 4 : 0, (d.cents / spendMax) * 100) + '%' }"></em></i>
           <small>{{ d.date.slice(5) }}</small>
@@ -47,6 +47,9 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n()
 import { api } from '../api'
 import { dailySpend, downsample, type UsageSnapshot } from '../model/account-detail'
 import { formatUsdCents } from '../model/money'

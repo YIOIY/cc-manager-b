@@ -1,4 +1,5 @@
 import { api } from './api'
+import { t } from './i18n'
 
 export interface BillConnection {
   id: string
@@ -48,22 +49,38 @@ export const billPost = async <T = any>(path: string, body: unknown, key?: strin
 export const billGet = async <T = any>(path: string) => (await api<T>('/platform-usage' + path)).data
 
 export { formatBillCount, formatBillMoney, businessDay, shiftBillDay } from './bills-format'
-export const billStateLabels: Record<string, string> = {
-  queued: '排队中',
-  running: '同步中',
-  succeeded: '已完成',
-  partial: '部分失败',
-  failed: '失败',
-  interrupted: '已中断',
-  updated: '已更新',
-  unchanged: '未变化',
-  no_data: '无返回',
-  superseded: '已被更新任务替代',
-  verified: '已验证',
-  legacy_unverified: '历史待复核',
-  stale: '数据已过期',
-  timezone_changed: '时区已变更',
+const billStateKeys = [
+  'queued',
+  'running',
+  'succeeded',
+  'partial',
+  'failed',
+  'interrupted',
+  'updated',
+  'unchanged',
+  'no_data',
+  'superseded',
+  'verified',
+  'legacy_unverified',
+  'stale',
+  'timezone_changed',
+] as const
+
+export function billStateLabel(state: string): string {
+  const key = `bills.states.${state}`
+  const localized = t(key)
+  return localized !== key ? localized : state
 }
+
+/** @deprecated use billStateLabel */
+export const billStateLabels: Record<string, string> = new Proxy({} as Record<string, string>, {
+  get(_target, prop: string) {
+    if (typeof prop === 'string' && billStateKeys.includes(prop as (typeof billStateKeys)[number])) {
+      return billStateLabel(prop)
+    }
+    return undefined
+  },
+})
 export function billTone(state: string): 'success' | 'warning' | 'danger' | 'info' {
   return ['verified', 'succeeded', 'updated', 'unchanged'].includes(state)
     ? 'success'

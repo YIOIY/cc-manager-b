@@ -2,18 +2,23 @@
   <section class="dashboard-panel quota-board">
     <div class="dashboard-panel-head">
       <div>
-        <h2>配额看板</h2>
-        <p class="panel-sub">每个账号两个窗口的占用，从最紧张的排起；刻线是 80%。</p>
+        <h2>{{ t('dashboard.quota.title') }}</h2>
+        <p class="panel-sub">{{ t('dashboard.quota.sub') }}</p>
       </div>
-      <el-button v-if="rows.length" text type="primary" @click="emit('all')">全部账号</el-button>
+      <el-button v-if="rows.length" text type="primary" @click="emit('all')">{{
+        t('dashboard.quota.allAccounts')
+      }}</el-button>
     </div>
-    <div v-if="failed" class="dashboard-muted panel-empty">配额数据暂时读取失败，点右上角「刷新」重试。</div>
+    <div v-if="failed" class="dashboard-muted panel-empty">{{ t('dashboard.quota.loadFailed') }}</div>
     <div v-else-if="!rows.length" class="dashboard-muted panel-empty">
-      {{ loading ? '正在读取…' : '还没有平台用量。账号上号并完成一次网页同步后会出现在这里。' }}
+      {{ loading ? t('common.loadingRead') : t('dashboard.quota.empty') }}
     </div>
     <template v-else>
       <div class="quota-head" aria-hidden="true">
-        <span>账号</span><span>5 小时窗口</span><span>7 天窗口</span><span class="right">累计花费</span>
+        <span>{{ t('dashboard.quota.colAccount') }}</span
+        ><span>{{ t('dashboard.quota.col5h') }}</span
+        ><span>{{ t('dashboard.quota.col7d') }}</span
+        ><span class="right">{{ t('dashboard.quota.colSpend') }}</span>
       </div>
       <ul class="quota-rows">
         <li
@@ -40,13 +45,13 @@
               <b :class="'tone-' + usageTone(w.percent)">{{ Math.round(w.percent) }}%</b>
               <small>{{ w.reset }}</small>
             </template>
-            <span v-else class="quota-none">无用量</span>
+            <span v-else class="quota-none">{{ t('dashboard.quota.noUsage') }}</span>
           </div>
           <div class="quota-cost">{{ costUsd(row) }}</div>
         </li>
       </ul>
       <button v-if="rows.length > limit" type="button" class="quota-more" @click="expanded = !expanded">
-        {{ expanded ? '收起' : `展开其余 ${rows.length - limit} 个账号` }}
+        {{ expanded ? t('common.collapse') : t('dashboard.quota.expandRest', { n: rows.length - limit }) }}
       </button>
     </template>
   </section>
@@ -54,11 +59,13 @@
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import type { QuotaRow } from '../types/api'
 import { runtimeLabel } from '../account-workflow'
 import { formatResetAt, shortPlatformAlias, usageTone } from '../model/platform-card'
 import { formatUsd } from '../model/money'
 
+const { t } = useI18n()
 const props = withDefaults(defineProps<{ rows: QuotaRow[]; loading: boolean; failed?: boolean; limit?: number }>(), {
   failed: false,
   limit: 8,
@@ -79,7 +86,7 @@ function accountMeta(row: QuotaRow) {
   const parts: string[] = []
   if (row.platform_account_id) parts.push('ID ' + row.platform_account_id)
   const owner = ownerLabel(row)
-  if (owner) parts.push('所属 ' + owner)
+  if (owner) parts.push(t('dashboard.quota.owner', { name: owner }))
   return parts.join(' · ')
 }
 
@@ -102,19 +109,23 @@ const failingStatuses = new Set([
 const isFailing = (status: string) => failingStatuses.has(status)
 
 function windows(row: QuotaRow) {
-  const reset = (iso: string) => (iso ? '重置 ' + formatResetAt(iso).slice(5, 16) : '')
+  const reset = (iso: string) => (iso ? t('dashboard.quota.resetShort', { time: formatResetAt(iso).slice(5, 16) }) : '')
   return [
     {
       key: 'five',
       percent: row.five_hour_percent,
       reset: reset(row.five_hour_reset_at),
-      title: '5 小时窗口' + (row.five_hour_reset_at ? '，重置于 ' + formatResetAt(row.five_hour_reset_at) : ''),
+      title: row.five_hour_reset_at
+        ? t('dashboard.quota.window5hWithReset', { time: formatResetAt(row.five_hour_reset_at) })
+        : t('dashboard.quota.col5h'),
     },
     {
       key: 'week',
       percent: row.week_percent,
       reset: reset(row.week_reset_at),
-      title: '7 天窗口' + (row.week_reset_at ? '，重置于 ' + formatResetAt(row.week_reset_at) : ''),
+      title: row.week_reset_at
+        ? t('dashboard.quota.window7dWithReset', { time: formatResetAt(row.week_reset_at) })
+        : t('dashboard.quota.col7d'),
     },
   ]
 }

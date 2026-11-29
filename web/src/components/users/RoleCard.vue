@@ -7,19 +7,19 @@
       <div class="access-role-text">
         <h3>
           {{ role.name }}
-          <span v-if="role.id === ADMIN_ROLE" class="access-pill is-admin">超级角色</span>
-          <span v-else-if="role.builtin" class="access-pill">内置</span>
+          <span v-if="role.id === ADMIN_ROLE" class="access-pill is-admin">{{ t('permissions.card.superRole') }}</span>
+          <span v-else-if="role.builtin" class="access-pill">{{ t('permissions.card.builtin') }}</span>
         </h3>
-        <p>{{ role.description || '无描述' }}</p>
+        <p>{{ role.description || t('permissions.card.noDescription') }}</p>
         <div class="access-role-summary">
           <template v-if="role.id === ADMIN_ROLE"
-            ><span class="access-summary-all">全部 {{ total }} 项权限，含以后新增</span></template
+            ><span class="access-summary-all">{{ t('permissions.card.allPerms', { total }) }}</span></template
           >
           <template v-else>
             <span class="access-summary-pages">
               <Eye :size="12" />
               <template v-if="pages.length">{{ pages.join('、') }}</template>
-              <template v-else>没有可见页面</template>
+              <template v-else>{{ t('permissions.card.noVisiblePages') }}</template>
             </span>
             <span
               v-for="mod in summary"
@@ -29,29 +29,31 @@
             >
               {{ mod.label }}<b>{{ mod.granted }}/{{ mod.total }}</b>
             </span>
-            <span v-if="!summary.length" class="muted">未授予任何权限</span>
+            <span v-if="!summary.length" class="muted">{{ t('permissions.card.noPermsGranted') }}</span>
           </template>
         </div>
       </div>
     </div>
     <div class="access-role-side">
-      <span class="access-role-users"><UsersRound :size="13" />{{ role.user_count }} 个用户</span>
+      <span class="access-role-users"
+        ><UsersRound :size="13" />{{ t('permissions.card.userCount', { n: role.user_count }) }}</span
+      >
       <div class="access-role-actions">
-        <el-button v-if="can('roles.manage') && role.id !== ADMIN_ROLE" size="small" @click="emit('edit', role)"
-          >编辑权限</el-button
-        >
-        <el-button v-if="can('roles.manage') && role.id !== ADMIN_ROLE" size="small" text @click="emit('copy', role)"
-          >复制</el-button
-        >
+        <el-button v-if="can('roles.manage') && role.id !== ADMIN_ROLE" size="small" @click="emit('edit', role)">{{
+          t('permissions.card.editPerms')
+        }}</el-button>
+        <el-button v-if="can('roles.manage') && role.id !== ADMIN_ROLE" size="small" text @click="emit('copy', role)">{{
+          t('permissions.card.copy')
+        }}</el-button>
         <el-button
           v-if="can('roles.manage') && !role.builtin"
           size="small"
           text
           type="danger"
           :disabled="role.user_count > 0"
-          :title="role.user_count > 0 ? '仍有用户绑定' : ''"
+          :title="role.user_count > 0 ? t('permissions.card.stillBound') : ''"
           @click="emit('remove', role)"
-          >删除</el-button
+          >{{ t('common.delete') }}</el-button
         >
       </div>
     </div>
@@ -60,6 +62,7 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { Crown, Eye, Shield, ShieldCheck, UsersRound } from 'lucide-vue-next'
 import { useSession } from '../../composables/useSession'
 import type { PermissionModule, RoleRecord } from '../../types/api'
@@ -68,6 +71,7 @@ import { ADMIN_ROLE, moduleSummary, totalPermissions, visiblePages } from './acc
 const props = defineProps<{ role: RoleRecord; catalogue: PermissionModule[] }>()
 const emit = defineEmits<{ edit: [role: RoleRecord]; copy: [role: RoleRecord]; remove: [role: RoleRecord] }>()
 const { can } = useSession()
+const { t } = useI18n()
 
 const total = computed(() => totalPermissions(props.catalogue))
 const pages = computed(() => visiblePages(props.role, props.catalogue))

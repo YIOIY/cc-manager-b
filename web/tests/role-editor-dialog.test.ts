@@ -104,7 +104,7 @@ test('hiding a page removes every permission of that module and marks the form d
   // the action inside the hidden page is now locked until the page is visible again
   const locked = wrapper.findAll('.access-perm-list li').find((li) => li.text().includes('新建账号'))!
   expect(locked.classes()).toContain('is-locked')
-  expect(locked.text()).toContain('先开启「账号库存」页面可见')
+  expect(locked.text()).toContain('先开启「账号管理」页面可见')
 })
 
 test('saving an edited role patches with the expected version and emits saved', async () => {

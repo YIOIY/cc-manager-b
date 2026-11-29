@@ -27,7 +27,7 @@ func TestGeneratedArtifactsAreCurrent(t *testing.T) {
 
 func TestGeneratedTSContainsRegistryAndLabels(t *testing.T) {
 	ts := GenerateTS()
-	for _, needle := range []string{"VALIDATION_FAILED: 'VALIDATION_FAILED'", "export const FieldLabels", "'auth_json.refresh_token': '刷新令牌'", "export const ErrorMessages", "PLATFORM_REJECTED: '平台拒绝了本次上号'"} {
+	for _, needle := range []string{"VALIDATION_FAILED: 'VALIDATION_FAILED'", "export const FieldLabels", "'auth_json.refresh_token': '刷新令牌'", "export const ErrorMessages", "PLATFORM_REJECTED: '平台拒绝了本次上号'", "export const ErrorMessagesEn", "PLATFORM_REJECTED: 'Platform rejected this onboarding submission'", "export const FieldLabelsEn", "export const ErrorMessagesByLocale", "export const FieldLabelsByLocale", "export const ErrorHintsEn"} {
 		if !strings.Contains(ts, needle) {
 			t.Errorf("generated TS lacks %q", needle)
 		}

@@ -1,7 +1,7 @@
 <template>
   <el-dialog
     :model-value="modelValue"
-    :title="form.id ? '修改平台连接' : '新建平台连接'"
+    :title="form.id ? t('components.connectionForm.editTitle') : t('components.connectionForm.createTitle')"
     width="720px"
     class="create-dialog"
     :close-on-click-modal="!saving"
@@ -16,11 +16,17 @@
       :closable="false"
       show-icon
       class="web-suspended"
-      :title="'网页通道已暂停：' + (props.connection?.web_suspended_reason || '登录连续失败')"
-      description="重新保存网页登录密码，或测试登录成功后会自动恢复。"
+      :title="
+        t('components.connectionForm.webSuspended', {
+          reason: props.connection?.web_suspended_reason || t('components.connectionForm.webSuspendedDefault'),
+        })
+      "
+      :description="t('components.connectionForm.webSuspendedHint')"
     />
     <el-form label-position="right" label-width="100px" class="account-form" @submit.prevent="save">
-      <el-form-item label="名称"><el-input v-model="form.name" placeholder="平台连接名称" /></el-form-item>
+      <el-form-item :label="t('components.connectionForm.name')"
+        ><el-input v-model="form.name" :placeholder="t('components.connectionForm.namePlaceholder')"
+      /></el-form-item>
       <el-form-item label="Base URL" :error="fieldErrors.base_url"
         ><el-input v-model="form.base_url" placeholder="https://..."
       /></el-form-item>
@@ -30,61 +36,73 @@
           type="password"
           show-password
           autocomplete="new-password"
-          :placeholder="form.id ? '留空则保留当前 Token' : '粘贴平台 Token'"
+          :placeholder="
+            form.id
+              ? t('components.connectionForm.tokenPlaceholderEdit')
+              : t('components.connectionForm.tokenPlaceholderCreate')
+          "
         />
-        <div class="field-hint">修改连接时留空会保留原 Token，不会回显敏感信息。</div>
+        <div class="field-hint">{{ t('components.connectionForm.tokenHint') }}</div>
       </el-form-item>
-      <el-form-item label="时区" :error="fieldErrors.timezone"
+      <el-form-item :label="t('components.connectionForm.timezone')" :error="fieldErrors.timezone"
         ><el-input v-model="form.timezone" placeholder="Asia/Shanghai"
       /></el-form-item>
-      <el-form-item label="启用状态"
-        ><el-switch v-model="form.enabled" active-text="启用" inactive-text="停用"
+      <el-form-item :label="t('components.connectionForm.enabled')"
+        ><el-switch v-model="form.enabled" :active-text="t('common.enabled')" :inactive-text="t('common.disabled')"
       /></el-form-item>
-      <el-form-item label="美元汇率" :error="fieldErrors.usd_cny_rate">
+      <el-form-item :label="t('components.connectionForm.usdRate')" :error="fieldErrors.usd_cny_rate">
         <el-input-number v-model="form.usd_cny_rate" :min="1" :max="20" :step="0.1" controls-position="right" />
-        <div class="field-hint">按平台计费设置填写；金额展示会据此处理。平台调整时在这里同步修改。</div>
+        <div class="field-hint">{{ t('components.connectionForm.usdRateHint') }}</div>
       </el-form-item>
-      <div class="form-section-title">网页后台登录（只读通道）</div>
-      <el-form-item label="登录账号" :error="fieldErrors.web_username">
+      <div class="form-section-title">{{ t('components.connectionForm.webSection') }}</div>
+      <el-form-item :label="t('components.connectionForm.webUser')" :error="fieldErrors.web_username">
         <el-input
           v-model="form.web_username"
           :disabled="form.web_clear"
-          placeholder="供应商后台的登录账号"
+          :placeholder="t('components.connectionForm.webUserPlaceholder')"
           autocomplete="off"
         />
       </el-form-item>
-      <el-form-item label="登录密码" :error="fieldErrors.web_password">
+      <el-form-item :label="t('components.connectionForm.webPassword')" :error="fieldErrors.web_password">
         <el-input
           v-model="form.web_password"
           type="password"
           show-password
           autocomplete="new-password"
           :disabled="form.web_clear"
-          :placeholder="props.connection?.web_configured ? '留空则保留当前密码' : '供应商后台的登录密码'"
+          :placeholder="
+            props.connection?.web_configured
+              ? t('components.connectionForm.webPasswordKeep')
+              : t('components.connectionForm.webPasswordPlaceholder')
+          "
         />
-        <div class="field-hint">密码加密保存，只用于定时读取账号状态、用量和按模型账单；系统不会对平台做任何修改。</div>
+        <div class="field-hint">{{ t('components.connectionForm.webPasswordHint') }}</div>
       </el-form-item>
-      <el-form-item v-if="form.id" label="网页登录">
+      <el-form-item v-if="form.id" :label="t('components.connectionForm.webLogin')">
         <div class="web-login-actions">
           <el-button
             :loading="testing"
             :disabled="!props.connection?.web_configured || form.web_clear"
             @click="testLogin"
           >
-            测试登录
+            {{ t('components.connectionForm.testLogin') }}
           </el-button>
           <span v-if="testResult" class="web-login-result" :class="testResult.ok ? 'ok' : 'bad'">{{
             testResult.text
           }}</span>
-          <el-checkbox v-if="props.connection?.web_configured" v-model="form.web_clear">清除网页登录</el-checkbox>
+          <el-checkbox v-if="props.connection?.web_configured" v-model="form.web_clear">{{
+            t('components.connectionForm.clearWebLogin')
+          }}</el-checkbox>
         </div>
       </el-form-item>
-      <div v-else class="field-hint web-login-hint">保存连接后可以在这里测试登录。</div>
+      <div v-else class="field-hint web-login-hint">{{ t('components.connectionForm.webLoginHint') }}</div>
     </el-form>
     <template #footer>
       <div class="create-dialog-actions">
-        <el-button :disabled="saving" @click="emit('update:modelValue', false)">取消</el-button>
-        <el-button type="primary" :loading="saving" @click="save">{{ form.id ? '保存修改' : '保存连接' }}</el-button>
+        <el-button :disabled="saving" @click="emit('update:modelValue', false)">{{ t('common.cancel') }}</el-button>
+        <el-button type="primary" :loading="saving" @click="save">{{
+          form.id ? t('components.connectionForm.saveEdit') : t('components.connectionForm.saveCreate')
+        }}</el-button>
       </div>
     </template>
   </el-dialog>
@@ -92,6 +110,9 @@
 
 <script setup lang="ts">
 import { ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n()
 import { api, ApiError } from '../api'
 import ErrorNotice from './ErrorNotice.vue'
 import { applyFieldErrors } from '../errors'
@@ -203,10 +224,15 @@ async function testLogin() {
       '/platform-connections/' + form.value.id + '/web-login-test',
       { method: 'POST' },
     )
-    testResult.value = { ok: true, text: '登录成功：' + (res.data.supplier_name || '供应商') }
+    testResult.value = {
+      ok: true,
+      text: t('components.connectionForm.loginOk', {
+        name: res.data.supplier_name || t('components.connectionForm.supplierDefault'),
+      }),
+    }
     emit('saved', true)
   } catch (e) {
-    testResult.value = { ok: false, text: '登录失败' }
+    testResult.value = { ok: false, text: t('components.connectionForm.loginFailed') }
     notice.value = e
   } finally {
     testing.value = false

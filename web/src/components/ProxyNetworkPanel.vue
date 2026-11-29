@@ -1,49 +1,52 @@
 <template>
-  <section class="proxy-network-panel panel" aria-label="代理检测路径">
+  <section class="proxy-network-panel panel" :aria-label="t('components.proxyNetwork.aria')">
     <div class="proxy-network-heading">
       <span class="heading-icon small"><Network :size="18" /></span>
       <div class="proxy-network-title">
         <h2>
-          本机检测路径
+          {{ t('components.proxyNetwork.title') }}
           <span v-if="settings" class="proxy-mode-tag" :class="{ 'is-upstream': settings.mode === 'upstream' }">{{
-            settings.mode === 'upstream' ? '前置代理' : '直连'
+            settings.mode === 'upstream' ? t('components.proxyNetwork.upstream') : t('components.proxyNetwork.direct')
           }}</span>
         </h2>
-        <p>本机检测与 Claude 授权请求使用此网络设置；前置代理不会提交给供应商。</p>
+        <p>{{ t('components.proxyNetwork.desc') }}</p>
       </div>
       <el-button v-if="can('proxies.settings')" :loading="loading" :disabled="saving" @click="openSettings">
-        <Settings2 :size="15" />修改路径
+        <Settings2 :size="15" />{{ t('components.proxyNetwork.editPath') }}
       </el-button>
     </div>
 
     <el-alert v-if="loadError" :title="loadError" type="error" :closable="false" show-icon />
     <div v-else class="proxy-route-row">
       <div class="proxy-route" :class="{ 'is-incomplete': incomplete }">
-        <span class="proxy-route-node">本地应用</span>
+        <span class="proxy-route-node">{{ t('components.proxyNetwork.localApp') }}</span>
         <ArrowRight :size="14" />
         <template v-if="settings?.mode === 'upstream'">
           <span v-if="settings.upstream_url" class="proxy-route-node is-upstream" :title="settings.upstream_url">
-            <span class="proxy-route-kicker">前置代理</span>{{ settings.upstream_url }}
+            <span class="proxy-route-kicker">{{ t('components.proxyNetwork.upstream') }}</span
+            >{{ settings.upstream_url }}
           </span>
-          <span v-else class="proxy-route-node is-missing">前置代理未填写</span>
+          <span v-else class="proxy-route-node is-missing">{{ t('components.proxyNetwork.upstreamMissing') }}</span>
           <ArrowRight :size="14" />
         </template>
-        <span class="proxy-route-node">池中代理</span>
+        <span class="proxy-route-node">{{ t('components.proxyNetwork.poolProxy') }}</span>
         <ArrowRight :size="14" />
-        <span class="proxy-route-node">检测网站</span>
+        <span class="proxy-route-node">{{ t('components.proxyNetwork.probeSite') }}</span>
       </div>
       <ul class="proxy-route-meta">
-        <li v-if="settings?.mode !== 'upstream'"><Globe :size="13" />TUN 开启时由系统路由决定</li>
+        <li v-if="settings?.mode !== 'upstream'"><Globe :size="13" />{{ t('components.proxyNetwork.tunHint') }}</li>
         <li v-if="settings?.mode === 'upstream'"><KeyRound :size="13" />{{ authSummary }}</li>
-        <li><Timer :size="13" />超时 {{ settings?.timeout_seconds ?? '—' }} 秒</li>
-        <li v-if="incomplete" class="is-warning"><AlertCircle :size="13" />路径未完成配置，检测会失败</li>
+        <li><Timer :size="13" />{{ t('components.proxyNetwork.timeout', { n: settings?.timeout_seconds ?? '—' }) }}</li>
+        <li v-if="incomplete" class="is-warning">
+          <AlertCircle :size="13" />{{ t('components.proxyNetwork.incomplete') }}
+        </li>
       </ul>
     </div>
   </section>
 
   <el-dialog
     v-model="settingsOpen"
-    title="修改本机检测路径"
+    :title="t('components.proxyNetwork.dialogTitle')"
     width="600px"
     class="proxy-network-dialog"
     :close-on-click-modal="!saving"
@@ -53,8 +56,10 @@
   >
     <el-form label-position="top" :disabled="saving" class="proxy-settings-form" @submit.prevent="save">
       <section class="proxy-settings-step">
-        <header><b>1</b><span>连接方式</span></header>
-        <div class="proxy-mode-cards" role="radiogroup" aria-label="连接方式">
+        <header>
+          <b>1</b><span>{{ t('components.proxyNetwork.stepMode') }}</span>
+        </header>
+        <div class="proxy-mode-cards" role="radiogroup" :aria-label="t('components.proxyNetwork.modeAria')">
           <button
             type="button"
             class="proxy-mode-card"
@@ -64,8 +69,8 @@
             @click="draft.mode = 'direct'"
           >
             <Globe :size="18" />
-            <strong>直连 / 系统 TUN</strong>
-            <small>本机直接连接池中代理。已开 TUN 或 VPN 时由系统路由接管。</small>
+            <strong>{{ t('components.proxyNetwork.directTitle') }}</strong>
+            <small>{{ t('components.proxyNetwork.directSub') }}</small>
           </button>
           <button
             type="button"
@@ -76,15 +81,17 @@
             @click="draft.mode = 'upstream'"
           >
             <Waypoints :size="18" />
-            <strong>通过本机前置代理</strong>
-            <small>先经过本机代理客户端，再连接池中代理。需要境外来源 IP 时使用。</small>
+            <strong>{{ t('components.proxyNetwork.upstreamTitle') }}</strong>
+            <small>{{ t('components.proxyNetwork.upstreamSub') }}</small>
           </button>
         </div>
       </section>
 
       <section v-if="draft.mode === 'upstream'" class="proxy-settings-step">
-        <header><b>2</b><span>前置代理</span></header>
-        <el-form-item label="代理地址" required :error="urlError">
+        <header>
+          <b>2</b><span>{{ t('components.proxyNetwork.stepUpstream') }}</span>
+        </header>
+        <el-form-item :label="t('components.proxyNetwork.address')" required :error="urlError">
           <el-input
             v-model="draft.upstream_url"
             placeholder="http://127.0.0.1:26800"
@@ -92,46 +99,54 @@
             clearable
             @input="urlTouched = true"
           />
-          <p class="field-hint">填写代理客户端实际监听的地址与端口，支持 http://、https://、socks5://、socks5h://。</p>
+          <p class="field-hint">{{ t('components.proxyNetwork.addressHint') }}</p>
         </el-form-item>
         <div class="proxy-auth-grid">
-          <el-form-item label="用户名（可选）"><el-input v-model="draft.username" autocomplete="off" /></el-form-item>
-          <el-form-item label="密码（可选）">
+          <el-form-item :label="t('components.proxyNetwork.usernameOptional')"
+            ><el-input v-model="draft.username" autocomplete="off"
+          /></el-form-item>
+          <el-form-item :label="t('components.proxyNetwork.passwordOptional')">
             <el-input
               v-model="draft.password"
               type="password"
               show-password
               autocomplete="new-password"
               :disabled="draft.clear_password"
-              :placeholder="draft.password_configured ? '已保存，留空保留' : '无认证可留空'"
+              :placeholder="
+                draft.password_configured
+                  ? t('components.proxyNetwork.passwordKeep')
+                  : t('components.proxyNetwork.passwordEmpty')
+              "
             />
           </el-form-item>
         </div>
-        <el-checkbox v-if="draft.password_configured" v-model="draft.clear_password">清除已保存的密码</el-checkbox>
+        <el-checkbox v-if="draft.password_configured" v-model="draft.clear_password">{{
+          t('components.proxyNetwork.clearPassword')
+        }}</el-checkbox>
       </section>
 
       <section class="proxy-settings-step">
         <header>
           <b>{{ draft.mode === 'upstream' ? 3 : 2 }}</b
-          ><span>检测超时</span>
+          ><span>{{ t('components.proxyNetwork.stepTimeout') }}</span>
         </header>
         <div class="proxy-timeout-row">
           <el-input-number v-model="draft.timeout_seconds" :min="5" :max="60" :step="5" />
-          <span class="proxy-timeout-unit">秒</span>
-          <p class="field-hint">连通性通过后再尝试获取出口 IP，IP 获取失败不影响已通过的结果。</p>
+          <span class="proxy-timeout-unit">{{ t('components.proxyNetwork.seconds') }}</span>
+          <p class="field-hint">{{ t('components.proxyNetwork.timeoutHint') }}</p>
         </div>
       </section>
       <el-alert v-if="saveError" :title="saveError" type="error" :closable="false" show-icon />
     </el-form>
     <template #footer>
       <div class="proxy-settings-footer">
-        <span v-if="!draftDirty" class="muted">没有改动</span>
-        <span v-else class="muted">保存后立即生效，下次检测和授权使用新路径</span>
+        <span v-if="!draftDirty" class="muted">{{ t('components.proxyNetwork.footerNoChange') }}</span>
+        <span v-else class="muted">{{ t('components.proxyNetwork.footerSaveHint') }}</span>
         <div>
-          <el-button :disabled="saving" @click="settingsOpen = false">取消</el-button>
-          <el-button type="primary" :loading="saving" :disabled="!draftDirty || !!urlError" @click="save"
-            >保存</el-button
-          >
+          <el-button :disabled="saving" @click="settingsOpen = false">{{ t('common.cancel') }}</el-button>
+          <el-button type="primary" :loading="saving" :disabled="!draftDirty || !!urlError" @click="save">{{
+            t('common.save')
+          }}</el-button>
         </div>
       </div>
     </template>
@@ -139,58 +154,68 @@
 
   <el-dialog
     v-model="checksOpen"
-    :title="'本机检测 · ' + (selected?.name || selected?.host || '代理')"
+    :title="
+      t('components.proxyNetwork.check.title', {
+        name: selected?.name || selected?.host || t('components.proxyNetwork.check.proxyFallback'),
+      })
+    "
     width="760px"
     class="proxy-network-dialog"
   >
-    <el-alert
-      title="本机检测与供应商网络独立；通过不代表供应商一定可用，失败也不阻断上号。"
-      type="info"
-      :closable="false"
-      show-icon
-    />
+    <el-alert :title="t('components.proxyNetwork.check.intro')" type="info" :closable="false" show-icon />
     <div class="proxy-check-toolbar">
-      <span>最近 100 次检测 · 按时间倒序</span
-      ><el-button type="primary" :disabled="!selected?.enabled" :loading="testing" @click="test(selected)"
-        >重新检测</el-button
-      >
+      <span>{{ t('components.proxyNetwork.check.recent') }}</span
+      ><el-button type="primary" :disabled="!selected?.enabled" :loading="testing" @click="test(selected)">{{
+        t('components.proxyNetwork.check.retest')
+      }}</el-button>
     </div>
     <el-alert v-if="checkError" :title="checkError" type="error" :closable="false" />
     <div v-if="testing" class="proxy-check-running">
-      <RefreshCw :size="18" class="is-spinning" />正在检测，最多 {{ settings?.timeout_seconds || 20 }} 秒…
+      <RefreshCw :size="18" class="is-spinning" />{{
+        t('components.proxyNetwork.check.probing', { n: settings?.timeout_seconds || 20 })
+      }}
     </div>
     <div v-loading="checksLoading" class="proxy-check-list">
       <article v-for="check in checks" :key="check.id" class="proxy-check" :class="check.ok ? 'is-ok' : 'is-failed'">
         <div class="proxy-check-title">
-          <el-tag :type="check.ok ? 'success' : 'warning'">{{ check.ok ? '本机可达' : '本机检测失败' }}</el-tag
+          <el-tag :type="check.ok ? 'success' : 'warning'">{{
+            check.ok ? t('list.cell.reachable') : t('list.cell.checkFailed')
+          }}</el-tag
           ><span>{{ routeLabel(check.route_mode) }}</span
           ><time>{{ formatTime(check.checked_at) }}</time>
         </div>
-        <strong>{{ check.message || check.error_code || '历史检测记录' }}</strong>
+        <strong>{{ check.message || check.error_code || t('components.proxyNetwork.check.legacyRecord') }}</strong>
         <dl>
           <div>
-            <dt>检测耗时</dt>
+            <dt>{{ t('components.proxyNetwork.check.latency') }}</dt>
             <dd>{{ check.latency_ms }} ms</dd>
           </div>
           <div>
-            <dt>目标代理出口 IP</dt>
-            <dd>{{ check.exit_ip || '未获取' }}</dd>
+            <dt>{{ t('components.proxyNetwork.check.exitIp') }}</dt>
+            <dd>{{ check.exit_ip || t('components.proxyNetwork.check.exitMissing') }}</dd>
           </div>
           <div v-if="!check.ok">
-            <dt>失败阶段</dt>
+            <dt>{{ t('components.proxyNetwork.check.failStage') }}</dt>
             <dd>{{ stageLabel(check.stage) }}</dd>
           </div>
         </dl>
         <p v-if="check.error_code" class="proxy-check-code">{{ check.error_code }}</p>
         <p v-if="check.warning" class="proxy-check-warning">{{ check.warning }}</p>
       </article>
-      <el-empty v-if="!checks.length && !testing && !checksLoading" description="尚无本机检测记录" :image-size="70" />
+      <el-empty
+        v-if="!checks.length && !testing && !checksLoading"
+        :description="t('components.proxyNetwork.check.empty')"
+        :image-size="70"
+      />
     </div>
   </el-dialog>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n()
 import {
   AlertCircle,
   ArrowRight,
@@ -239,15 +264,15 @@ const authSummary = computed(() => {
   if (!settings.value) return ''
   if (settings.value.username)
     return settings.value.password_configured
-      ? `认证 ${settings.value.username}`
-      : `用户名 ${settings.value.username}，未设密码`
-  return '无认证'
+      ? t('components.proxyNetwork.authWithPassword', { user: settings.value.username })
+      : t('components.proxyNetwork.authUserOnly', { user: settings.value.username })
+  return t('components.proxyNetwork.authNone')
 })
 const urlError = computed(() => {
   if (draft.value.mode !== 'upstream' || !urlTouched.value) return ''
   const value = draft.value.upstream_url.trim()
-  if (!value) return '请填写前置代理地址'
-  if (!PROXY_URL.test(value)) return '格式应为 协议://主机:端口，不能含路径或参数'
+  if (!value) return t('components.proxyNetwork.urlRequired')
+  if (!PROXY_URL.test(value)) return t('components.proxyNetwork.urlInvalid')
   return ''
 })
 const draftDirty = computed(() => {
@@ -272,17 +297,16 @@ const checksOpen = ref(false),
   checkError = ref('')
 let checkSequence = 0
 const routeLabel = (mode: string) =>
-  mode === 'upstream' ? '前置代理' : mode === 'direct' ? '直连 / 系统 TUN' : '历史记录（路径未知）'
-const stageLabel = (stage: string) =>
-  (
-    ({
-      settings: '配置校验',
-      upstream: '前置代理连接 / 隧道',
-      target_proxy: '目标代理连接 / 认证',
-      target_request: '检测网站访问',
-      complete: '已完成',
-    }) as Record<string, string>
-  )[stage] || '未记录'
+  mode === 'upstream'
+    ? t('components.proxyNetwork.upstream')
+    : mode === 'direct'
+      ? t('components.proxyNetwork.directTitle')
+      : t('components.proxyNetwork.routeLegacy')
+const stageLabel = (stage: string) => {
+  const key = `components.proxyNetwork.stages.${stage}`
+  const localized = t(key)
+  return localized !== key ? localized : t('components.proxyNetwork.stages.unknown')
+}
 const formatTime = (value: string) => formatDateTime(value)
 async function loadSettings() {
   loading.value = true

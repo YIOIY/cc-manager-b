@@ -1,5 +1,7 @@
 import { ref } from 'vue'
 import type { Envelope, Session } from './types/api'
+import { getLocale, t } from './i18n'
+import { localizedErrorMessage, localizedErrorHint } from './errors-i18n'
 
 export interface FieldError {
   field: string
@@ -87,6 +89,27 @@ export interface ApiOptions extends Omit<RequestInit, 'body' | 'headers'> {
   timeoutMs?: number
 }
 
+function clientErrorMessage(code: 'TIMEOUT' | 'NETWORK' | 'generic'): string {
+  if (code === 'TIMEOUT') return t('api.timeout')
+  if (code === 'NETWORK') return t('api.network')
+  return t('api.requestFailed')
+}
+
+/** Prefer locale table by code; keep custom server message when no mapping. */
+function resolveApiMessage(code: string, serverMessage?: string): string {
+  const localized = localizedErrorMessage(code)
+  if (getLocale() === 'en-US' && localized) return localized
+  return serverMessage || localized || clientErrorMessage('generic')
+}
+
+function resolveApiHint(code: string, serverHint?: string): string | undefined {
+  if (getLocale() === 'en-US') {
+    const localized = localizedErrorHint(code)
+    if (localized) return localized
+  }
+  return serverHint
+}
+
 export async function api<T = unknown>(path: string, options: ApiOptions = {}): Promise<Envelope<T>> {
   const method = (options.method || 'GET').toUpperCase()
   const headers: Record<string, string> = { 'Content-Type': 'application/json', ...(options.headers || {}) }
@@ -98,8 +121,9 @@ export async function api<T = unknown>(path: string, options: ApiOptions = {}): 
   try {
     response = await fetch('/api/v1' + path, { credentials: 'include', ...init, method, headers, signal })
   } catch (error) {
-    if (error instanceof DOMException && error.name === 'TimeoutError') throw new ApiError(0, 'TIMEOUT', '请求超时')
-    throw new ApiError(0, 'NETWORK', '无法连接服务')
+    if (error instanceof DOMException && error.name === 'TimeoutError')
+      throw new ApiError(0, 'TIMEOUT', clientErrorMessage('TIMEOUT'))
+    throw new ApiError(0, 'NETWORK', clientErrorMessage('NETWORK'))
   }
   const payload = (await response.json().catch(() => ({}))) as Partial<Envelope<T>> & {
     error?: { code?: string; message?: string } & ApiErrorExtra
@@ -117,9 +141,9 @@ export async function api<T = unknown>(path: string, options: ApiOptions = {}): 
       if (Number.isFinite(seconds) && seconds > 0) e.details = { ...e.details, retry_after_seconds: seconds }
       rateLimitListeners.forEach((listener) => listener(Number.isFinite(seconds) && seconds > 0 ? seconds : null))
     }
-    throw new ApiError(response.status, code, e.message || '请求失败', {
+    throw new ApiError(response.status, code, resolveApiMessage(code, e.message), {
       category: e.category,
-      hint: e.hint,
+      hint: resolveApiHint(code, e.hint),
       retryable: e.retryable,
       action: e.action,
       fields: e.fields,
@@ -130,7 +154,15 @@ export async function api<T = unknown>(path: string, options: ApiOptions = {}): 
   return payload as Envelope<T>
 }
 
-export function errorMessage(error: unknown, fallback = '请求失败'): string {
-  if (error instanceof Error) return error.message || fallback
-  return fallback
+export function errorMessage(error: unknown, fallback?: string): string {
+  const fb = fallback ?? t('api.requestFailed')
+  if (error instanceof ApiError) {
+    if (getLocale() === 'en-US') {
+      const localized = localizedErrorMessage(error.code)
+      if (localized) return localized
+    }
+    return error.message || fb
+  }
+  if (error instanceof Error) return error.message || fb
+  return fb
 }

@@ -8,18 +8,26 @@
       <p v-if="view.detail" class="error-notice-detail">{{ view.detail }}</p>
       <ul v-if="!compact && view.fields.length" class="error-notice-fields">
         <li v-for="f in view.fields" :key="f.field + f.code" class="error-notice-field">
-          {{ label(f.field) }}：{{ f.message }}
+          {{ fieldLabel(f.field) }}：{{ f.message }}
         </li>
       </ul>
       <p class="error-notice-meta">
-        <template v-if="view.requestId">请求编号 {{ view.requestId }}</template>
+        <template v-if="view.requestId">{{ t('components.errorNotice.requestId', { id: view.requestId }) }}</template>
         <button type="button" class="error-notice-copy" :class="{ first: !view.requestId }" @click="copy">
-          {{ copied ? '已复制' : '复制错误信息' }}
+          {{ copied ? t('common.copied') : t('components.errorNotice.copyError') }}
         </button>
-        <button type="button" class="error-notice-copy error-notice-report" @click="report">反馈这个问题</button>
+        <button type="button" class="error-notice-copy error-notice-report" @click="report">
+          {{ t('components.errorNotice.report') }}
+        </button>
       </p>
     </div>
-    <button v-if="closable" type="button" class="error-notice-close" aria-label="关闭" @click="emit('close')">
+    <button
+      v-if="closable"
+      type="button"
+      class="error-notice-close"
+      :aria-label="t('common.close')"
+      @click="emit('close')"
+    >
       <X :size="14" />
     </button>
   </div>
@@ -29,9 +37,12 @@
 import { copyText } from '../utils/clipboard'
 import { openFeedback } from '../composables/useFeedback'
 import { computed, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { AlertTriangle, CircleSlash, X } from 'lucide-vue-next'
 import { describeError, errorClipboardText } from '../errors'
-import { FieldLabels } from '../generated/error-codes'
+import { localizedFieldLabel } from '../errors-i18n'
+
+const { t } = useI18n()
 
 const props = defineProps<{
   error: unknown | null
@@ -43,7 +54,9 @@ const props = defineProps<{
 const emit = defineEmits<{ close: [] }>()
 const copied = ref(false)
 
-const view = computed(() => (props.error ? describeError(props.error, props.fallback ?? '操作失败') : null))
+const view = computed(() =>
+  props.error ? describeError(props.error, props.fallback ?? t('common.operationFailed')) : null,
+)
 /** pending = the user can fix it; danger = needs intervention; muted = external or wait. */
 const tone = computed(() => {
   switch (view.value?.category) {
@@ -58,7 +71,7 @@ const tone = computed(() => {
   }
 })
 const toneClass = computed(() => `tone-${tone.value}`)
-const label = (field: string) => FieldLabels[field] ?? field
+const fieldLabel = (field: string) => localizedFieldLabel(field)
 
 // Hands the error to 用户之声 so the report carries its code and request id.
 function report() {

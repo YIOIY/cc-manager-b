@@ -2,11 +2,11 @@
   <section class="dashboard-panel attention-panel">
     <div class="dashboard-panel-head">
       <div>
-        <h2>需要处理</h2>
-        <p class="panel-sub">接近限额、封禁、快到期或和平台对不上的账号。</p>
+        <h2>{{ t('dashboard.attention.title') }}</h2>
+        <p class="panel-sub">{{ t('dashboard.attention.sub') }}</p>
       </div>
       <el-button v-if="items.length" text type="primary" @click="emit('all')"
-        >查看全部 <ArrowUpRight :size="14"
+        >{{ t('dashboard.attention.viewAll') }} <ArrowUpRight :size="14"
       /></el-button>
     </div>
     <div v-if="summary.length" class="attention-summary">
@@ -38,17 +38,26 @@
       </li>
     </ul>
     <div v-else class="dashboard-muted attention-empty">
-      {{ failed ? '清单暂时读取失败，点右上角「刷新」重试。' : loading ? '正在读取…' : '暂无需要处理的账号' }}
+      {{
+        failed
+          ? t('dashboard.attention.loadFailed')
+          : loading
+            ? t('common.loadingRead')
+            : t('dashboard.attention.empty')
+      }}
     </div>
   </section>
 </template>
 
 <script setup lang="ts">
 import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { ArrowUpRight } from 'lucide-vue-next'
 import type { AttentionItem, AttentionKind } from '../types/api'
 import { attentionLabel } from '../model/dashboard'
 import { shortPlatformAlias } from '../model/platform-card'
+
+const { t } = useI18n()
 
 function aliasOf(item: AttentionItem) {
   return shortPlatformAlias(item.alias)
@@ -62,16 +71,16 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ open: [item: AttentionItem]; all: [] }>()
 
-const kindLabels: Record<AttentionKind, string> = {
-  near_limit: '接近限额',
-  banned: '封禁 / 失败',
-  expiring: '即将到期',
-  missing: '平台已移除',
-  profile_diff: '资料不一致',
-}
+const kindLabels = computed((): Record<AttentionKind, string> => ({
+  near_limit: t('dashboard.attention.kinds.near_limit'),
+  banned: t('dashboard.attention.kinds.banned'),
+  expiring: t('dashboard.attention.kinds.expiring'),
+  missing: t('dashboard.attention.kinds.missing'),
+  profile_diff: t('dashboard.attention.kinds.profile_diff'),
+}))
 const summary = computed(() =>
-  (Object.keys(kindLabels) as AttentionKind[])
-    .map((kind) => ({ kind, label: kindLabels[kind], count: props.counts[kind] || 0 }))
+  (Object.keys(kindLabels.value) as AttentionKind[])
+    .map((kind) => ({ kind, label: kindLabels.value[kind], count: props.counts[kind] || 0 }))
     .filter((s) => s.count > 0),
 )
 </script>

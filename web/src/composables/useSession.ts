@@ -1,6 +1,7 @@
 import { computed, ref } from 'vue'
 import { api, ApiError, errorMessage, onUnauthorized, session } from '../api'
-import { ErrorMessages, type ErrorCode } from '../generated/error-codes'
+import { localizedErrorMessage } from '../errors-i18n'
+import { t } from '../i18n'
 import type { Permission, Session, SessionUser } from '../types/api'
 
 const authenticated = ref(false)
@@ -35,9 +36,12 @@ export function onboardAllowed(): boolean {
 /** Human message when onboardAllowed() is false. */
 export function onboardBlockedMessage(): string {
   const code = user.value?.onboard_block_code
-  if (code && code in ErrorMessages) return ErrorMessages[code as ErrorCode]
-  if (user.value?.can_onboard === false) return ErrorMessages.ONBOARD_DISABLED
-  return '当前无法上号，请稍后再试或联系管理员'
+  if (code) {
+    const localized = localizedErrorMessage(code)
+    if (localized) return localized
+  }
+  if (user.value?.can_onboard === false) return localizedErrorMessage('ONBOARD_DISABLED') ?? t('session.onboardBlocked')
+  return t('session.onboardBlocked')
 }
 
 /** True when the user may start Claude onboarding (RBAC + effective gate). */

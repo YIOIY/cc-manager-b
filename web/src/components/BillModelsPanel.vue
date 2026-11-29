@@ -2,11 +2,16 @@
   <section class="bill-models">
     <ErrorNotice :error="notice" compact closable @close="notice = null" />
     <div class="bill-models-toolbar">
-      <el-select v-model="connectionId" placeholder="平台连接" style="width: 200px" @change="reload">
+      <el-select
+        v-model="connectionId"
+        :placeholder="t('bills.models.connection')"
+        style="width: 200px"
+        @change="reload"
+      >
         <el-option
           v-for="c in connections"
           :key="c.id"
-          :label="c.name + (c.web_configured ? '' : '（未配置网页登录）')"
+          :label="c.name + (c.web_configured ? '' : t('bills.models.webNotConfigured'))"
           :value="c.id"
         />
       </el-select>
@@ -14,14 +19,21 @@
         v-model="range"
         type="daterange"
         value-format="YYYY-MM-DD"
-        range-separator="至"
-        start-placeholder="开始"
-        end-placeholder="结束"
+        :range-separator="t('common.to')"
+        :start-placeholder="t('common.start')"
+        :end-placeholder="t('common.end')"
         :clearable="false"
         style="width: 260px"
         @change="reload"
       />
-      <el-select v-model="accountId" placeholder="全部账号" clearable filterable style="width: 240px" @change="reload">
+      <el-select
+        v-model="accountId"
+        :placeholder="t('bills.models.allAccounts')"
+        clearable
+        filterable
+        style="width: 240px"
+        @change="reload"
+      >
         <el-option
           v-for="a in accountOptions"
           :key="a.account_id"
@@ -29,58 +41,67 @@
           :value="a.account_id"
         />
       </el-select>
-      <el-button :loading="loading" @click="reload"><RefreshCw :size="14" />刷新</el-button>
-      <el-button type="primary" plain :loading="syncing" :disabled="!currentConnection?.web_configured" @click="syncNow"
-        >立即同步</el-button
+      <el-button :loading="loading" @click="reload"><RefreshCw :size="14" />{{ t('common.refresh') }}</el-button>
+      <el-button
+        type="primary"
+        plain
+        :loading="syncing"
+        :disabled="!currentConnection?.web_configured"
+        @click="syncNow"
+        >{{ t('bills.models.syncNow') }}</el-button
       >
       <span v-if="syncMessage" class="bill-models-sync">{{ syncMessage }}</span>
     </div>
-    <p class="bill-models-note">
-      来自供应商网页后台，每 2 小时同步最近 7 天，按天、按账号、按模型拆分，只有金额。当天数据约有 2 小时延迟。
-    </p>
+    <p class="bill-models-note">{{ t('bills.models.sourceNote') }}</p>
     <div v-if="data" class="bill-models-summary">
       <div class="summary-card">
-        <small>合计</small><b class="purple-number">${{ data.total_cost_usd }}</b>
-        <span>{{ data.coverage.days_present }}/{{ data.coverage.days_requested }} 天有数据</span>
+        <small>{{ t('bills.models.total') }}</small
+        ><b class="purple-number">${{ data.total_cost_usd }}</b>
+        <span>{{
+          t('bills.models.daysCoverage', {
+            present: data.coverage.days_present,
+            requested: data.coverage.days_requested,
+          })
+        }}</span>
       </div>
       <div class="summary-card">
-        <small>按账号</small>
+        <small>{{ t('bills.models.byAccount') }}</small>
         <ul>
           <li v-for="a in data.by_account.slice(0, 6)" :key="a.account_id">
             <span :title="a.account">{{ a.account || a.account_id }}</span
             ><b>${{ a.cost_usd }}</b>
           </li>
-          <li v-if="!data.by_account.length" class="muted">暂无数据</li>
+          <li v-if="!data.by_account.length" class="muted">{{ t('common.empty') }}</li>
         </ul>
       </div>
       <div class="summary-card">
-        <small>按模型</small>
+        <small>{{ t('bills.models.byModel') }}</small>
         <ul>
           <li v-for="m in data.by_model.slice(0, 6)" :key="m.model_name">
             <span>{{ m.model_name }}</span
             ><b>${{ m.cost_usd }}</b>
           </li>
-          <li v-if="!data.by_model.length" class="muted">暂无数据</li>
+          <li v-if="!data.by_model.length" class="muted">{{ t('common.empty') }}</li>
         </ul>
       </div>
     </div>
     <el-table :data="data?.list || []" v-loading="loading" size="small" row-key="rowKey">
-      <el-table-column label="日期" width="120">
+      <el-table-column :label="t('bills.models.colDate')" width="120">
         <template #default="{ row }">
           {{ row.bill_date }}
         </template>
       </el-table-column>
-      <el-table-column label="账号" min-width="220">
+      <el-table-column :label="t('bills.models.colAccount')" min-width="220">
         <template #default="{ row }">
-          <span :title="row.account">{{ row.account || '（未关联本地账号）' }}</span>
-          <small class="muted"> · 交付 {{ row.upstream_id }}</small>
+          <span :title="row.account">{{ row.account || t('bills.models.notLinked') }}</span>
+          <small class="muted"> · {{ t('bills.models.delivery') }} {{ row.upstream_id }}</small>
         </template>
       </el-table-column>
-      <el-table-column label="模型" min-width="160" prop="model_name" />
-      <el-table-column label="金额（美元）" width="130" align="right">
+      <el-table-column :label="t('bills.models.colModel')" min-width="160" prop="model_name" />
+      <el-table-column :label="t('bills.models.colAmountUsd')" width="130" align="right">
         <template #default="{ row }">${{ row.cost_usd }}</template>
       </el-table-column>
-      <el-table-column label="同步时间" width="170">
+      <el-table-column :label="t('bills.models.colSyncedAt')" width="170">
         <template #default="{ row }">{{ formatDateTime(row.fetched_at) }}</template>
       </el-table-column>
     </el-table>
@@ -100,12 +121,14 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { RefreshCw } from 'lucide-vue-next'
 import { api, ApiError, errorMessage } from '../api'
 import ErrorNotice from './ErrorNotice.vue'
 import type { BillModelsResponse, ConnectionOption } from '../types/api'
 import { formatDateTime } from '../utils/format'
 
+const { t } = useI18n()
 const connections = ref<ConnectionOption[]>([])
 const connectionId = ref('')
 const range = ref<[string, string]>(defaultRange())
@@ -175,13 +198,15 @@ async function syncNow() {
       method: 'POST',
       body: JSON.stringify({ connection_id: connectionId.value }),
     })
-    syncMessage.value = '已开始同步，约 1 分钟后刷新查看'
+    syncMessage.value = t('bills.models.syncStarted')
   } catch (e) {
     if (e instanceof ApiError && e.code === 'SYNC_IN_BACKOFF') {
       const next = e.extra.details?.next_attempt_at
-      syncMessage.value = '同步正在退避等待' + (typeof next === 'string' ? '，下次 ' + formatDateTime(next) : '')
+      syncMessage.value =
+        t('bills.models.syncBackoff') +
+        (typeof next === 'string' ? t('bills.models.syncBackoffNext', { time: formatDateTime(next) }) : '')
     } else {
-      syncMessage.value = errorMessage(e, '同步未能开始')
+      syncMessage.value = errorMessage(e, t('bills.models.syncFailed'))
     }
   } finally {
     syncing.value = false

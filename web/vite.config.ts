@@ -20,6 +20,7 @@ export default defineConfig(({ mode }) => ({
   test: {
     environment: 'happy-dom',
     include: ['tests/**/*.test.{ts,mjs}'],
+    setupFiles: ['tests/setup.ts'],
     globals: false,
   },
   build: {

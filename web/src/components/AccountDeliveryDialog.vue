@@ -1,7 +1,13 @@
 <template>
   <el-dialog
     :model-value="modelValue"
-    :title="state === 'linked' ? '账号详情' : state === 'submitting' ? '上号进度' : '账号上号'"
+    :title="
+      state === 'linked'
+        ? t('components.accountDelivery.titleLinked')
+        : state === 'submitting'
+          ? t('components.accountDelivery.titleSubmitting')
+          : t('components.accountDelivery.titleDefault')
+    "
     width="600px"
     class="delivery-dialog"
     :class="{ 'delivery-wide': state === 'linked' }"
@@ -31,19 +37,25 @@
       <el-alert v-if="error" :title="error" type="error" show-icon :closable="false" />
       <dl v-if="state !== 'linked'" class="delivery-facts">
         <div>
-          <dt>账号套餐</dt>
-          <dd>{{ planLabel(account.plan) || '未配置' }}</dd>
+          <dt>{{ t('components.accountDelivery.plan') }}</dt>
+          <dd>{{ planLabel(account.plan) || t('common.notConfigured') }}</dd>
         </div>
         <div>
-          <dt>套餐到期</dt>
-          <dd>{{ account.plan_end_time || '未配置' }}</dd>
+          <dt>{{ t('components.accountDelivery.planEnd') }}</dt>
+          <dd>{{ account.plan_end_time || t('common.notConfigured') }}</dd>
         </div>
         <div>
-          <dt>所属用户</dt>
+          <dt>{{ t('components.accountDelivery.owner') }}</dt>
           <dd>
-            {{ ownerLabel || (isAdmin ? '未分配' : '—') }}
-            <el-button v-if="isAdmin" text type="primary" size="small" class="assign-inline" @click="assignOpen = true"
-              >分配</el-button
+            {{ ownerLabel || (isAdmin ? t('common.unassigned') : t('common.none')) }}
+            <el-button
+              v-if="isAdmin"
+              text
+              type="primary"
+              size="small"
+              class="assign-inline"
+              @click="assignOpen = true"
+              >{{ t('components.accountDelivery.assign') }}</el-button
             >
           </dd>
         </div>
@@ -54,13 +66,23 @@
           <div>
             <div class="delivery-reason-head">
               <strong>{{ runtimeLabel(platformStatus) }}</strong>
-              <el-button text type="primary" size="small" data-copy-reason @click="copy(failingReason, '错误信息')"
-                >{{ copied === '错误信息' ? '已复制' : '复制错误信息' }}
+              <el-button
+                text
+                type="primary"
+                size="small"
+                data-copy-reason
+                @click="copy(failingReason, t('components.accountDelivery.copyError'))"
+                >{{
+                  copied === t('components.accountDelivery.copyError')
+                    ? t('components.accountDelivery.copiedError')
+                    : t('components.accountDelivery.copyError')
+                }}
               </el-button>
             </div>
             <p>{{ failingReason }}</p>
             <small v-if="showStatusChangedAt && account.platform?.status_changed_at"
-              >状态变更 {{ formatDateTime(account.platform.status_changed_at) }}</small
+              >{{ t('components.accountDelivery.statusChanged') }}
+              {{ formatDateTime(account.platform.status_changed_at) }}</small
             >
             <small v-else-if="account.platform?.reason_fetched_at">{{
               formatDateTime(account.platform.reason_fetched_at)
@@ -72,20 +94,30 @@
           class="delivery-status-changed"
           data-status-changed
         >
-          状态变更 {{ formatDateTime(account.platform.status_changed_at) }}
+          {{ t('components.accountDelivery.statusChanged') }} {{ formatDateTime(account.platform.status_changed_at) }}
         </div>
         <AccountUsageTrend v-if="can('accounts.usage')" :account-id="account.id" />
-        <section class="delivery-profile" aria-label="资料">
-          <div class="delivery-section-title"><strong>资料</strong></div>
+        <section class="delivery-profile" :aria-label="t('components.accountDelivery.profileAria')">
+          <div class="delivery-section-title">
+            <strong>{{ t('components.accountDelivery.profile') }}</strong>
+          </div>
           <dl class="delivery-grid" data-profile>
             <div v-for="row in profileRows" :key="row.label">
               <dt>{{ row.label }}</dt>
-              <dd>{{ row.value }}<em v-if="row.diff" class="profile-diff" :title="'本地：' + row.diff">≠本地</em></dd>
+              <dd>
+                {{ row.value
+                }}<em
+                  v-if="row.diff"
+                  class="profile-diff"
+                  :title="t('components.accountDelivery.localDiff', { local: row.diff })"
+                  >{{ t('components.accountDelivery.localNeLocal') }}</em
+                >
+              </dd>
             </div>
             <div>
-              <dt>所属用户</dt>
+              <dt>{{ t('components.accountDelivery.owner') }}</dt>
               <dd>
-                {{ ownerLabel || (isAdmin ? '未分配' : '—') }}
+                {{ ownerLabel || (isAdmin ? t('common.unassigned') : t('common.none')) }}
                 <el-button
                   v-if="isAdmin"
                   text
@@ -93,7 +125,7 @@
                   size="small"
                   class="assign-inline"
                   @click="assignOpen = true"
-                  >分配</el-button
+                  >{{ t('components.accountDelivery.assign') }}</el-button
                 >
               </dd>
             </div>
@@ -110,12 +142,14 @@
         <div class="delivery-task-info">
           <span>{{
             account.submission_job?.state === 'queued'
-              ? '任务已排队，等待平台接收'
+              ? t('components.accountDelivery.jobQueued')
               : state === 'submitting'
-                ? '正在向平台提交账号'
-                : '等待核实平台接收结果'
+                ? t('components.accountDelivery.jobSubmitting')
+                : t('components.accountDelivery.jobPending')
           }}</span
-          ><small v-if="account.submission_job?.id">任务编号 {{ account.submission_job.id }}</small>
+          ><small v-if="account.submission_job?.id">{{
+            t('components.accountDelivery.jobId', { id: account.submission_job.id })
+          }}</small>
         </div>
         <el-alert
           v-if="state === 'unknown'"
@@ -137,8 +171,12 @@
           :closable="false"
         />
         <el-form label-position="top" class="delivery-platform-form" @submit.prevent="submit"
-          ><el-form-item label="上号平台" required
-            ><el-select v-model="connectionId" :disabled="busy" placeholder="选择要提交的平台" aria-label="上号平台"
+          ><el-form-item :label="t('components.accountDelivery.platform')" required
+            ><el-select
+              v-model="connectionId"
+              :disabled="busy"
+              :placeholder="t('components.accountDelivery.platformPlaceholder')"
+              :aria-label="t('components.accountDelivery.platformAria')"
               ><el-option
                 v-for="connection in connections"
                 :key="connection.id"
@@ -146,19 +184,21 @@
                 :value="connection.id"
                 :disabled="!connection.enabled" /></el-select
             ><span class="field-hint">{{
-              enabledConnections.length === 1 ? '已选择唯一启用的平台连接。' : '提交前确认账号要上号的平台。'
+              enabledConnections.length === 1
+                ? t('components.accountDelivery.singleConnection')
+                : t('components.accountDelivery.confirmPlatform')
             }}</span></el-form-item
           ></el-form
         >
         <el-alert
           v-if="!enabledConnections.length"
-          title="尚无可用平台连接，请先到平台设置中添加或启用。"
+          :title="t('components.accountDelivery.noConnection')"
           type="warning"
           :closable="false"
         />
         <div class="delivery-checks">
           <div class="delivery-section-title">
-            <strong>提交前检查</strong
+            <strong>{{ t('components.accountDelivery.precheck') }}</strong
             ><el-button
               text
               type="primary"
@@ -166,13 +206,15 @@
               :disabled="!connectionId || busy"
               :loading="checking"
               @click="check"
-              >重新检查</el-button
+              >{{ t('components.accountDelivery.recheck') }}</el-button
             >
           </div>
-          <p v-if="checking" class="delivery-check-pending">正在检查账号资料、凭证和平台配置…</p>
-          <p v-else-if="!connectionId" class="delivery-check-pending">选择平台后自动检查。</p>
+          <p v-if="checking" class="delivery-check-pending">{{ t('components.accountDelivery.checking') }}</p>
+          <p v-else-if="!connectionId" class="delivery-check-pending">
+            {{ t('components.accountDelivery.pickPlatformCheck') }}
+          </p>
           <p v-else-if="preflight?.can_submit" class="delivery-check-good">
-            <CheckCircle2 :size="16" />资料与配置检查通过，可以提交上号。
+            <CheckCircle2 :size="16" />{{ t('components.accountDelivery.checkOk') }}
           </p>
           <ul v-else-if="preflight">
             <li v-for="(item, index) in preflight.checks" :key="index">
@@ -191,43 +233,52 @@
           class="delivery-delete"
           :disabled="busy"
           @click="remove"
-          >删除账号</el-button
+          >{{ t('components.accountDelivery.deleteAccount') }}</el-button
         ><template v-if="state === 'linked'"
-          ><el-button text type="primary" data-copy-account @click="copy(account?.account || '', '账号')"
-            >复制账号</el-button
+          ><el-button
+            text
+            type="primary"
+            data-copy-account
+            @click="copy(account?.account || '', t('components.accountDelivery.copyAccount'))"
+            >{{ t('components.accountDelivery.copyAccountBtn') }}</el-button
           ><el-button
             v-if="account?.platform_account_id"
             text
             type="primary"
             data-copy-platform-id
-            @click="copy(account.platform_account_id, '平台 ID')"
-            >复制平台 ID</el-button
-          ><span v-if="copied" class="delivery-copied" role="status">已复制{{ copied }}</span></template
+            @click="copy(account.platform_account_id, t('components.accountDelivery.copyPlatformId'))"
+            >{{ t('components.accountDelivery.copyPlatformIdBtn') }}</el-button
+          ><span v-if="copied" class="delivery-copied" role="status"
+            >{{ t('components.accountDelivery.copied') }}{{ copied }}</span
+          ></template
         ><el-button :disabled="busy" @click="emit('update:modelValue', false)">{{
-          state === 'linked' || state === 'submitting' || state === 'unknown' ? '关闭' : '取消'
+          state === 'linked' || state === 'submitting' || state === 'unknown' ? t('common.close') : t('common.cancel')
         }}</el-button
-        ><el-button v-if="state === 'submitting' || state === 'unknown'" :loading="busy" @click="emit('changed')"
-          >刷新状态</el-button
+        ><el-button v-if="state === 'submitting' || state === 'unknown'" :loading="busy" @click="emit('changed')">{{
+          t('components.accountDelivery.refresh')
+        }}</el-button
         ><el-button
           v-if="state === 'linked' && account && canEditPlatform"
           data-edit-platform
           @click="emit('edit-platform', account)"
-          >修改平台资料</el-button
+          >{{ t('components.accountDelivery.editPlatform') }}</el-button
         ><el-button
           v-if="showReauth && canMutateAccount"
           type="primary"
           :disabled="busy"
           @click="account && emit('reauthorize', account)"
-          >重新授权</el-button
+          >{{ t('components.accountDelivery.reauth') }}</el-button
         ><el-button
           v-if="!enabledConnections.length && state !== 'linked' && can('connections.create')"
           type="primary"
           @click="emit('configure')"
-          >配置平台</el-button
+          >{{ t('components.accountDelivery.configure') }}</el-button
         ><template v-else-if="(state === 'pending' || state === 'failed') && canOnboard() && canMutateAccount"
-          ><el-button @click="account && emit('complete', account, connectionId)">完善资料</el-button
+          ><el-button @click="account && emit('complete', account, connectionId)">{{
+            t('components.accountDelivery.complete')
+          }}</el-button
           ><el-button type="primary" :loading="busy" :disabled="checking || !preflight?.can_submit" @click="submit">{{
-            busy ? '正在提交…' : '提交上号'
+            busy ? t('components.accountDelivery.submitting') : t('components.accountDelivery.submit')
           }}</el-button></template
         >
       </div></template
@@ -246,7 +297,9 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { UsersRound, CheckCircle2, AlertCircle, Info, LoaderCircle } from 'lucide-vue-next'
+import { ElMessageBox } from 'element-plus'
 import { api, errorMessage } from '../api'
 import { randomId } from '../utils/id'
 import { useSession } from '../composables/useSession'
@@ -257,7 +310,6 @@ import { formatTags, locationLabel, paymentLabel, shortPlatformAlias } from '../
 import { canEditPlatformProfile, isFailingStatus, type DetailRow } from '../model/account-detail'
 import AccountUsageTrend from './AccountUsageTrend.vue'
 import AccountActivity from './AccountActivity.vue'
-import { ElMessageBox } from 'element-plus'
 import {
   deliveryState,
   deliveryStates,
@@ -267,6 +319,8 @@ import {
   outcomeText,
 } from '../account-workflow'
 import AssignUserDialog from './AssignUserDialog.vue'
+
+const { t } = useI18n()
 const props = defineProps<{ modelValue: boolean; account: Account | null; connections: ConnectionOption[] }>()
 const emit = defineEmits<{
   'update:modelValue': [value: boolean]
@@ -325,27 +379,48 @@ const profileRows = computed<DetailRow[]>(() => {
     value && value !== '—' ? { label, value, diff: local && local !== value ? local : undefined } : null
   const range = (start?: string, end?: string) => (start || end ? `${start || '?'} → ${end || '?'}` : '')
   const rows = [
-    row('套餐', planLabel(p?.plan || a.plan), a.plan && p?.plan && a.plan !== p.plan ? planLabel(a.plan) : ''),
     row(
-      '本期订阅',
+      t('components.accountDelivery.fields.plan'),
+      planLabel(p?.plan || a.plan),
+      a.plan && p?.plan && a.plan !== p.plan ? planLabel(a.plan) : '',
+    ),
+    row(
+      t('components.accountDelivery.fields.subscription'),
       range(p?.plan_start_time || a.plan_start_time, p?.plan_end_time || a.plan_end_time),
       p?.plan_end_time && a.plan_end_time && p.plan_end_time !== a.plan_end_time
         ? range(a.plan_start_time, a.plan_end_time)
         : '',
     ),
-    row('套餐余量', p?.balance ? p.balance + '%' : ''),
-    row('注册时间', p?.register_time || a.register_time),
-    row('注册地', locationLabel(p?.register_location || a.register_location)),
-    row('支付方式', paymentLabel(p?.payment_method || a.payment_method || '')),
-    row('注册设备', p?.register_device || a.register_device),
-    row('充值日期', p?.recharge_time || a.recharge_time),
-    row('质保期', p?.warranty_period || (a.warranty_period ? String(a.warranty_period) : '')),
-    row('标签', formatTags(p?.tags?.length ? p.tags : a.tags)),
-    row('平台别名', a.platform_alias),
-    row('绑定代理', a.proxy_host),
-    row('凭证', a.credentials_configured ? '已保存' : '未保存'),
-    row('平台最近同步', a.platform_observed_at ? formatDateTime(a.platform_observed_at) : ''),
-    row('备注', a.remark),
+    row(t('components.accountDelivery.fields.balance'), p?.balance ? p.balance + '%' : ''),
+    row(t('components.accountDelivery.fields.register_time'), p?.register_time || a.register_time),
+    row(
+      t('components.accountDelivery.fields.register_location'),
+      locationLabel(p?.register_location || a.register_location),
+    ),
+    row(
+      t('components.accountDelivery.fields.payment_method'),
+      paymentLabel(p?.payment_method || a.payment_method || ''),
+    ),
+    row(t('components.accountDelivery.fields.register_device'), p?.register_device || a.register_device),
+    row(t('components.accountDelivery.fields.recharge_time'), p?.recharge_time || a.recharge_time),
+    row(
+      t('components.accountDelivery.fields.warranty_period'),
+      p?.warranty_period || (a.warranty_period ? String(a.warranty_period) : ''),
+    ),
+    row(t('components.accountDelivery.fields.tags'), formatTags(p?.tags?.length ? p.tags : a.tags)),
+    row(t('components.accountDelivery.fields.platform_alias'), a.platform_alias),
+    row(t('components.accountDelivery.fields.proxy_host'), a.proxy_host),
+    row(
+      t('components.accountDelivery.fields.credentials'),
+      a.credentials_configured
+        ? t('components.accountDelivery.credSaved')
+        : t('components.accountDelivery.credMissing'),
+    ),
+    row(
+      t('components.accountDelivery.fields.platform_sync'),
+      a.platform_observed_at ? formatDateTime(a.platform_observed_at) : '',
+    ),
+    row(t('components.accountDelivery.fields.remark'), a.remark),
   ]
   return rows.filter((r): r is DetailRow => r !== null)
 })
@@ -387,22 +462,19 @@ async function check() {
 async function remove() {
   if (!props.account || busy.value) return
   const name = props.account.account
-  const unknownWarn =
-    state.value === 'unknown' ? '请先确认平台没有该账号。删除只清除本地记录，平台上若已有账号不会自动删除。' : ''
+  const unknownWarn = state.value === 'unknown' ? t('components.accountDelivery.deleteUnknownWarn') : ''
   try {
-    // Typing the account name back is what stands between a slip and an
-    // unrecoverable delete of the local password and credentials.
     await ElMessageBox.prompt(
-      `${unknownWarn}本地保存的密码、Claude 凭证和上号记录会一并删除，无法恢复。请输入账号 ${name} 以确认。`,
-      '删除账号',
+      t('components.accountDelivery.deleteBody', { warn: unknownWarn, name }),
+      t('components.accountDelivery.deleteTitle'),
       {
         type: 'warning',
-        confirmButtonText: '确认删除',
-        cancelButtonText: '取消',
+        confirmButtonText: t('components.accountDelivery.confirmDelete'),
+        cancelButtonText: t('common.cancel'),
         confirmButtonClass: 'el-button--danger',
         inputPlaceholder: name,
         inputValidator: (value: string) =>
-          value.trim().toLowerCase() === name.trim().toLowerCase() || '输入的账号与要删除的账号不一致',
+          value.trim().toLowerCase() === name.trim().toLowerCase() || t('components.accountDelivery.deleteMismatch'),
       },
     )
   } catch {
