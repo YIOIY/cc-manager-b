@@ -78,6 +78,55 @@ func TestPlatformProfileChangesPlanAndModelTogether(t *testing.T) {
 	}
 }
 
+func TestPlatformProfileAdminCanEditOtherOwners(t *testing.T) {
+	a, stub, admin := routesFixture(t)
+	res := admin.do(http.MethodPost, "/api/v1/roles", `{"name":"Platform editors","permissions":["accounts.view","accounts.platform_edit"]}`)
+	if res.StatusCode != http.StatusCreated {
+		t.Fatalf("create role: %d", res.StatusCode)
+	}
+	var role struct {
+		Data struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}
+	_ = jsonDecode(res, &role)
+	for _, username := range []string{"plan-owner", "plan-other"} {
+		body, _ := json.Marshal(map[string]any{"username": username, "password": "platform-test-password", "role_ids": []string{role.Data.ID}})
+		if res := admin.do(http.MethodPost, "/api/v1/users", string(body)); res.StatusCode != http.StatusCreated {
+			t.Fatalf("create user %s: %d", username, res.StatusCode)
+		}
+	}
+	id := queryString(t, a, `SELECT id FROM accounts WHERE account='one@example.test'`)
+	ownerID := queryString(t, a, `SELECT id FROM users WHERE username='plan-owner'`)
+	if _, err := a.DB.Exec(`UPDATE accounts SET created_by_user_id=? WHERE id=?`, ownerID, id); err != nil {
+		t.Fatal(err)
+	}
+	body := profileRequest(t, map[string]string{"plan": "claude/cc-Team Premium"}, map[string]string{"plan": "claude/cc-max-20x"})
+	other := newTestClient(t, a)
+	other.loginAs("plan-other", "platform-test-password")
+	assertEnvelope(t, other.do(http.MethodPost, "/api/v1/accounts/"+id+"/platform-profile", body), http.StatusNotFound, "NOT_FOUND")
+	if len(stub.updates) != 0 {
+		t.Fatal("cross-owner non-admin update reached the supplier")
+	}
+	res, out := postProfile(t, admin, id, body)
+	if res.StatusCode != http.StatusOK || !out.Data.Verified {
+		t.Fatalf("administrator cross-owner edit: status=%d verified=%v", res.StatusCode, out.Data.Verified)
+	}
+	if got := queryString(t, a, `SELECT plan FROM accounts WHERE id=?`, id); got != "claude/cc-Team Premium" {
+		t.Fatalf("saved plan=%q", got)
+	}
+	if got := queryString(t, a, `SELECT created_by_user_id FROM accounts WHERE id=?`, id); got != ownerID {
+		t.Fatal("editing a plan changed account ownership")
+	}
+	assertEnvelope(t, admin.do(http.MethodPatch, "/api/v1/accounts/"+id, `{"plan":"claude/cc-max-5x","expected_version":2}`), http.StatusForbidden, "PERMISSION_DENIED")
+	owner := newTestClient(t, a)
+	owner.loginAs("plan-owner", "platform-test-password")
+	res, out = postProfile(t, owner, id, profileRequest(t, map[string]string{"plan": "claude/cc-max-5x"}, map[string]string{"plan": "claude/cc-Team Premium"}))
+	if res.StatusCode != http.StatusOK || !out.Data.Verified {
+		t.Fatalf("owner edit: status=%d verified=%v", res.StatusCode, out.Data.Verified)
+	}
+}
+
 func TestPlatformProfilePlanMismatchIsNotVerified(t *testing.T) {
 	for _, field := range []string{"plan", "model"} {
 		t.Run(field, func(t *testing.T) {

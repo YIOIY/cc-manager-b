@@ -2,7 +2,9 @@ import { afterEach, expect, test, vi } from 'vitest'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import type { Account, PlatformInfo } from '../src/types/api'
 
-// The signed-in user is "me", not an admin: only accounts they own are editable.
+const currentUser = vi.hoisted(() => ({ id: 'me', username: 'me', is_admin: false }))
+
+// By default the signed-in user is not an admin.
 vi.mock('../src/composables/useSession', () => ({
   useSession: () => ({
     can: (p: string) =>
@@ -12,14 +14,17 @@ vi.mock('../src/composables/useSession', () => ({
       p === 'accounts.onboard',
     canOnboard: () => true,
     owns: (createdBy?: string | null) => createdBy === 'me',
-    user: { value: { id: 'me', username: 'me', is_admin: false } },
+    user: { value: currentUser },
   }),
 }))
 
 import AccountCards from '../src/components/AccountCards.vue'
 
 const wrappers: VueWrapper[] = []
-afterEach(() => wrappers.splice(0).forEach((w) => w.unmount()))
+afterEach(() => {
+  wrappers.splice(0).forEach((w) => w.unmount())
+  currentUser.is_admin = false
+})
 
 const stubs = {
   'el-button': { template: '<button @click="$emit(\'click\')"><slot /></button>' },
@@ -101,6 +106,14 @@ function render(row: Account) {
 const editButton = (w: VueWrapper) => w.findAll('button').find((b) => b.text().includes('修改平台资料'))
 const reauthButton = (w: VueWrapper) => w.findAll('button').find((b) => b.text().includes('重新授权'))
 
+test('an administrator can edit the plan of another user’s linked account', async () => {
+  currentUser.is_admin = true
+  const w = render(account(platform(), 'someone-else'))
+  expect(editButton(w)).toBeTruthy()
+  await editButton(w)!.trigger('click')
+  expect(w.emitted('edit-platform')?.[0]?.[0]).toMatchObject({ id: 'acc-1' })
+})
+
 test('a linked account with a configured web channel offers the platform edit', async () => {
   const row = account(platform())
   const w = render(row)
@@ -108,8 +121,6 @@ test('a linked account with a configured web channel offers the platform edit', 
   expect(btn).toBeTruthy()
   await btn!.trigger('click')
   expect(w.emitted('edit-platform')?.[0]?.[0]).toMatchObject({ id: 'acc-1' })
-  await w.get('[data-edit-plan]').trigger('click')
-  expect(w.emitted('edit-plan')?.[0]?.[0]).toMatchObject({ id: 'acc-1' })
 })
 
 test('a bound proxy host appears on the card', () => {
@@ -152,10 +163,4 @@ test('the edit is hidden when the platform removed the account or the channel is
 test('the edit is hidden on an account that belongs to someone else', () => {
   expect(editButton(render(account(platform(), 'someone-else')))).toBeFalsy()
   expect(editButton(render(account(platform(), '')))).toBeFalsy()
-  expect(render(account(platform(), 'someone-else')).find('[data-edit-plan]').exists()).toBe(false)
-  expect(
-    render(account(platform({ web_channel: { configured: false, suspended: false } })))
-      .find('[data-edit-plan]')
-      .exists(),
-  ).toBe(false)
 })

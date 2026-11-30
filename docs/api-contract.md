@@ -509,7 +509,7 @@ OAuth 会话与账号写入的配合（详见 [授权录入说明](claude-oauth-
 | `GET /dashboard` | `platform` 块另新增 `today_model_cost_usd` / `today_model_cost_usd_cents`、`week_model_cost_usd*`、`total_model_cost_usd*`（账单全量合计，管理员看全部、其他人只看自己创建的账号）、`cost_by_day[{date, cost_usd, cost_usd_cents, final}]`（连接时区最近 7 天，缺天补 0）、`cost_by_model` / `cost_by_account` 前 5（均为 `cost_usd` + `cost_usd_cents`）；`today_cost_usd_cents` 等为当日汇总 |
 | `GET /dashboard` | `platform` 块新增 `web_sync_health`（两种网页同步中较差者，结构同指标同步健康）、`web_accounts_health`、`web_bills_health`、`remote_counts_by_status`、`near_limit_accounts`（5 小时窗口 ≥80%） |
 
-修改套餐复用 `POST /accounts/{id}/platform-profile`，仅提交 `changes.plan` 和 `base.plan` 即可。实际变更套餐时，上游 PUT 同时更新 `cpa_plan` 和 `model`。回读后两者必须与提交值一致才返回 `verified=true`；不一致时返回 `verified=false` 和 `hint`，本地套餐按平台实际返回值写回。
+「修改平台资料」通过 `POST /accounts/{id}/platform-profile` 修改套餐等资料。该接口允许管理员编辑其他用户的账号，普通用户仍只能编辑自己的账号，均需 `accounts.platform_edit` 权限。实际变更套餐时，上游 PUT 同时更新 `cpa_plan` 和 `model`。回读后两者必须与提交值一致才返回 `verified=true`；不一致时返回 `verified=false` 和 `hint`，本地套餐按平台实际返回值写回。
 
 同步记录 `sync_runs.kind` 新增 `web-accounts` 与 `web-bills`；审计事件新增 `connection.web_credentials_set`、`connection.web_credentials_cleared`、`connection.web_suspended`、`connection.web_login_test`、`account.platform_import`（自动建号，detail 为交付 ID）、`account.platform_relink`（同邮箱换交付，detail 为 `旧->新`）、`bills.web_sync`。除人工确认的账号资料修改外，网页通道只调用读取接口。
 

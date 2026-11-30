@@ -203,7 +203,7 @@ export const helpTopics: HelpTopic[] = [
     blocks: [
       {
         type: 'p',
-        text: 'Onboarded account cards and details offer 「Change plan」: select a new plan, click 「Next」 to review, then 「Submit to platform」. The saved plan syncs to the local account. Use 「Edit platform profile」 for dates, notes, and other fields. Both actions require permission and a working platform web login.',
+        text: 'Onboarded account cards and details offer 「Edit platform profile」 to update the plan, dates, notes, and other fields on the platform and sync them locally. Administrators can edit other users’ accounts; other users can only edit their own. Permission and a working platform web login are required.',
       },
       {
         type: 'steps',

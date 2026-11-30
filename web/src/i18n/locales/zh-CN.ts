@@ -1295,9 +1295,6 @@ export default {
     },
     platformProfile: {
       title: '修改平台资料 · {name}',
-      editPlan: '修改套餐',
-      planTitle: '修改套餐 · {name}',
-      planLead: '选择新套餐并核对后提交。修改会直接保存到供应商平台，并同步更新本地套餐。',
       registerDate: '注册日期',
       planStart: '套餐开始日期',
       planEnd: '套餐结束日期',

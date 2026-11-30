@@ -205,13 +205,13 @@ test('unknown outcome with LOCAL_LINK_SAVE_FAILED offers no delete button', asyn
   expect(wrapper.findAll('button').some((b) => b.text().includes('删除账号'))).toBe(false)
 })
 
-async function asUser(permissions: string[]) {
+async function asUser(permissions: string[], isAdmin = false) {
   fetchMock.mockImplementationOnce(() =>
     json(200, {
       data: {
         authenticated: true,
         csrf_token: 'csrf',
-        user: { ...sessionUser, permissions },
+        user: { ...sessionUser, permissions, is_admin: isAdmin },
       },
     }),
   )
@@ -417,8 +417,6 @@ test('the detail offers the platform edit when allowed and copies the account an
   await flushPromises()
   await w.get('[data-edit-platform]').trigger('click')
   expect(w.emitted('edit-platform')?.[0]?.[0]).toMatchObject({ id: 'acc-9' })
-  await w.get('[data-edit-plan]').trigger('click')
-  expect(w.emitted('edit-plan')?.[0]?.[0]).toMatchObject({ id: 'acc-9' })
   await w.get('[data-copy-account]').trigger('click')
   await w.get('[data-copy-platform-id]').trigger('click')
   await flushPromises()
@@ -433,6 +431,17 @@ test('the detail offers the platform edit when allowed and copies the account an
   })
   await flushPromises()
   expect(denied.find('[data-edit-platform]').exists()).toBe(false)
-  expect(denied.find('[data-edit-plan]').exists()).toBe(false)
   denied.unmount()
+})
+
+test('an administrator sees plan editing in another owner’s linked account detail', async () => {
+  await asUser(['accounts.platform_edit'], true)
+  const w = mount(AccountDeliveryDialog, {
+    props: { modelValue: true, account: { ...linked, created_by_user_id: 'another-user' }, connections },
+    global: { stubs },
+  })
+  await flushPromises()
+  await w.get('[data-edit-platform]').trigger('click')
+  expect(w.emitted('edit-platform')?.[0]?.[0]).toMatchObject({ id: 'acc-9' })
+  w.unmount()
 })

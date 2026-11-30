@@ -76,7 +76,6 @@
       :loading="page.loading.value"
       @select="selectAccount"
       @edit-platform="editPlatform"
-      @edit-plan="editPlan"
       @reauthorize="reauthorizeAccount"
       @assign="openAssignAccount"
     />
@@ -277,14 +276,12 @@
       @complete="completeAccount"
       @reauthorize="reauthorizeAccount"
       @edit-platform="editPlatformFromDetail"
-      @edit-plan="editPlan"
       @deleted="onAccountDeleted"
     />
     <ImportDialog v-model="importOpen" @feedback="feedback" @imported="onImported" />
     <PlatformProfileDialog
       v-model="platformProfileOpen"
       :account="platformProfileAccount"
-      :plan-only="platformPlanOnly"
       @saved="onPlatformProfileSaved"
       @conflict="page.load"
     />
@@ -543,16 +540,10 @@ const editingConnectionId = ref('')
 const forceReauth = ref(false)
 const platformProfileOpen = ref(false)
 const platformProfileAccount = ref<Account | null>(null)
-const platformPlanOnly = ref(false)
-function editPlatform(row: Account, planOnly = false) {
-  platformPlanOnly.value = planOnly
+function editPlatform(row: Account) {
   platformProfileAccount.value = accountsAll.value.find((item) => item.id === row.id) || row
   platformProfileOpen.value = true
   actionMessage.value = ''
-}
-function editPlan(row: Account) {
-  deliveryOpen.value = false
-  editPlatform(row, true)
 }
 function editPlatformFromDetail(row: Account) {
   deliveryOpen.value = false

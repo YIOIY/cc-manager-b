@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 import { ADMIN_PASSWORD, api, login } from './helpers'
 import type { Account, PlatformInfo } from '../src/types/api'
 
-test('已上号账号可修改套餐，核对后提交并刷新账号卡片', async ({ page }) => {
+test('管理员通过修改平台资料修改他人账号套餐，核对提交后刷新卡片', async ({ page }) => {
   await login(page, 'admin', ADMIN_PASSWORD)
   const connection = await api<{ id: string }>(page, 'POST', '/platform-connections', {
     name: '套餐编辑测试平台',
@@ -64,6 +64,7 @@ test('已上号账号可修改套餐，核对后提交并刷新账号卡片', as
       onboarding_state: 'linked',
       platform_status: 'using',
       platform: platform(),
+      created_by_user_id: 'fixture-other-owner',
       platform_links: [{ connection_id: connection.id, ingestion_state: 'accepted' }],
     })
     await route.fulfill({ response, json: envelope })
@@ -74,7 +75,7 @@ test('已上号账号可修改套餐，核对后提交并刷新账号卡片', as
     }),
   )
   await page.route(`**/accounts/${account.id}/platform-profile`, async (route) => {
-    expect(route.request().postDataJSON()).toEqual({
+    expect(route.request().postDataJSON()).toMatchObject({
       changes: { plan: 'claude/cc-Team Premium' },
       base: { plan: 'claude/cc-max-5x' },
     })
@@ -84,10 +85,10 @@ test('已上号账号可修改套餐，核对后提交并刷新账号卡片', as
   })
   await page.goto('/accounts')
   const card = page.locator('article').filter({ hasText: 'plan-edit@example.test' })
-  await card.getByRole('button', { name: '修改套餐', exact: true }).click()
-  const dialog = page.getByRole('dialog', { name: /修改套餐/ })
-  await expect(dialog.getByText('套餐开始日期', { exact: true })).toHaveCount(0)
-  await dialog.getByRole('combobox').click()
+  await card.getByRole('button', { name: '修改平台资料', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: /修改平台资料/ })
+  await expect(dialog.getByText('套餐开始日期', { exact: true })).toBeVisible()
+  await dialog.locator('.el-select').click()
   await page.getByRole('option', { name: 'claude/cc-Team Premium', exact: true }).click()
   await dialog.getByRole('button', { name: '下一步', exact: true }).click()
   await expect(dialog.locator('[data-compare="plan"]')).toContainText('claude/cc-max-5x')
@@ -98,6 +99,6 @@ test('已上号账号可修改套餐，核对后提交并刷新账号卡片', as
   await expect(card.locator('.mini-badge.yellow')).toContainText('Team Premium')
   expect(submissions).toBe(1)
   await page.setViewportSize({ width: 390, height: 844 })
-  await expect(card.getByRole('button', { name: '修改套餐', exact: true })).toBeVisible()
+  await expect(card.getByRole('button', { name: '修改平台资料', exact: true })).toBeVisible()
   expect(await card.evaluate((el) => el.scrollWidth > el.clientWidth + 1)).toBe(false)
 })

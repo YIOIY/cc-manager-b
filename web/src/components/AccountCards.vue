@@ -177,15 +177,6 @@
           v-if="canEditPlatform(card)"
           class="card-action"
           size="small"
-          data-edit-plan
-          @click="emit('edit-plan', card)"
-        >
-          {{ t('components.platformProfile.editPlan') }} <PencilLine :size="13" />
-        </el-button>
-        <el-button
-          v-if="canEditPlatform(card)"
-          class="card-action"
-          size="small"
           :title="t('components.accountCards.editPlatformTitle')"
           @click="emit('edit-platform', card)"
         >
@@ -264,7 +255,6 @@ const props = defineProps<{ accounts: Account[]; loading: boolean }>()
 const emit = defineEmits<{
   select: [account: Account]
   'edit-platform': [account: Account]
-  'edit-plan': [account: Account]
   reauthorize: [account: Account]
   assign: [account: Account]
 }>()
@@ -272,10 +262,9 @@ const { can, canOnboard, owns, user } = useSession()
 const isAdmin = computed(() => !!user.value?.is_admin)
 const canReauth = computed(() => can('accounts.credentials') || canOnboard())
 
-// The platform edit needs ownership, the permission, a record the platform
-// still lists, and a console channel that is configured and not suspended.
+// Admins can edit platform profiles across owners; other users need ownership.
 function canEditPlatform(card: Account): boolean {
-  return canEditPlatformProfile(card, { owns, can })
+  return canEditPlatformProfile(card, { owns, can, isAdmin: isAdmin.value })
 }
 
 function ownerLabel(row: Account): string {

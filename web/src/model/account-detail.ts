@@ -105,11 +105,11 @@ export function mergeActivity(events: AuditEvent[], jobs: Job[], limit = 8): Act
 /** The same rule the cards use for the 「修改平台资料」 action. */
 export function canEditPlatformProfile(
   card: Pick<Account, 'created_by_user_id' | 'platform'>,
-  access: { owns: (id: string | undefined) => boolean; can: (permission: Permission) => boolean },
+  access: { owns: (id: string | undefined) => boolean; can: (permission: Permission) => boolean; isAdmin?: boolean },
 ): boolean {
   const p = card.platform
   return (
-    access.owns(card.created_by_user_id) &&
+    (access.isAdmin || access.owns(card.created_by_user_id)) &&
     access.can('accounts.platform_edit') &&
     !!p &&
     !p.missing_since &&

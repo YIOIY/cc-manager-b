@@ -110,3 +110,21 @@ test('the edit-platform rule needs ownership, permission and a live console chan
   expect(canEditPlatformProfile({ ...card, platform: null } as never, access)).toBe(false)
   expect(canEditPlatformProfile(card as never, { ...access, can: () => false })).toBe(false)
 })
+
+test('administrators can edit other owners’ platform profiles while permissions and web state still apply', () => {
+  const access = { owns: () => false, can: () => true, isAdmin: true }
+  const card = {
+    created_by_user_id: 'another-user',
+    platform: { missing_since: '', web_channel: { configured: true, suspended: false } },
+  }
+  expect(canEditPlatformProfile(card as never, access)).toBe(true)
+  expect(canEditPlatformProfile(card as never, { ...access, isAdmin: false })).toBe(false)
+  expect(canEditPlatformProfile(card as never, { ...access, can: () => false })).toBe(false)
+  expect(canEditPlatformProfile({ ...card, platform: null } as never, access)).toBe(false)
+  expect(
+    canEditPlatformProfile(
+      { ...card, platform: { ...card.platform, web_channel: { configured: true, suspended: true } } } as never,
+      access,
+    ),
+  ).toBe(false)
+})
