@@ -201,11 +201,15 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
     const key = source.value || 'pending'
     return t(`onboard.source.${key}`)
   })
-  const oauthIdentity = ref<(Omit<OAuthSummary, 'expiry'> & { expired?: string }) | null>(null)
+  const oauthIdentity = ref<(Omit<OAuthSummary, 'expiry' | 'plan'> & { expired?: string }) | null>(null)
   const now = ref(Date.now())
   const oauthSummary = computed<OAuthSummary | null>(() =>
     oauthIdentity.value
-      ? { ...oauthIdentity.value, expiry: describeTokenExpiry(oauthIdentity.value.expired, new Date(now.value)) }
+      ? {
+          ...oauthIdentity.value,
+          plan: planLabel.value || undefined,
+          expiry: describeTokenExpiry(oauthIdentity.value.expired, new Date(now.value)),
+        }
       : null,
   )
   const oauthWarnings = ref<string[]>([])
@@ -354,6 +358,7 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
   }
   function fillFromOAuth(result: OAuthResult) {
     try {
+      const fillsPlan = !hasValue(edit.value.plan) && !!result.plan
       applyOAuthResult(edit.value, result)
       if (result.oauth_session_id) oauthSessionId.value = result.oauth_session_id
       pushBlocked.value = false
@@ -367,10 +372,6 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
       oauthIdentity.value = {
         email: result.auth_json.email?.trim() || '',
         organization: result.auth_json.organization_name,
-        plan:
-          plans.value.find((p) => p.value === result.plan)?.label ||
-          planAliases.find((p) => p.value === result.plan)?.label ||
-          result.plan,
         expired: result.auth_json.expired,
       }
       now.value = Date.now()
@@ -380,7 +381,7 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
       credentialPaste.value = ''
       captureKnown([
         ...(result.auth_json.email ? ['account'] : []),
-        ...(result.plan ? ['plan'] : []),
+        ...(fillsPlan ? ['plan'] : []),
         ...(result.register_time ? ['register_time'] : []),
       ])
       resetNotices()

@@ -102,7 +102,14 @@ test('reauthorization can inherit saved device, account and proxy fields but sti
 })
 
 test('OAuth fills identity and confirmed profile data without retaining another credential', () => {
-  const edit = { ...complete, account: '', password: '', account_uuid: 'old', claude_device_ids_text: 'old-device' }
+  const edit = {
+    ...complete,
+    account: '',
+    password: '',
+    plan: '',
+    account_uuid: 'old',
+    claude_device_ids_text: 'old-device',
+  }
   applyOAuthResult(edit, {
     auth_json: {
       access_token: 'new',
@@ -122,6 +129,18 @@ test('OAuth fills identity and confirmed profile data without retaining another 
   assert.equal(edit.claude_device_ids_text, '')
   assert.equal(edit.organization_name, '')
   assert.equal(edit.password, '')
+})
+
+test('OAuth refresh preserves the selected delivery plan while replacing credentials', () => {
+  const edit = { ...complete, plan: 'claude/cc-Team Premium' }
+  applyOAuthResult(edit, {
+    auth_json: { ...buildCredential(complete), access_token: 'fresh-access' },
+    plan: 'claude/cc-max-5x',
+    warnings: [],
+  })
+  assert.equal(edit.access_token, 'fresh-access')
+  assert.equal(edit.plan, 'claude/cc-Team Premium')
+  assert.equal(buildOnboardPayload(edit).plan, 'claude/cc-Team Premium')
 })
 
 test('OAuth cannot overwrite a different account or partially mutate on rejection', () => {

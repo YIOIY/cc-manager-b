@@ -18,8 +18,8 @@ test('新建上号：页内保存代理、PKCE 授权、补充资料、核对与
   await expect(dialog.getByRole('button', { name: '登录 Claude', exact: true })).toBeDisabled()
   await expect(dialog.locator('#field-password')).toHaveCount(0)
   // This saves a real pool entry through the app API, without probing the example proxy.
-  await dialog.getByRole('radio', { name: '填写新代理' }).check()
-  await dialog.locator('#onboarding-proxy-address').fill('http://fixture-user:fixture-password@proxy.example.com:8080')
+  await dialog.getByRole('button', { name: '填写新代理', exact: true }).click()
+  await dialog.locator('[data-proxy-address]').fill('http://fixture-user:fixture-password@proxy.example.com:8080')
   await dialog.getByRole('button', { name: '检测并保存', exact: true }).click()
   await expect(dialog.getByText('新代理已保存并选中。')).toBeVisible()
   await expect(dialog.getByRole('button', { name: '登录 Claude', exact: true })).toBeEnabled()
@@ -60,6 +60,12 @@ test('新建上号：页内保存代理、PKCE 授权、补充资料、核对与
   await dialog.locator('[data-next]').click()
   await expect(dialog.locator('.wizard-identity')).toContainText('fixture@example.com')
   await expect(dialog.getByPlaceholder('粘贴 access token')).toHaveCount(0)
+  await dialog.locator('.wizard-known summary').click()
+  await dialog.getByRole('button', { name: '修改账号资料', exact: true }).click()
+  await dialog.locator('#field-plan .el-select').click()
+  await page.getByRole('option', { name: 'claude/cc-Team Premium', exact: true }).click()
+  await expect(dialog.locator('#field-plan .el-select')).toContainText('claude/cc-Team Premium')
+  await expect(dialog.locator('.oauth-done')).toContainText('claude/cc-Team Premium')
   await dialog.locator('[data-next]').click()
   await expect(dialog.getByText(/已定位到第一项/)).toBeVisible()
   await dialog.getByPlaceholder('输入账号密码').fill('fixture-delivery-password')
@@ -85,6 +91,7 @@ test('新建上号：页内保存代理、PKCE 授权、补充资料、核对与
   await page.route('**/api/v1/accounts/onboard', async (route) => {
     submits++
     const payload = route.request().postDataJSON()
+    expect(payload.plan).toBe('claude/cc-Team Premium')
     expect(payload.proxy_id).toBeTruthy()
     expect(payload.auth_json.proxy_url).toBe('')
     await route.fulfill({
@@ -94,6 +101,7 @@ test('新建上号：页内保存代理、PKCE 授权、补充资料、核对与
   })
   await dialog.locator('[data-next]').click()
   await expect(dialog.locator('[data-review]')).toBeVisible()
+  await expect(dialog.locator('[data-review]')).toContainText('claude/cc-Team Premium')
   expect(submits).toBe(0)
   await expect(dialog.locator('[data-review]')).not.toContainText('fixture-password')
   await expect(dialog.locator('[data-review]')).not.toContainText('fixture-access')

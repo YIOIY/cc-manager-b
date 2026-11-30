@@ -411,7 +411,8 @@ export interface OAuthResult {
 }
 
 /** A fresh authorization replaces credentials atomically, never mixing tokens
- * or device identities from different accounts. Unknown fields stay blank. */
+ * or device identities from different accounts. Unknown fields stay blank.
+ * The inferred rate-limit tier only fills an empty delivery plan. */
 export function applyOAuthResult(edit: AccountForm, result: OAuthResult): CredentialFillResult {
   const email = result.auth_json.email?.trim()
   if (email && edit.account && email.toLowerCase() !== edit.account.trim().toLowerCase())
@@ -422,7 +423,7 @@ export function applyOAuthResult(edit: AccountForm, result: OAuthResult): Creden
   next.claude_device_ids_text = ''
   if (email) next.account = email
   const filled = applyCredentialJson(next, JSON.stringify(result.auth_json))
-  if (result.plan) next.plan = result.plan
+  if (result.plan && !hasValue(next.plan)) next.plan = result.plan
   if (result.register_time) next.register_time = result.register_time
   Object.assign(edit, next)
   return filled
