@@ -76,6 +76,7 @@
       :loading="page.loading.value"
       @select="selectAccount"
       @edit-platform="editPlatform"
+      @edit-plan="editPlan"
       @reauthorize="reauthorizeAccount"
       @assign="openAssignAccount"
     />
@@ -276,12 +277,14 @@
       @complete="completeAccount"
       @reauthorize="reauthorizeAccount"
       @edit-platform="editPlatformFromDetail"
+      @edit-plan="editPlan"
       @deleted="onAccountDeleted"
     />
     <ImportDialog v-model="importOpen" @feedback="feedback" @imported="onImported" />
     <PlatformProfileDialog
       v-model="platformProfileOpen"
       :account="platformProfileAccount"
+      :plan-only="platformPlanOnly"
       @saved="onPlatformProfileSaved"
       @conflict="page.load"
     />
@@ -540,10 +543,16 @@ const editingConnectionId = ref('')
 const forceReauth = ref(false)
 const platformProfileOpen = ref(false)
 const platformProfileAccount = ref<Account | null>(null)
-function editPlatform(row: Account) {
+const platformPlanOnly = ref(false)
+function editPlatform(row: Account, planOnly = false) {
+  platformPlanOnly.value = planOnly
   platformProfileAccount.value = accountsAll.value.find((item) => item.id === row.id) || row
   platformProfileOpen.value = true
   actionMessage.value = ''
+}
+function editPlan(row: Account) {
+  deliveryOpen.value = false
+  editPlatform(row, true)
 }
 function editPlatformFromDetail(row: Account) {
   deliveryOpen.value = false
@@ -605,6 +614,7 @@ async function onAssigned(result: { userId: string; message?: string }) {
   await page.load()
 }
 function onPlatformProfileSaved(result: PlatformProfileResult) {
+  actionType.value = result.verified ? 'success' : 'warning'
   actionMessage.value = result.verified
     ? t('list.platformProfile.verified', { fields: result.changed.join('、') })
     : t('list.platformProfile.accepted', { hint: result.hint ? '：' + result.hint : '' })

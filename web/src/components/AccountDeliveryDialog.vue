@@ -259,6 +259,11 @@
         }}</el-button
         ><el-button
           v-if="state === 'linked' && account && canEditPlatform"
+          data-edit-plan
+          @click="emit('edit-plan', account)"
+          >{{ t('components.platformProfile.editPlan') }}</el-button
+        ><el-button
+          v-if="state === 'linked' && account && canEditPlatform"
           data-edit-platform
           @click="emit('edit-platform', account)"
           >{{ t('components.accountDelivery.editPlatform') }}</el-button
@@ -329,6 +334,7 @@ const emit = defineEmits<{
   complete: [account: Account, connectionId?: string]
   reauthorize: [account: Account]
   'edit-platform': [account: Account]
+  'edit-plan': [account: Account]
   deleted: [accountId: string]
   assigned: [result: { userId: string; message?: string; proxy_action?: string }]
 }>()

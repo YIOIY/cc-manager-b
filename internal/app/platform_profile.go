@@ -44,8 +44,12 @@ func buildProfileUpdate(snapshot remoteRow, changes map[string]string) supplier.
 	for k, val := range changes {
 		v[k] = val
 	}
+	model := snapshot.Model
+	if v["plan"] != snapshot.Plan {
+		model = v["plan"]
+	}
 	return supplier.WebProfileUpdate{
-		Provider: snapshot.Provider, Model: snapshot.Model, Email: snapshot.Email, Remark: v["remark"],
+		Provider: snapshot.Provider, Model: model, Email: snapshot.Email, Remark: v["remark"],
 		Plan: v["plan"], RegisterTime: v["register_time"], PlanStart: v["plan_start_time"], PlanEnd: v["plan_end_time"], RegisterLocation: v["register_location"],
 		Balance: v["balance"], PaymentMethod: v["payment_method"], RegisterDevice: v["register_device"], RechargeTime: v["recharge_time"], WarrantyPeriod: v["warranty_period"],
 	}
@@ -238,6 +242,17 @@ func (a *App) completeProfileUpdate(ctx context.Context, client *supplier.WebCli
 	bg, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*supplierRequestTimeout)
 	defer cancel()
 	verified, hint := a.refreshSnapshotAfterUpdate(bg, client, snapshot, update)
+	if verified && update.Plan != snapshot.Plan {
+		fresh, err := a.linkedSnapshot(bg, accountID)
+		if err != nil {
+			return false, "", err
+		}
+		if fresh.Plan != update.Plan || fresh.Model != update.Model {
+			verified = false
+			hint = "平台返回的套餐或模型与提交值不一致，请核对平台结果；本地套餐已按平台返回值更新"
+			update.Plan = fresh.Plan
+		}
+	}
 	if err := a.writeBackLocalProfile(bg, accountID, update); err != nil {
 		return verified, hint, err
 	}

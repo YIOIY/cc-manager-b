@@ -147,6 +147,7 @@ func (s *webConsoleStub) handle(w http.ResponseWriter, r *http.Request) {
 			encoded, _ := json.Marshal(cfg)
 			acc["auth_config"] = string(encoded)
 			acc["remark"] = payload["remark"]
+			acc["model"] = payload["model"]
 		}
 		override := s.updateResponse
 		s.mu.Unlock()

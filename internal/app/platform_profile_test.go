@@ -47,6 +47,74 @@ func postProfile(t *testing.T, c *testClient, accountID, body string) (*http.Res
 	return res, out
 }
 
+func TestPlatformProfileChangesPlanAndModelTogether(t *testing.T) {
+	a, stub, admin := routesFixture(t)
+	id := queryString(t, a, `SELECT id FROM accounts WHERE account='one@example.test'`)
+	res, out := postProfile(t, admin, id, profileRequest(t, map[string]string{"plan": "claude/cc-Team Premium"}, map[string]string{"plan": "claude/cc-max-20x"}))
+	if res.StatusCode != http.StatusOK || !out.Data.Verified || len(out.Data.Changed) != 1 || out.Data.Changed[0] != "plan" {
+		t.Fatalf("status=%d result=%+v", res.StatusCode, out.Data)
+	}
+	if len(stub.updates) != 1 {
+		t.Fatalf("upstream updates=%d", len(stub.updates))
+	}
+	got := stub.updates[0]
+	if got["cpa_plan"] != "claude/cc-Team Premium" || got["model"] != "claude/cc-Team Premium" {
+		t.Fatalf("cpa_plan=%v model=%v", got["cpa_plan"], got["model"])
+	}
+	for _, query := range []string{
+		`SELECT plan FROM accounts WHERE id=?`,
+		`SELECT plan FROM platform_remote_accounts WHERE account_id=?`,
+		`SELECT model FROM platform_remote_accounts WHERE account_id=?`,
+	} {
+		if got := queryString(t, a, query, id); got != "claude/cc-Team Premium" {
+			t.Fatalf("%s = %q", query, got)
+		}
+	}
+	if got["cpa_auth_json"] != "" || stub.decrypt(got["enc_adc_config"].(string)) != "" {
+		t.Fatal("plan change must retain the upstream password and credentials")
+	}
+	if n := queryInt(t, a, `SELECT COUNT(*) FROM audit_events WHERE action='account.platform_profile_update' AND resource_id=? AND detail='plan'`, id); n != 1 {
+		t.Fatalf("audit rows=%d", n)
+	}
+}
+
+func TestPlatformProfilePlanMismatchIsNotVerified(t *testing.T) {
+	for _, field := range []string{"plan", "model"} {
+		t.Run(field, func(t *testing.T) {
+			a, stub, admin := routesFixture(t)
+			id := queryString(t, a, `SELECT id FROM accounts WHERE account='one@example.test'`)
+			stub.updateResponse = func(w http.ResponseWriter) {
+				stub.mu.Lock()
+				for _, acc := range stub.accounts {
+					if acc["project_id"] != "one@example.test" {
+						continue
+					}
+					if field == "model" {
+						acc["model"] = "claude/cc-max-20x"
+					} else {
+						var cfg map[string]any
+						_ = json.Unmarshal([]byte(acc["auth_config"].(string)), &cfg)
+						cfg["plan"] = "claude/cc-max-20x"
+						encoded, _ := json.Marshal(cfg)
+						acc["auth_config"] = string(encoded)
+					}
+				}
+				stub.mu.Unlock()
+				w.Write([]byte(`{"msg":"修改成功"}`))
+			}
+			res, out := postProfile(t, admin, id, profileRequest(t, map[string]string{"plan": "claude/cc-Team Premium"}, map[string]string{"plan": "claude/cc-max-20x"}))
+			if res.StatusCode != http.StatusOK || out.Data.Verified || out.Data.Hint == "" {
+				t.Fatalf("status=%d result=%+v", res.StatusCode, out.Data)
+			}
+			local := queryString(t, a, `SELECT plan FROM accounts WHERE id=?`, id)
+			remote := queryString(t, a, `SELECT plan FROM platform_remote_accounts WHERE account_id=?`, id)
+			if local != remote {
+				t.Fatalf("local plan=%q remote plan=%q", local, remote)
+			}
+		})
+	}
+}
+
 func TestPlatformProfileUpdatesPlatformAndLocal(t *testing.T) {
 	a, stub, admin := routesFixture(t)
 	id := queryString(t, a, `SELECT id FROM accounts WHERE account='one@example.test'`)

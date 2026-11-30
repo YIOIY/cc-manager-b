@@ -108,6 +108,8 @@ test('a linked account with a configured web channel offers the platform edit', 
   expect(btn).toBeTruthy()
   await btn!.trigger('click')
   expect(w.emitted('edit-platform')?.[0]?.[0]).toMatchObject({ id: 'acc-1' })
+  await w.get('[data-edit-plan]').trigger('click')
+  expect(w.emitted('edit-plan')?.[0]?.[0]).toMatchObject({ id: 'acc-1' })
 })
 
 test('a bound proxy host appears on the card', () => {
@@ -150,4 +152,10 @@ test('the edit is hidden when the platform removed the account or the channel is
 test('the edit is hidden on an account that belongs to someone else', () => {
   expect(editButton(render(account(platform(), 'someone-else')))).toBeFalsy()
   expect(editButton(render(account(platform(), '')))).toBeFalsy()
+  expect(render(account(platform(), 'someone-else')).find('[data-edit-plan]').exists()).toBe(false)
+  expect(
+    render(account(platform({ web_channel: { configured: false, suspended: false } })))
+      .find('[data-edit-plan]')
+      .exists(),
+  ).toBe(false)
 })

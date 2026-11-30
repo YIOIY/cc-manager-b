@@ -177,6 +177,15 @@
           v-if="canEditPlatform(card)"
           class="card-action"
           size="small"
+          data-edit-plan
+          @click="emit('edit-plan', card)"
+        >
+          {{ t('components.platformProfile.editPlan') }} <PencilLine :size="13" />
+        </el-button>
+        <el-button
+          v-if="canEditPlatform(card)"
+          class="card-action"
+          size="small"
           :title="t('components.accountCards.editPlatformTitle')"
           @click="emit('edit-platform', card)"
         >
@@ -255,6 +264,7 @@ const props = defineProps<{ accounts: Account[]; loading: boolean }>()
 const emit = defineEmits<{
   select: [account: Account]
   'edit-platform': [account: Account]
+  'edit-plan': [account: Account]
   reauthorize: [account: Account]
   assign: [account: Account]
 }>()
@@ -482,6 +492,10 @@ const cards = computed<Card[]>(() =>
 :global(.usage-card-foot .el-button) {
   padding: 0 2px;
   font-size: 10px;
+}
+
+:global(.usage-card-foot .el-button + .el-button) {
+  margin-left: 0;
 }
 
 :global(.usage-card-foot .el-button svg) {
@@ -760,6 +774,7 @@ const cards = computed<Card[]>(() =>
 
 .usage-card-foot {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;

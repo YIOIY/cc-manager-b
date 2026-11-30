@@ -199,11 +199,11 @@ export const helpTopics: HelpTopic[] = [
     title: 'Edit account details on the platform',
     summary: 'Change plan, dates, notes, and other fields on the platform and sync them locally.',
     icon: 'edit',
-    keywords: ['edit platform profile', 'notes', 'plan dates', 'balance'],
+    keywords: ['change plan', 'edit platform profile', 'notes', 'plan dates', 'balance'],
     blocks: [
       {
         type: 'p',
-        text: 'Onboarded account cards have 「Edit platform profile」 at the bottom (permission required). It updates the supplier’s record and syncs the same values locally.',
+        text: 'Onboarded account cards and details offer 「Change plan」: select a new plan, click 「Next」 to review, then 「Submit to platform」. The saved plan syncs to the local account. Use 「Edit platform profile」 for dates, notes, and other fields. Both actions require permission and a working platform web login.',
       },
       {
         type: 'steps',

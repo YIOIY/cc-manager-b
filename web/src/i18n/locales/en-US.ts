@@ -1301,6 +1301,10 @@ export default {
     },
     platformProfile: {
       title: 'Edit platform profile · {name}',
+      editPlan: 'Change plan',
+      planTitle: 'Change plan · {name}',
+      planLead:
+        'Select a new plan, review it, then submit. Changes are saved to the supplier platform and synced to the local account.',
       registerDate: 'Registration date',
       planStart: 'Plan start date',
       planEnd: 'Plan end date',

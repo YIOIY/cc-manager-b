@@ -145,12 +145,36 @@ function account(): Account {
 const field = (w: VueWrapper, label: string) => w.get(`[data-label="${label}"]`)
 const button = (w: VueWrapper, text: string) => w.findAll('button').find((b) => b.text() === text)!
 
-async function open() {
-  const w = mount(PlatformProfileDialog, { props: { modelValue: true, account: account() }, global: { stubs } })
+async function open(planOnly = false) {
+  const w = mount(PlatformProfileDialog, {
+    props: { modelValue: true, account: account(), planOnly },
+    global: { stubs },
+  })
   wrappers.push(w)
   await flushPromises()
   return w
 }
+
+test('plan editing only sends the selected plan and its original upstream value', async () => {
+  const w = await open(true)
+  expect(w.findAll('[data-label]').map((f) => f.attributes('data-label'))).toEqual(['套餐'])
+  expect(button(w, '用本地资料填充')).toBeUndefined()
+  await field(w, '套餐').get('select').setValue('claude/cc-Team Premium')
+  await button(w, '下一步').trigger('click')
+  expect(w.get('[data-compare="plan"]').text()).toContain('claude/cc-max-20x')
+  expect(w.get('[data-compare="plan"]').text()).toContain('claude/cc-Team Premium')
+  fetchMock.mockResolvedValueOnce(
+    new Response(JSON.stringify({ data: { verified: true, changed: ['plan'], platform: platform() } })),
+  )
+  await button(w, '提交到平台').trigger('click')
+  await flushPromises()
+  const call = fetchMock.mock.calls.find((c) => String(c[0]).includes('/platform-profile'))!
+  expect(JSON.parse(call[1].body)).toEqual({
+    changes: { plan: 'claude/cc-Team Premium' },
+    base: { plan: 'claude/cc-max-20x' },
+  })
+  expect(w.emitted('saved')?.[0]?.[0]).toMatchObject({ verified: true, changed: ['plan'] })
+})
 
 test('the form starts from the platform values and the local fill only changes what differs', async () => {
   const w = await open()

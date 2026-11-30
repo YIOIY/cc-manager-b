@@ -2,7 +2,7 @@
   <el-dialog
     :model-value="modelValue"
     :title="
-      t('components.platformProfile.title', {
+      t(planOnly ? 'components.platformProfile.planTitle' : 'components.platformProfile.title', {
         name: shortPlatformAlias(account?.platform?.alias) || account?.platform?.alias || account?.account || '',
       })
     "
@@ -10,7 +10,9 @@
     destroy-on-close
     @update:model-value="emit('update:modelValue', $event)"
   >
-    <p class="profile-dialog-lead">{{ t('components.platformProfile.lead') }}</p>
+    <p class="profile-dialog-lead">
+      {{ t(planOnly ? 'components.platformProfile.planLead' : 'components.platformProfile.lead') }}
+    </p>
     <template v-if="step === 1">
       <el-form label-width="110px" @submit.prevent>
         <el-form-item :label="t('list.columns.plan')">
@@ -18,44 +20,46 @@
             <el-option v-for="p in planOptions" :key="p.value" :label="p.label" :value="p.value" />
           </el-select>
         </el-form-item>
-        <el-form-item :label="t('components.platformProfile.registerDate')"
-          ><el-date-picker v-model="form.register_time" value-format="YYYY-MM-DD" placeholder="YYYY-MM-DD"
-        /></el-form-item>
-        <el-form-item :label="t('components.platformProfile.planStart')"
-          ><el-date-picker v-model="form.plan_start_time" value-format="YYYY-MM-DD" placeholder="YYYY-MM-DD"
-        /></el-form-item>
-        <el-form-item :label="t('components.platformProfile.planEnd')"
-          ><el-date-picker v-model="form.plan_end_time" value-format="YYYY-MM-DD" placeholder="YYYY-MM-DD"
-        /></el-form-item>
-        <el-form-item :label="t('list.columns.registerLocation')"
-          ><el-input
-            v-model="form.register_location"
-            :placeholder="t('components.platformProfile.locationPlaceholder')"
-        /></el-form-item>
-        <el-form-item :label="t('components.platformProfile.balance')"
-          ><el-input-number v-model="balance" :min="0" :max="100" :precision="0" controls-position="right"
-        /></el-form-item>
-        <el-form-item :label="t('components.platformProfile.paymentMethod')"
-          ><el-input v-model="form.payment_method" :placeholder="t('components.platformProfile.paymentPlaceholder')"
-        /></el-form-item>
-        <el-form-item :label="t('components.platformProfile.registerDevice')"
-          ><el-input v-model="form.register_device" :placeholder="t('components.platformProfile.devicePlaceholder')"
-        /></el-form-item>
-        <el-form-item :label="t('components.platformProfile.rechargeDate')"
-          ><el-date-picker
-            v-model="form.recharge_time"
-            value-format="YYYY-MM-DD"
-            :placeholder="t('components.platformProfile.optionalDate')"
-            clearable
-        /></el-form-item>
-        <el-form-item :label="t('components.platformProfile.warranty')"
-          ><el-input v-model="form.warranty_period" :placeholder="t('components.platformProfile.optionalWarranty')"
-        /></el-form-item>
-        <el-form-item :label="t('components.platformProfile.remark')"
-          ><el-input v-model="form.remark" type="textarea" :rows="2"
-        /></el-form-item>
+        <template v-if="!planOnly">
+          <el-form-item :label="t('components.platformProfile.registerDate')"
+            ><el-date-picker v-model="form.register_time" value-format="YYYY-MM-DD" placeholder="YYYY-MM-DD"
+          /></el-form-item>
+          <el-form-item :label="t('components.platformProfile.planStart')"
+            ><el-date-picker v-model="form.plan_start_time" value-format="YYYY-MM-DD" placeholder="YYYY-MM-DD"
+          /></el-form-item>
+          <el-form-item :label="t('components.platformProfile.planEnd')"
+            ><el-date-picker v-model="form.plan_end_time" value-format="YYYY-MM-DD" placeholder="YYYY-MM-DD"
+          /></el-form-item>
+          <el-form-item :label="t('list.columns.registerLocation')"
+            ><el-input
+              v-model="form.register_location"
+              :placeholder="t('components.platformProfile.locationPlaceholder')"
+          /></el-form-item>
+          <el-form-item :label="t('components.platformProfile.balance')"
+            ><el-input-number v-model="balance" :min="0" :max="100" :precision="0" controls-position="right"
+          /></el-form-item>
+          <el-form-item :label="t('components.platformProfile.paymentMethod')"
+            ><el-input v-model="form.payment_method" :placeholder="t('components.platformProfile.paymentPlaceholder')"
+          /></el-form-item>
+          <el-form-item :label="t('components.platformProfile.registerDevice')"
+            ><el-input v-model="form.register_device" :placeholder="t('components.platformProfile.devicePlaceholder')"
+          /></el-form-item>
+          <el-form-item :label="t('components.platformProfile.rechargeDate')"
+            ><el-date-picker
+              v-model="form.recharge_time"
+              value-format="YYYY-MM-DD"
+              :placeholder="t('components.platformProfile.optionalDate')"
+              clearable
+          /></el-form-item>
+          <el-form-item :label="t('components.platformProfile.warranty')"
+            ><el-input v-model="form.warranty_period" :placeholder="t('components.platformProfile.optionalWarranty')"
+          /></el-form-item>
+          <el-form-item :label="t('components.platformProfile.remark')"
+            ><el-input v-model="form.remark" type="textarea" :rows="2"
+          /></el-form-item>
+        </template>
       </el-form>
-      <div class="profile-dialog-tools">
+      <div v-if="!planOnly" class="profile-dialog-tools">
         <el-button text type="primary" @click="fillFromLocal">{{
           t('components.platformProfile.fillFromLocal')
         }}</el-button>
@@ -80,7 +84,9 @@
         </tbody>
       </table>
       <div v-else class="profile-dialog-hint">{{ t('components.platformProfile.noChanges') }}</div>
-      <p v-if="changes.length" class="profile-dialog-hint">{{ t('components.platformProfile.irreversible') }}</p>
+      <p v-if="changes.length && !planOnly" class="profile-dialog-hint">
+        {{ t('components.platformProfile.irreversible') }}
+      </p>
     </template>
     <el-alert v-if="conflict" :title="conflict" type="warning" :closable="false" show-icon />
     <ErrorNotice
@@ -112,7 +118,7 @@ import { shortPlatformAlias } from '../model/platform-card'
 
 const { t } = useI18n()
 
-const props = defineProps<{ modelValue: boolean; account: Account | null }>()
+const props = defineProps<{ modelValue: boolean; account: Account | null; planOnly?: boolean }>()
 const emit = defineEmits<{
   'update:modelValue': [value: boolean]
   saved: [result: PlatformProfileResult]
@@ -229,9 +235,10 @@ async function loadPlans(connectionId: string) {
 }
 
 const valueOf = (k: (typeof fieldOrder)[number]) => String(form.value[k] ?? '').trim()
+const editableFields = computed(() => (props.planOnly ? (['plan'] as const) : fieldOrder))
 
 const changes = computed(() =>
-  fieldOrder
+  editableFields.value
     .filter((k) => valueOf(k) !== base.value[k])
     .map((k) => ({ key: k, label: fieldLabel(k), before: base.value[k], after: valueOf(k) })),
 )
@@ -274,7 +281,7 @@ async function submit() {
   conflict.value = ''
   const body = {
     changes: Object.fromEntries(changes.value.map((c) => [c.key, c.after])),
-    base: { ...base.value },
+    base: Object.fromEntries(editableFields.value.map((key) => [key, base.value[key]])),
   }
   try {
     const res = await api<PlatformProfileResult>('/accounts/' + props.account.id + '/platform-profile', {
