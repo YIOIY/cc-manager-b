@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"math"
 	"net/http"
 	"net/url"
@@ -195,10 +196,65 @@ type identity struct {
 	CreatedAt    string `json:"created_at"`
 }
 type organization struct {
-	UUID          string `json:"uuid"`
-	Name          string `json:"name"`
-	RateLimitTier string `json:"rate_limit_tier"`
+	UUID             string `json:"uuid"`
+	Name             string `json:"name"`
+	OrganizationType string `json:"organization_type"`
+	RateLimitTier    string `json:"rate_limit_tier"`
 }
+
+// planFromOrganization maps Claude profile org fields onto supplier plan ids.
+// organization_type is the subscription family; rate_limit_tier is only a
+// multiplier inside Max. Team shares Max tiers, so type must win first.
+func planFromOrganization(org organization) (plan string, warning string) {
+	switch org.OrganizationType {
+	case "claude_max":
+		switch org.RateLimitTier {
+		case "default_claude_max_20x":
+			return "claude/cc-max-20x", ""
+		case "default_claude_max_5x":
+			return "claude/cc-max-5x", ""
+		default:
+			return "", "已识别为 Max，但额度档未知，请手动选择套餐。"
+		}
+	case "claude_pro":
+		return "claude/cc-pro", ""
+	case "claude_team":
+		return "claude/cc-Team Premium", ""
+	case "claude_enterprise":
+		return "", "已识别为 Enterprise，请手动选择套餐。"
+	}
+	// Older responses may omit organization_type; fall back to known tiers.
+	switch org.RateLimitTier {
+	case "default_claude_max_20x":
+		return "claude/cc-max-20x", ""
+	case "default_claude_max_5x":
+		return "claude/cc-max-5x", ""
+	case "default_claude_pro":
+		return "claude/cc-pro", ""
+	default:
+		return "", ""
+	}
+}
+
+func logPlanMapping(org organization, plan, warning string) {
+	if org.OrganizationType == "" && org.RateLimitTier == "" {
+		return
+	}
+	attrs := []any{
+		"organization_type", org.OrganizationType,
+		"rate_limit_tier", org.RateLimitTier,
+		"plan", plan,
+	}
+	if warning != "" {
+		attrs = append(attrs, "warning", warning)
+	}
+	if plan == "" {
+		slog.Warn("oauth profile plan unmapped", attrs...)
+		return
+	}
+	slog.Info("oauth profile plan mapped", attrs...)
+}
+
 type tokenResponse struct {
 	Access       string       `json:"access_token"`
 	Refresh      string       `json:"refresh_token"`
@@ -346,13 +402,13 @@ func CompleteProfile(ctx context.Context, client *http.Client, result Result, op
 		if created, e := time.Parse(time.RFC3339, profile.Account.CreatedAt); e == nil {
 			result.RegisterTime = created.UTC().Format("2006-01-02")
 		}
-		switch profile.Organization.RateLimitTier {
-		case "default_claude_max_5x":
-			result.Plan = "claude/cc-max-5x"
-		case "default_claude_max_20x":
-			result.Plan = "claude/cc-max-20x"
-		case "default_claude_pro":
-			result.Plan = "claude/cc-pro"
+		org := profile.Organization
+		plan, warning := planFromOrganization(org)
+		logPlanMapping(org, plan, warning)
+		if plan != "" {
+			result.Plan = plan
+		} else if warning != "" {
+			result.Warnings = append(result.Warnings, warning)
 		}
 		result.ProfileLoaded = true
 	}
