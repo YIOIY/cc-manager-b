@@ -635,14 +635,25 @@ watch(
   },
   { immediate: true },
 )
-watch(connectionId, () => {
-  key = randomId()
-  void loadPlans(connectionId.value)
-})
-watch(canEditPlan, (ok) => {
-  if (ok) void loadPlans(connectionId.value)
-  else catalogPlans.value = []
-})
+// immediate: the account watch above may already have set connectionId during
+// setup before this watcher was registered; without immediate, loadPlans never
+// runs on first open and casing never normalizes against the live catalog.
+watch(
+  connectionId,
+  () => {
+    key = randomId()
+    void loadPlans(connectionId.value)
+  },
+  { immediate: true },
+)
+watch(
+  canEditPlan,
+  (ok) => {
+    if (ok) void loadPlans(connectionId.value)
+    else catalogPlans.value = []
+  },
+  { immediate: true },
+)
 watch(
   () => [
     props.modelValue,
