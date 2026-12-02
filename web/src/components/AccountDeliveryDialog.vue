@@ -38,7 +38,21 @@
       <dl v-if="state !== 'linked'" class="delivery-facts">
         <div>
           <dt>{{ t('components.accountDelivery.plan') }}</dt>
-          <dd>{{ planLabel(account.plan) || t('common.notConfigured') }}</dd>
+          <dd v-if="canEditPlan">
+            <el-select
+              v-model="planId"
+              filterable
+              :loading="plansLoading"
+              :disabled="busy || plansLoading"
+              :placeholder="t('components.accountDelivery.planPlaceholder')"
+              :aria-label="t('components.accountDelivery.plan')"
+              data-delivery-plan
+            >
+              <el-option v-for="p in planOptions" :key="p.value" :label="p.label" :value="p.value" />
+            </el-select>
+            <span v-if="planMismatchHint" class="field-hint">{{ planMismatchHint }}</span>
+          </dd>
+          <dd v-else>{{ planLabel(account.plan) || t('common.notConfigured') }}</dd>
         </div>
         <div>
           <dt>{{ t('components.accountDelivery.planEnd') }}</dt>
@@ -265,8 +279,9 @@
         ><el-button
           v-if="showReauth && canMutateAccount"
           type="primary"
+          data-delivery-reauth
           :disabled="busy"
-          @click="account && emit('reauthorize', account)"
+          @click="account && emit('reauthorize', account, connectionId || undefined)"
           >{{ t('components.accountDelivery.reauth') }}</el-button
         ><el-button
           v-if="!enabledConnections.length && state !== 'linked' && can('connections.create')"
@@ -277,9 +292,13 @@
           ><el-button @click="account && emit('complete', account, connectionId)">{{
             t('components.accountDelivery.complete')
           }}</el-button
-          ><el-button type="primary" :loading="busy" :disabled="checking || !preflight?.can_submit" @click="submit">{{
-            busy ? t('components.accountDelivery.submitting') : t('components.accountDelivery.submit')
-          }}</el-button></template
+          ><el-button
+            :type="needsCredentialReauth ? 'default' : 'primary'"
+            :loading="busy"
+            :disabled="checking || !preflight?.can_submit"
+            @click="submit"
+            >{{ busy ? t('components.accountDelivery.submitting') : t('components.accountDelivery.submit') }}</el-button
+          ></template
         >
       </div></template
     >
@@ -308,6 +327,7 @@ import { copyText } from '../utils/clipboard'
 import { formatDateTime, planLabel } from '../utils/format'
 import { formatTags, locationLabel, paymentLabel, shortPlatformAlias } from '../model/platform-card'
 import { canEditPlatformProfile, isFailingStatus, type DetailRow } from '../model/account-detail'
+import { planAliases, type Choice } from '../list-model'
 import AccountUsageTrend from './AccountUsageTrend.vue'
 import AccountActivity from './AccountActivity.vue'
 import {
@@ -327,7 +347,7 @@ const emit = defineEmits<{
   changed: []
   configure: []
   complete: [account: Account, connectionId?: string]
-  reauthorize: [account: Account]
+  reauthorize: [account: Account, connectionId?: string]
   'edit-platform': [account: Account]
   deleted: [accountId: string]
   assigned: [result: { userId: string; message?: string; proxy_action?: string }]
@@ -340,6 +360,9 @@ const ownerLabel = computed(() =>
 )
 const assignOpen = ref(false)
 const connectionId = ref(''),
+  planId = ref(''),
+  catalogPlans = ref<Choice[]>([]),
+  plansLoading = ref(false),
   preflight = ref<Preflight | null>(null),
   checking = ref(false),
   busy = ref(false),
@@ -347,12 +370,42 @@ const connectionId = ref(''),
 const state = computed(() => deliveryState(props.account || {})),
   presentation = computed(() => deliveryStates[state.value]),
   enabledConnections = computed(() => props.connections.filter((c) => c.enabled))
-const showReauth = computed(
+const canEditPlan = computed(
   () =>
-    state.value === 'linked' &&
-    needsReauth(props.account?.platform?.status || props.account?.platform_status) &&
-    (can('accounts.credentials') || canOnboard()),
+    canMutateAccount.value &&
+    (state.value === 'pending' || state.value === 'failed') &&
+    canOnboard() &&
+    can('accounts.update'),
 )
+const planOptions = computed(() => {
+  const current = String(planId.value || '')
+  const catalog = catalogPlans.value.map((p) => ({
+    ...p,
+    label: p.label.includes('.') ? t(p.label) : p.label,
+  }))
+  if (!current || catalog.some((p) => p.value === current)) return catalog
+  const alias = planAliases.find((p) => p.value === current)
+  return [{ label: alias ? t(alias.label) : current, value: current }, ...catalog]
+})
+const planMismatchHint = computed(() => {
+  const current = String(planId.value || '')
+  if (!current || !catalogPlans.value.length) return ''
+  if (catalogPlans.value.some((p) => p.value === current)) return ''
+  const matched = catalogPlans.value.find((p) => p.value.toLowerCase() === current.toLowerCase())
+  if (matched) return t('components.accountDelivery.planCaseHint', { plan: matched.value })
+  return t('components.accountDelivery.planUnknownHint')
+})
+const needsCredentialReauth = computed(() =>
+  (preflight.value?.checks || []).some((c) => c.code === 'CREDENTIAL_EXPIRED' || c.field === 'auth_json.expired'),
+)
+const showReauth = computed(() => {
+  if (!canMutateAccount.value || !(can('accounts.credentials') || canOnboard())) return false
+  if (state.value === 'linked') {
+    return needsReauth(props.account?.platform?.status || props.account?.platform_status)
+  }
+  // Pending / failed: preflight found an expired (or otherwise reauth-needed) token.
+  return (state.value === 'pending' || state.value === 'failed') && needsCredentialReauth.value
+})
 // Unknown with LOCAL_LINK_SAVE_FAILED means the platform already accepted; keep
 // the local row so an operator can recover the link instead of hard-deleting.
 const canDeleteAccount = computed(
@@ -494,8 +547,35 @@ async function remove() {
     busy.value = false
   }
 }
+let plansRequest = 0
+async function loadPlans(connection: string) {
+  const req = ++plansRequest
+  if (!connection || !canEditPlan.value) {
+    catalogPlans.value = []
+    plansLoading.value = false
+    return
+  }
+  plansLoading.value = true
+  try {
+    const res = await api<Choice[]>('/platform-connections/' + encodeURIComponent(connection) + '/models')
+    if (req !== plansRequest) return
+    catalogPlans.value = Array.isArray(res.data) ? res.data : []
+    // Align casing with the live catalog (e.g. claude/cc-pro → claude/cc-Pro).
+    const current = String(planId.value || '')
+    const exact = catalogPlans.value.find((p) => p.value === current)
+    if (!exact && current) {
+      const matched = catalogPlans.value.find((p) => p.value.toLowerCase() === current.toLowerCase())
+      if (matched) planId.value = matched.value
+    }
+  } catch {
+    if (req !== plansRequest) return
+    catalogPlans.value = []
+  } finally {
+    if (req === plansRequest) plansLoading.value = false
+  }
+}
 async function submit() {
-  if (busy.value || !preflight.value?.can_submit) return
+  if (busy.value || !preflight.value?.can_submit || !props.account) return
   busy.value = true
   error.value = ''
   try {
@@ -508,10 +588,20 @@ async function submit() {
       error.value = onboardBlockedMessage()
       return
     }
-    await api('/accounts/' + props.account!.id + '/submit', {
+    let version = props.account.version
+    const nextPlan = String(planId.value || '').trim()
+    if (canEditPlan.value && nextPlan && nextPlan !== props.account.plan) {
+      const patched = await api<{ version: number }>('/accounts/' + props.account.id, {
+        method: 'PATCH',
+        body: JSON.stringify({ plan: nextPlan, expected_version: version }),
+      })
+      version = patched.data.version
+      emit('changed')
+    }
+    await api('/accounts/' + props.account.id + '/submit', {
       method: 'POST',
       headers: { 'Idempotency-Key': key },
-      body: JSON.stringify({ platform_connection_id: connectionId.value, expected_version: props.account!.version }),
+      body: JSON.stringify({ platform_connection_id: connectionId.value, expected_version: version }),
     })
     preflight.value = null
     emit('changed')
@@ -523,7 +613,7 @@ async function submit() {
   }
 }
 watch(
-  () => [props.modelValue, props.account?.id],
+  () => [props.modelValue, props.account?.id, props.account?.plan],
   () => {
     sequence++
     error.value = ''
@@ -531,18 +621,27 @@ watch(
     checking.value = false
     key = randomId()
     if (props.modelValue) {
+      planId.value = props.account?.plan || ''
       const previous = props.account?.submission_job?.connection_id || ''
       connectionId.value = enabledConnections.value.some((c) => c.id === previous)
         ? previous
         : enabledConnections.value.length === 1
           ? enabledConnections.value[0]!.id
           : ''
+    } else {
+      planId.value = ''
+      catalogPlans.value = []
     }
   },
   { immediate: true },
 )
 watch(connectionId, () => {
   key = randomId()
+  void loadPlans(connectionId.value)
+})
+watch(canEditPlan, (ok) => {
+  if (ok) void loadPlans(connectionId.value)
+  else catalogPlans.value = []
 })
 watch(
   () => [
@@ -710,6 +809,20 @@ watch(
   color: #3c5963;
   font-size: 12px;
   font-weight: 600;
+}
+
+.delivery-facts dd .el-select {
+  width: 100%;
+}
+
+.delivery-facts .field-hint,
+.delivery-platform-form .field-hint {
+  display: block;
+  margin-top: 6px;
+  font-size: 11px;
+  font-weight: 400;
+  color: #a97d32;
+  line-height: 1.45;
 }
 
 .assign-inline {

@@ -1719,6 +1719,9 @@ export default {
       complete: 'Complete profile',
       submitting: 'Submitting…',
       submit: 'Submit onboard',
+      planPlaceholder: 'Select a platform plan',
+      planCaseHint: 'Plan casing differs from the catalog; aligned to {plan}',
+      planUnknownHint: 'Current plan is not in the platform catalog—pick one before submit',
       fields: {
         plan: 'Plan',
         subscription: 'Current term',

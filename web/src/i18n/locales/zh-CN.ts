@@ -1712,6 +1712,9 @@ export default {
       complete: '完善资料',
       submitting: '正在提交…',
       submit: '提交上号',
+      planPlaceholder: '选择平台套餐',
+      planCaseHint: '当前值与平台目录大小写不一致，已对齐为 {plan}',
+      planUnknownHint: '当前套餐不在平台目录中，请改选后再提交',
       fields: {
         plan: '套餐',
         subscription: '本期订阅',

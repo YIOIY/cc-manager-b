@@ -739,6 +739,12 @@ func (a *App) preflight(accountID, connectionID string) map[string]any {
 			add("CREDENTIAL_UNREADABLE", "error", "auth_json")
 		} else {
 			for _, p := range validateAuthFields(auth) {
+				if p.Field == "auth_json.expired" {
+					// Same registered outcome as the submit worker so the
+					// delivery dialog can offer re-authorize immediately.
+					add(errs.CodeCredentialExpired, "error", p.Field)
+					continue
+				}
 				addField(p)
 			}
 		}

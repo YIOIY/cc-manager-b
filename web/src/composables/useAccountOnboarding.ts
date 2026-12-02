@@ -168,8 +168,11 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
       const res = await api<Choice[]>('/platform-connections/' + encodeURIComponent(connectionId) + '/models')
       if (req !== plansRequest) return
       catalogPlans.value = Array.isArray(res.data) ? res.data : []
-      if (clearUnknown && edit.value.plan && !catalogPlans.value.some((p) => p.value === edit.value.plan)) {
-        edit.value.plan = ''
+      const current = String(edit.value.plan || '')
+      if (current && !catalogPlans.value.some((p) => p.value === current)) {
+        const matched = catalogPlans.value.find((p) => p.value.toLowerCase() === current.toLowerCase())
+        if (matched) edit.value.plan = matched.value
+        else if (clearUnknown) edit.value.plan = ''
       }
     } catch (err) {
       if (req !== plansRequest) return

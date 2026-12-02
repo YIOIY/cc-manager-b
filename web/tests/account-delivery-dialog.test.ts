@@ -12,7 +12,7 @@ const sessionUser = {
   id: 'u',
   username: 'admin',
   role: 'admin',
-  permissions: ['accounts.onboard', 'connections.create', 'accounts.delete'],
+  permissions: ['accounts.onboard', 'accounts.update', 'connections.create', 'accounts.delete'],
 }
 const sessionPayload = {
   data: {
@@ -73,8 +73,16 @@ const stubs = {
   'el-alert': { template: '<div class="alert">{{ title }}</div>', props: ['title'] },
   'el-form': { template: '<form><slot /></form>' },
   'el-form-item': { template: '<div><slot /></div>' },
-  'el-select': { template: '<select><slot /></select>' },
-  'el-option': { template: '<option />' },
+  'el-select': {
+    template:
+      '<select :value="modelValue" @change="$emit(\'update:modelValue\', $event.target.value)"><slot /></select>',
+    props: ['modelValue', 'disabled', 'loading', 'filterable', 'placeholder'],
+    emits: ['update:modelValue'],
+  },
+  'el-option': {
+    template: '<option :value="value">{{ label }}</option>',
+    props: ['value', 'label', 'disabled'],
+  },
 }
 
 test('opening a pending account runs preflight for the only enabled connection and gates the submit button', async () => {
@@ -96,6 +104,13 @@ test('opening a pending account runs preflight for the only enabled connection a
 test('a passing preflight enables submit, which posts the expected version with an idempotency key', async () => {
   fetchMock.mockImplementation((url: string) => {
     if (String(url).endsWith('/auth/session')) return json(200, sessionPayload)
+    if (String(url).includes('/models'))
+      return json(200, {
+        data: [
+          { label: 'claude/cc-max-20x', value: 'claude/cc-max-20x' },
+          { label: 'claude/cc-Pro', value: 'claude/cc-Pro' },
+        ],
+      })
     if (url.endsWith('/preflight')) return json(200, { data: { can_submit: true, checks: [] } })
     if (url.endsWith('/submit')) return json(202, { data: { job_id: 'job', state: 'queued' } })
     return json(200, { data: {} })
@@ -112,6 +127,88 @@ test('a passing preflight enables submit, which posts the expected version with 
   expect(JSON.parse(init.body as string)).toEqual({ platform_connection_id: 'conn', expected_version: 3 })
   expect((init.headers as Record<string, string>)['Idempotency-Key']).toMatch(/[0-9a-f-]{36}/)
   expect(wrapper.emitted('changed')).toBeTruthy()
+})
+
+test('expired credential preflight shows reauthorize for pending accounts', async () => {
+  fetchMock.mockImplementation((url: string) => {
+    if (String(url).includes('/models'))
+      return json(200, { data: [{ label: 'claude/cc-max-20x', value: 'claude/cc-max-20x' }] })
+    if (url.endsWith('/preflight'))
+      return json(200, {
+        data: {
+          can_submit: false,
+          checks: [
+            {
+              code: 'CREDENTIAL_EXPIRED',
+              status: 'error',
+              field: 'auth_json.expired',
+              message: '访问令牌已过期',
+              hint: '请重新授权后再提交',
+            },
+          ],
+        },
+      })
+    return json(200, { data: {} })
+  })
+  const wrapper = mount(AccountDeliveryDialog, { props: { modelValue: true, account, connections }, global: { stubs } })
+  await flushPromises()
+  expect(wrapper.text()).toContain('访问令牌已过期')
+  const reauth = wrapper.find('[data-delivery-reauth]')
+  expect(reauth.exists()).toBe(true)
+  expect(reauth.text()).toContain('重新授权')
+  await reauth.trigger('click')
+  expect(wrapper.emitted('reauthorize')?.[0]).toEqual([account, 'conn'])
+})
+
+test('failed onboard can change plan casing then patch before resubmit', async () => {
+  const failed = {
+    ...account,
+    plan: 'claude/cc-pro',
+    onboarding_state: 'failed',
+    submission_job: {
+      id: 'job-1',
+      state: 'failed',
+      code: 'PLATFORM_REJECTED',
+      connection_id: 'conn',
+      message: '套餐不存在',
+    },
+  } as unknown as Account
+  fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+    if (String(url).endsWith('/auth/session')) return json(200, sessionPayload)
+    if (String(url).includes('/models'))
+      return json(200, {
+        data: [
+          { label: 'claude/cc-max-20x', value: 'claude/cc-max-20x' },
+          { label: 'claude/cc-Pro', value: 'claude/cc-Pro' },
+        ],
+      })
+    if (url.endsWith('/preflight')) return json(200, { data: { can_submit: true, checks: [] } })
+    if (init?.method === 'PATCH') return json(200, { data: { id: failed.id, version: 4, plan: 'claude/cc-Pro' } })
+    if (url.endsWith('/submit')) return json(202, { data: { job_id: 'job-2', state: 'queued' } })
+    return json(200, { data: {} })
+  })
+  const wrapper = mount(AccountDeliveryDialog, {
+    props: { modelValue: true, account: failed, connections },
+    global: { stubs },
+  })
+  await flushPromises()
+  expect(wrapper.find('[data-delivery-plan]').exists()).toBe(true)
+  // Catalog load should normalize cc-pro → cc-Pro.
+  expect((wrapper.find('[data-delivery-plan]').element as HTMLSelectElement).value).toBe('claude/cc-Pro')
+  const submit = wrapper.findAll('button').find((b) => b.text().includes('提交上号'))!
+  await submit.trigger('click')
+  await flushPromises()
+  const patchCall = fetchMock.mock.calls.find(([, init]) => (init as RequestInit | undefined)?.method === 'PATCH')
+  expect(patchCall).toBeTruthy()
+  expect(JSON.parse((patchCall![1] as RequestInit).body as string)).toEqual({
+    plan: 'claude/cc-Pro',
+    expected_version: 3,
+  })
+  const submitCall = fetchMock.mock.calls.find(([url]) => String(url).endsWith('/submit'))!
+  expect(JSON.parse((submitCall[1] as RequestInit).body as string)).toEqual({
+    platform_connection_id: 'conn',
+    expected_version: 4,
+  })
 })
 
 test('an account the platform never accepted can be deleted after confirmation', async () => {

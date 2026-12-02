@@ -559,13 +559,14 @@ async function ensureOnboardAllowed(): Promise<boolean> {
   feedback(onboardBlockedMessage(), 'error')
   return false
 }
-async function reauthorizeAccount(row: Account) {
+async function reauthorizeAccount(row: Account, connectionId?: string) {
   // Paste-credential reauth stays available; Claude OAuth is blocked inside the panel / API.
   deliveryOpen.value = false
   const account = accountsAll.value.find((item) => item.id === row.id) || row
   await loadLookups(account.id)
   editingAccount.value = account
   editingConnectionId.value =
+    connectionId ||
     row.platform_links?.find((l) => l.ingestion_state === 'accepted')?.connection_id ||
     row.submission_job?.connection_id ||
     ''

@@ -542,6 +542,35 @@ func TestPreflightChecksCarryMessagesAndFields(t *testing.T) {
 	}
 }
 
+func TestPreflightReportsCredentialExpiredForReauthorize(t *testing.T) {
+	a, _, _, _ := deliveryFixture(t)
+	body := deliveryBody()
+	w := onboardRequest(a, body, "preflight-expired")
+	if w.Code != 202 {
+		t.Fatal(w.Body.String())
+	}
+	id := responseData(t, w)["account_id"].(string)
+	auth, ok := body["auth_json"].(map[string]any)
+	if !ok {
+		t.Fatal("auth_json missing")
+	}
+	auth["expired"] = time.Now().UTC().Add(-time.Minute).Format(time.RFC3339)
+	sealAccountAuth(t, a, id, auth)
+	checks := a.preflight(id, "conn")["checks"].([]map[string]any)
+	found := false
+	for _, c := range checks {
+		if c["code"] == "CREDENTIAL_EXPIRED" {
+			found = true
+			if c["field"] != "auth_json.expired" || c["message"] == "" {
+				t.Fatalf("expired check=%+v", c)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("expected CREDENTIAL_EXPIRED among %+v", checks)
+	}
+}
+
 // Re-onboarding rewrites the supplier's optional fields but must not wipe the
 // internal metadata other paths persisted under the account lock: the OAuth
 // presentation anchor, the reserved device IDs and the batch-import marker.
