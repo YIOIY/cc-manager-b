@@ -76,7 +76,7 @@ func TestOAuthLifecycleStartFreezesWritesUntilCancel(t *testing.T) {
 		release()
 		t.Fatal("OAuth did not hold the worker account lock")
 	}
-	res = c.do("PATCH", "/api/v1/accounts/"+id, `{"plan":"claude/cc-pro"}`)
+	res = c.do("PATCH", "/api/v1/accounts/"+id, `{"plan":"claude/cc-Pro"}`)
 	body := readBody(res)
 	if res.StatusCode != 409 || !strings.Contains(body, "ACCOUNT_IN_PROGRESS") {
 		t.Fatalf("write not frozen: %d %s", res.StatusCode, body)

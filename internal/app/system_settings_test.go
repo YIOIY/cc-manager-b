@@ -59,7 +59,7 @@ func TestSystemSettingsGetPutAndOnboardGates(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	res = ops.do(http.MethodPost, "/api/v1/accounts", `{"account":"over-global@example.test","plan":"claude/cc-pro"}`)
+	res = ops.do(http.MethodPost, "/api/v1/accounts", `{"account":"over-global@example.test","plan":"claude/cc-Pro"}`)
 	var env struct {
 		Error struct {
 			Code string `json:"code"`
@@ -88,7 +88,7 @@ func TestSystemSettingsGetPutAndOnboardGates(t *testing.T) {
 		t.Fatalf("user limit=%d", created.Data.DailyOnboardLimit)
 	}
 	// Ops already has 2 jobs today; user limit 1 must block.
-	res = ops.do(http.MethodPost, "/api/v1/accounts", `{"account":"over-user@example.test","plan":"claude/cc-pro"}`)
+	res = ops.do(http.MethodPost, "/api/v1/accounts", `{"account":"over-user@example.test","plan":"claude/cc-Pro"}`)
 	_ = json.NewDecoder(res.Body).Decode(&env)
 	res.Body.Close()
 	if res.StatusCode != http.StatusForbidden || env.Error.Code != "ONBOARD_DAILY_LIMIT" {
@@ -113,7 +113,7 @@ func TestSystemSettingsGetPutAndOnboardGates(t *testing.T) {
 	if res = admin.do(http.MethodPut, "/api/v1/system-settings", body); res.StatusCode != http.StatusOK {
 		t.Fatalf("set window=%d", res.StatusCode)
 	}
-	res = ops.do(http.MethodPost, "/api/v1/accounts", `{"account":"outside-window@example.test","plan":"claude/cc-pro"}`)
+	res = ops.do(http.MethodPost, "/api/v1/accounts", `{"account":"outside-window@example.test","plan":"claude/cc-Pro"}`)
 	_ = json.NewDecoder(res.Body).Decode(&env)
 	res.Body.Close()
 	if res.StatusCode != http.StatusForbidden || env.Error.Code != "ONBOARD_OUTSIDE_WINDOW" {

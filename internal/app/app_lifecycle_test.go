@@ -206,10 +206,10 @@ func TestAccountCreateConflictAndVersionedPatch(t *testing.T) {
 	if res := c.do(http.MethodPost, "/api/v1/accounts", `{"account":"dup@example.test","plan":"claude/cc-max-20x"}`); res.StatusCode != http.StatusConflict {
 		t.Fatalf("duplicate status=%d", res.StatusCode)
 	}
-	if res := c.do(http.MethodPatch, "/api/v1/accounts/"+created.Data.ID, `{"plan":"claude/cc-pro","expected_version":99}`); res.StatusCode != http.StatusConflict {
+	if res := c.do(http.MethodPatch, "/api/v1/accounts/"+created.Data.ID, `{"plan":"claude/cc-Pro","expected_version":99}`); res.StatusCode != http.StatusConflict {
 		t.Fatalf("stale version status=%d", res.StatusCode)
 	}
-	if res := c.do(http.MethodPatch, "/api/v1/accounts/"+created.Data.ID, `{"plan":"claude/cc-pro","expected_version":1}`); res.StatusCode != http.StatusOK {
+	if res := c.do(http.MethodPatch, "/api/v1/accounts/"+created.Data.ID, `{"plan":"claude/cc-Pro","expected_version":1}`); res.StatusCode != http.StatusOK {
 		t.Fatalf("patch status=%d", res.StatusCode)
 	}
 	if res := c.do(http.MethodPatch, "/api/v1/accounts/"+created.Data.ID, `{"plan":"claude/cc-Team Premium","expected_version":2}`); res.StatusCode != http.StatusOK {

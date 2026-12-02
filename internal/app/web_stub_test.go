@@ -215,7 +215,7 @@ func (s *webConsoleStub) handle(w http.ResponseWriter, r *http.Request) {
 		body := s.modelsBody
 		s.mu.Unlock()
 		if body == "" {
-			body = `{"list":[{"model_name":"claude/cc-max-20x","provider":"claude","value":"claude/cc-max-20x-claude"},{"model_name":"claude/cc-max-5x","provider":"claude","value":"claude/cc-max-5x-claude"},{"model_name":"claude/cc-Team Premium","provider":"claude","value":"claude/cc-Team Premium-claude"},{"model_name":"other","provider":"openai","value":"other-gpt"}]}`
+			body = `{"list":[{"model_name":"claude/cc-max-20x","provider":"claude","value":"claude/cc-max-20x-claude"},{"model_name":"claude/cc-max-5x","provider":"claude","value":"claude/cc-max-5x-claude"},{"model_name":"claude/cc-Pro","provider":"claude","value":"claude/cc-Pro-claude"},{"model_name":"claude/cc-Team Premium","provider":"claude","value":"claude/cc-Team Premium-claude"},{"model_name":"claude/cc-Team Standard","provider":"claude","value":"claude/cc-Team Standard-claude"},{"model_name":"other","provider":"openai","value":"other-gpt"}]}`
 		}
 		fmt.Fprint(w, body)
 	default:

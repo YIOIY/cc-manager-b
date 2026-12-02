@@ -132,7 +132,7 @@
 
 | 字段 | 控件 | 提交必填 | 校验与说明 |
 | --- | --- | --- | --- |
-| `plan` | 套餐选择 | 是 | 仅展示平台已授权套餐；已知值为 `claude/cc-max-20x`、`claude/cc-max-5x`、`claude/cc-pro` |
+| `plan` | 套餐选择 | 是 | 仅展示平台已授权套餐；已知值为 `claude/cc-max-20x`、`claude/cc-max-5x`、`claude/cc-Pro` |
 | `account` | 文本框 | 是 | 非空、不含空白字符；首版面向邮箱但不擅自假设平台只接受邮箱 |
 | `password` | 密码框 | 是 | 非空；编辑时不填写就从PATCH中省略，保持原密码；不能把空字符串发送给后端当“不修改” |
 | `register_location` | 地区选择 | 是 | 当前已知仅 `US`；未来从后端能力配置读取 |

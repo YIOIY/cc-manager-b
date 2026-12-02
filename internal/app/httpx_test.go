@@ -139,10 +139,10 @@ func TestMergedCodesAndCollectedFields(t *testing.T) {
 		t.Fatalf("proxy fields %+v", env.Error.Fields)
 	}
 	// duplicate account → ACCOUNT_EXISTS
-	if res := admin.do(http.MethodPost, "/api/v1/accounts", `{"account":"dup@example.test","plan":"claude/cc-pro"}`); res.StatusCode != http.StatusCreated {
+	if res := admin.do(http.MethodPost, "/api/v1/accounts", `{"account":"dup@example.test","plan":"claude/cc-Pro"}`); res.StatusCode != http.StatusCreated {
 		t.Fatalf("create=%d", res.StatusCode)
 	}
-	assertEnvelope(t, admin.do(http.MethodPost, "/api/v1/accounts", `{"account":"dup@example.test","plan":"claude/cc-pro"}`), 409, "ACCOUNT_EXISTS")
+	assertEnvelope(t, admin.do(http.MethodPost, "/api/v1/accounts", `{"account":"dup@example.test","plan":"claude/cc-Pro"}`), 409, "ACCOUNT_EXISTS")
 	// permission denial names the permission
 	if res := admin.do(http.MethodPost, "/api/v1/users", `{"username":"ro2","password":"operator-password","role_ids":["`+roleViewerID+`"]}`); res.StatusCode != http.StatusCreated {
 		t.Fatalf("create viewer=%d", res.StatusCode)

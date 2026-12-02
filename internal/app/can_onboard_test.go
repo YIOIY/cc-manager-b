@@ -74,7 +74,7 @@ func TestUserCanOnboardToggleAndGate(t *testing.T) {
 		method, path, body string
 	}{
 		{http.MethodPost, "/api/v1/claude-oauth/sessions", `{"proxy_id":""}`},
-		{http.MethodPost, "/api/v1/accounts", `{"account":"blocked@example.test","plan":"claude/cc-pro"}`},
+		{http.MethodPost, "/api/v1/accounts", `{"account":"blocked@example.test","plan":"claude/cc-Pro"}`},
 		{http.MethodPost, "/api/v1/accounts/onboard", `{}`},
 		{http.MethodPost, "/api/v1/imports/preview", `{"format":"json","content":"[]"}`},
 	} {
@@ -106,7 +106,7 @@ func TestUserCanOnboardToggleAndGate(t *testing.T) {
 	if !created.Data.CanOnboard {
 		t.Fatalf("re-enabled can_onboard=false")
 	}
-	if createRes := ops.do(http.MethodPost, "/api/v1/accounts", `{"account":"allowed@example.test","plan":"claude/cc-pro"}`); createRes.StatusCode != http.StatusCreated {
+	if createRes := ops.do(http.MethodPost, "/api/v1/accounts", `{"account":"allowed@example.test","plan":"claude/cc-Pro"}`); createRes.StatusCode != http.StatusCreated {
 		t.Fatalf("create after re-enable status=%d", createRes.StatusCode)
 	} else {
 		createRes.Body.Close()

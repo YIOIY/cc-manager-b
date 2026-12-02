@@ -9,7 +9,9 @@ const wrappers: VueWrapper[] = []
 const catalogPlans = [
   { label: 'claude/cc-max-20x', value: 'claude/cc-max-20x' },
   { label: 'claude/cc-max-5x', value: 'claude/cc-max-5x' },
+  { label: 'claude/cc-Pro', value: 'claude/cc-Pro' },
   { label: 'claude/cc-Team Premium', value: 'claude/cc-Team Premium' },
+  { label: 'claude/cc-Team Standard', value: 'claude/cc-Team Standard' },
 ]
 beforeEach(() => {
   session.value = { authenticated: true, csrf_token: 'csrf' } as never

@@ -420,7 +420,7 @@ func TestOperatorCanDeleteDraftAccountsViewerCannot(t *testing.T) {
 	}
 	operator := newTestClient(t, a)
 	operator.loginAs("ops2", "operator-password")
-	res := operator.do(http.MethodPost, "/api/v1/accounts", `{"account":"draft@example.test","plan":"claude/cc-pro"}`)
+	res := operator.do(http.MethodPost, "/api/v1/accounts", `{"account":"draft@example.test","plan":"claude/cc-Pro"}`)
 	if res.StatusCode != http.StatusCreated {
 		t.Fatalf("create draft=%d", res.StatusCode)
 	}

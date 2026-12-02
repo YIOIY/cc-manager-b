@@ -200,11 +200,13 @@ type organization struct {
 	Name             string `json:"name"`
 	OrganizationType string `json:"organization_type"`
 	RateLimitTier    string `json:"rate_limit_tier"`
+	SeatTier         string `json:"seat_tier"`
 }
 
 // planFromOrganization maps Claude profile org fields onto supplier plan ids.
 // organization_type is the subscription family; rate_limit_tier is only a
 // multiplier inside Max. Team shares Max tiers, so type must win first.
+// Team Standard vs Premium is distinguished by seat_tier.
 func planFromOrganization(org organization) (plan string, warning string) {
 	switch org.OrganizationType {
 	case "claude_max":
@@ -217,9 +219,9 @@ func planFromOrganization(org organization) (plan string, warning string) {
 			return "", "已识别为 Max，但额度档未知，请手动选择套餐。"
 		}
 	case "claude_pro":
-		return "claude/cc-pro", ""
+		return "claude/cc-Pro", ""
 	case "claude_team":
-		return "claude/cc-Team Premium", ""
+		return planFromTeamSeat(org.SeatTier)
 	case "claude_enterprise":
 		return "", "已识别为 Enterprise，请手动选择套餐。"
 	}
@@ -230,19 +232,36 @@ func planFromOrganization(org organization) (plan string, warning string) {
 	case "default_claude_max_5x":
 		return "claude/cc-max-5x", ""
 	case "default_claude_pro":
-		return "claude/cc-pro", ""
+		return "claude/cc-Pro", ""
 	default:
 		return "", ""
 	}
 }
 
+func planFromTeamSeat(seatTier string) (plan string, warning string) {
+	seat := strings.ToLower(strings.TrimSpace(seatTier))
+	switch {
+	case seat == "unassigned":
+		return "", "Team 席位未分配，请手动选择套餐。"
+	case strings.Contains(seat, "premium") || seat == "team_tier_1":
+		return "claude/cc-Team Premium", ""
+	case seat == "" || strings.Contains(seat, "standard"):
+		// Missing seat_tier is treated as Standard: safer than Premium when
+		// the catalog has both, and matches observed personal-less Team orgs.
+		return "claude/cc-Team Standard", ""
+	default:
+		return "", "已识别为 Team，但席位档未知，请手动选择套餐。"
+	}
+}
+
 func logPlanMapping(org organization, plan, warning string) {
-	if org.OrganizationType == "" && org.RateLimitTier == "" {
+	if org.OrganizationType == "" && org.RateLimitTier == "" && org.SeatTier == "" {
 		return
 	}
 	attrs := []any{
 		"organization_type", org.OrganizationType,
 		"rate_limit_tier", org.RateLimitTier,
+		"seat_tier", org.SeatTier,
 		"plan", plan,
 	}
 	if warning != "" {

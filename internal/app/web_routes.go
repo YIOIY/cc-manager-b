@@ -148,7 +148,7 @@ var remoteProfileFields = []struct{ key, local string }{{"plan", "plan"}, {"plan
 
 // fallbackClaudePlans is returned when the console model catalog cannot be
 // loaded (web channel missing/suspended or upstream /api/models failure).
-var fallbackClaudePlans = []string{"claude/cc-max-20x", "claude/cc-max-5x", "claude/cc-Team Premium"}
+var fallbackClaudePlans = []string{"claude/cc-max-20x", "claude/cc-max-5x", "claude/cc-Pro", "claude/cc-Team Premium", "claude/cc-Team Standard"}
 
 func planChoices(names []string) []map[string]string {
 	list := make([]map[string]string, 0, len(names))

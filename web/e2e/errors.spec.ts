@@ -19,7 +19,7 @@ test('分步表单校验失败时保留输入并定位到待修改项', async ({
     JSON.stringify({
       account: 'errors@example.com',
       password: 'fixture-password',
-      plan: 'claude/cc-pro',
+      plan: 'claude/cc-Pro',
       register_time: '2025-01-01',
       plan_start_time: '2026-01-01',
       plan_end_time: '2026-02-01',

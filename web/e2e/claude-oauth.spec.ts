@@ -139,7 +139,7 @@ test('已有账号重新授权沿用保存资料，设备缺失时有可见补�
   })
   const account = await api<{ id: string }>(page, 'POST', '/accounts', {
     account: 'reauth-fixture@example.com',
-    plan: 'claude/cc-pro',
+    plan: 'claude/cc-Pro',
     register_location: 'US',
     register_time: '2025-01-01',
     plan_start_time: '2026-11-01',

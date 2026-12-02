@@ -57,8 +57,9 @@ const created: FilterField[] = [
 export const planAliases: Choice[] = [
   { label: 'list.plans.ccMax20x', value: 'claude/cc-max-20x' },
   { label: 'list.plans.ccMax5x', value: 'claude/cc-max-5x' },
-  { label: 'list.plans.ccPro', value: 'claude/cc-pro' },
+  { label: 'list.plans.ccPro', value: 'claude/cc-Pro' },
   { label: 'list.plans.ccTeamPremium', value: 'claude/cc-Team Premium' },
+  { label: 'list.plans.ccTeamStandard', value: 'claude/cc-Team Standard' },
 ]
 /** @deprecated Prefer planAliases + upstream models; kept for tests that still import `plans`. */
 export const plans = planAliases

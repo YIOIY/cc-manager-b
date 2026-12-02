@@ -57,7 +57,7 @@
 
 ```js
 test('completion checklist lists what OAuth cannot provide and tracks progress', () => {
-  const afterOAuth = { account: 'a@b.co', plan: 'claude/cc-pro', register_time: '2025-01-01', access_token: 'a', refresh_token: 'r', credential_email: 'a@b.co', account_uuid: 'u', organization_uuid: 'o', organization_name: 'n', credential_type: 'claude', last_refresh: '2026-11-01T00:00:00Z', expired: '2026-12-01T00:00:00Z', verification_status: 'not_required' }
+  const afterOAuth = { account: 'a@b.co', plan: 'claude/cc-Pro', register_time: '2025-01-01', access_token: 'a', refresh_token: 'r', credential_email: 'a@b.co', account_uuid: 'u', organization_uuid: 'o', organization_name: 'n', credential_type: 'claude', last_refresh: '2026-11-01T00:00:00Z', expired: '2026-12-01T00:00:00Z', verification_status: 'not_required' }
   const items = completionChecklist(afterOAuth, { connection: '平台 A' })
   assert.deepEqual(items.map((i) => i.key), ['password', 'plan_dates', 'device_ids', 'connection', 'proxy'])
   assert.deepEqual(items.map((i) => i.done), [false, false, false, false, false])

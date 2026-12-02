@@ -573,6 +573,7 @@ export default {
       ccMax5x: 'CC Max 5x',
       ccPro: 'CC Pro',
       ccTeamPremium: 'CC Team Premium',
+      ccTeamStandard: 'CC Team Standard',
     },
     bills: {
       tabDaily: '离线账单',

@@ -44,7 +44,9 @@ let authorization: OAuthResult
 const catalogPlans = [
   { label: 'claude/cc-max-20x', value: 'claude/cc-max-20x' },
   { label: 'claude/cc-max-5x', value: 'claude/cc-max-5x' },
+  { label: 'claude/cc-Pro', value: 'claude/cc-Pro' },
   { label: 'claude/cc-Team Premium', value: 'claude/cc-Team Premium' },
+  { label: 'claude/cc-Team Standard', value: 'claude/cc-Team Standard' },
 ]
 const response = (data: unknown, status = 200) => new Response(JSON.stringify({ data }), { status })
 beforeEach(() => {
@@ -206,7 +208,13 @@ test('plan options come from the connection models catalog', async () => {
   await toggle!.trigger('click')
   await flushPromises()
   const options = w.findAll('#field-plan option').map((o) => o.attributes('value'))
-  expect(options).toEqual(['claude/cc-max-20x', 'claude/cc-max-5x', 'claude/cc-Team Premium'])
+  expect(options).toEqual([
+    'claude/cc-max-20x',
+    'claude/cc-max-5x',
+    'claude/cc-Pro',
+    'claude/cc-Team Premium',
+    'claude/cc-Team Standard',
+  ])
   await w.get('#field-plan select').setValue('claude/cc-Team Premium')
   expect((w.get('#field-plan select').element as HTMLSelectElement).value).toBe('claude/cc-Team Premium')
   expect(w.findComponent(stubs.ClaudeOAuthPanel).props('summary')?.plan).toBe('claude/cc-Team Premium')
@@ -360,7 +368,7 @@ test('complete JSON imports can reach review and partial imports retain missing-
     JSON.stringify({
       account: 'fixture@example.com',
       password: 'import-secret',
-      plan: 'claude/cc-pro',
+      plan: 'claude/cc-Pro',
       register_time: '2025-01-01',
       plan_start_time: '2026-01-01',
       plan_end_time: '2026-02-01',
@@ -417,7 +425,7 @@ test('existing accounts keep saved credentials and passwords without exposing or
   const w = setup({
     id: 'old',
     account: 'old@example.com',
-    plan: 'claude/cc-pro',
+    plan: 'claude/cc-Pro',
     register_location: 'US',
     register_time: '2025-01-01',
     plan_start_time: '2026-01-01',
@@ -525,7 +533,7 @@ test('an unsaved new proxy blocks advancing even when the saved credential alrea
   const w = setup({
     id: 'old',
     account: 'old@example.com',
-    plan: 'claude/cc-pro',
+    plan: 'claude/cc-Pro',
     register_location: 'US',
     register_time: '2025-01-01',
     plan_start_time: '2026-01-01',
@@ -561,7 +569,7 @@ test('saved credential errors return to reauthorization while retaining business
   const w = setup({
     id: 'old',
     account: 'old@example.com',
-    plan: 'claude/cc-pro',
+    plan: 'claude/cc-Pro',
     register_location: 'US',
     register_time: '2025-01-01',
     plan_start_time: '2026-01-01',
@@ -627,7 +635,7 @@ function linkedAccount(overrides: Partial<Account> = {}): Account {
   return {
     id: 'acc-1',
     account: 'old@example.com',
-    plan: 'claude/cc-pro',
+    plan: 'claude/cc-Pro',
     register_location: 'US',
     register_time: '2025-01-01',
     plan_start_time: '2026-01-01',

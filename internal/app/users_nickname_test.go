@@ -69,7 +69,7 @@ func TestAccountCreateBindsCurrentUserAsCreator(t *testing.T) {
 		t.Fatalf("set admin nickname=%d", res.StatusCode)
 	}
 
-	res := admin.do(http.MethodPost, "/api/v1/accounts", `{"account":"creator@example.test","plan":"claude/cc-pro"}`)
+	res := admin.do(http.MethodPost, "/api/v1/accounts", `{"account":"creator@example.test","plan":"claude/cc-Pro"}`)
 	if res.StatusCode != http.StatusCreated {
 		t.Fatalf("create account=%d", res.StatusCode)
 	}

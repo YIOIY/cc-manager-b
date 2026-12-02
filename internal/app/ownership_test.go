@@ -45,7 +45,7 @@ func TestOwnershipScopesAccountsProxiesJobsDashboard(t *testing.T) {
 	proxyB := createOwnedProxy(t, opsB, "proxy-b")
 	accA := createOwnedAccount(t, opsA, "a@example.test", proxyA)
 	accB := createOwnedAccount(t, opsB, "b@example.test", proxyB)
-	if _, err := a.DB.Exec(`INSERT INTO accounts(id,account,plan,created_at,updated_at,created_by_user_id) VALUES('orphan','orphan@example.test','claude/cc-pro',?,?,?)`, now(), now(), ""); err != nil {
+	if _, err := a.DB.Exec(`INSERT INTO accounts(id,account,plan,created_at,updated_at,created_by_user_id) VALUES('orphan','orphan@example.test','claude/cc-Pro',?,?,?)`, now(), now(), ""); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := a.DB.Exec(`INSERT INTO jobs(id,kind,state,account_id,created_at,updated_at) VALUES('job-a','account.submit','succeeded',?,?,?)`, accA, now(), now()); err != nil {
@@ -72,7 +72,7 @@ func TestOwnershipScopesAccountsProxiesJobsDashboard(t *testing.T) {
 	if res := opsA.do(http.MethodPatch, "/api/v1/accounts/"+accA, `{"plan":"claude/cc-max-5x","expected_version":1}`); res.StatusCode != http.StatusOK {
 		t.Fatalf("owner patch=%d", res.StatusCode)
 	}
-	assertEnvelope(t, admin.do(http.MethodPatch, "/api/v1/accounts/"+accA, `{"plan":"claude/cc-pro","expected_version":2}`), http.StatusForbidden, "PERMISSION_DENIED")
+	assertEnvelope(t, admin.do(http.MethodPatch, "/api/v1/accounts/"+accA, `{"plan":"claude/cc-Pro","expected_version":2}`), http.StatusForbidden, "PERMISSION_DENIED")
 	if res := admin.do(http.MethodGet, "/api/v1/accounts/"+accA, ""); res.StatusCode != http.StatusOK {
 		t.Fatalf("admin get other=%d", res.StatusCode)
 	}
@@ -234,7 +234,7 @@ func TestImportCommitWithProxyDoesNotDeadlock(t *testing.T) {
 
 	done := make(chan int, 1)
 	go func() {
-		content := `[{"account":"imp-own@example.test","plan":"claude/cc-pro","proxy_id":"` + proxyA + `"}]`
+		content := `[{"account":"imp-own@example.test","plan":"claude/cc-Pro","proxy_id":"` + proxyA + `"}]`
 		body, _ := json.Marshal(map[string]any{"format": "accounts", "content": content})
 		preview := opsA.do(http.MethodPost, "/api/v1/imports/preview", string(body))
 		var env struct {
@@ -259,7 +259,7 @@ func TestImportCommitWithProxyDoesNotDeadlock(t *testing.T) {
 		t.Fatal("import commit deadlocked on proxy ownership check")
 	}
 
-	content := `[{"account":"imp-foreign@example.test","plan":"claude/cc-pro","proxy_id":"` + proxyB + `"}]`
+	content := `[{"account":"imp-foreign@example.test","plan":"claude/cc-Pro","proxy_id":"` + proxyB + `"}]`
 	body, _ := json.Marshal(map[string]any{"format": "accounts", "content": content})
 	preview := opsA.do(http.MethodPost, "/api/v1/imports/preview", string(body))
 	var env struct {
@@ -486,7 +486,7 @@ func TestAdminAssignAccountAndProxy(t *testing.T) {
 	_ = jsonDecode(opsA.do(http.MethodGet, "/api/v1/auth/session", ""), &meA)
 	_ = jsonDecode(opsB.do(http.MethodGet, "/api/v1/auth/session", ""), &meB)
 
-	if _, err := a.DB.Exec(`INSERT INTO accounts(id,account,plan,created_at,updated_at,created_by_user_id) VALUES('assign-acc','assign@example.test','claude/cc-pro',?,?,?)`, now(), now(), ""); err != nil {
+	if _, err := a.DB.Exec(`INSERT INTO accounts(id,account,plan,created_at,updated_at,created_by_user_id) VALUES('assign-acc','assign@example.test','claude/cc-Pro',?,?,?)`, now(), now(), ""); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := a.DB.Exec(`INSERT INTO proxies(id,name,scheme,host,port,enabled,created_at,updated_at,created_by_user_id) VALUES('assign-proxy','assign-p','http','127.0.0.1',1080,1,?,?,?)`, now(), now(), ""); err != nil {
@@ -644,7 +644,7 @@ func createOwnedProxy(t *testing.T, c *testClient, name string) string {
 
 func createOwnedAccount(t *testing.T, c *testClient, email, proxyID string) string {
 	t.Helper()
-	body := map[string]any{"account": email, "plan": "claude/cc-pro"}
+	body := map[string]any{"account": email, "plan": "claude/cc-Pro"}
 	if proxyID != "" {
 		body["proxy_id"] = proxyID
 	}

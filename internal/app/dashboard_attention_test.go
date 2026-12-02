@@ -59,7 +59,7 @@ func TestDashboardAttentionOrdersAndCounts(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A never-onboarded local draft expiring tomorrow must not appear.
-	if _, err := a.DB.Exec(`INSERT INTO accounts(id,account,plan,plan_end_time,created_at,updated_at) VALUES('draft','draft@example.test','claude/cc-pro',?,?,?)`, time.Now().AddDate(0, 0, 1).Format("2006-01-02"), now(), now()); err != nil {
+	if _, err := a.DB.Exec(`INSERT INTO accounts(id,account,plan,plan_end_time,created_at,updated_at) VALUES('draft','draft@example.test','claude/cc-Pro',?,?,?)`, time.Now().AddDate(0, 0, 1).Format("2006-01-02"), now(), now()); err != nil {
 		t.Fatal(err)
 	}
 	items, counts, err := a.attentionItems(context.Background(), time.Now(), ownershipScope{Admin: true})

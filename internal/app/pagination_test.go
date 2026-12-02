@@ -76,7 +76,7 @@ func TestAccountsSupportServerSidePagingAndFilters(t *testing.T) {
 	defer a.Close()
 	for i := 0; i < 23; i++ {
 		id := "acc-" + string(rune('a'+i))
-		proxy, archived, plan := "", 0, "claude/cc-pro"
+		proxy, archived, plan := "", 0, "claude/cc-Pro"
 		if i%2 == 0 {
 			proxy = "proxy-1"
 		}

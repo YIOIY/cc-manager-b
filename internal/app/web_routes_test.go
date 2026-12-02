@@ -416,14 +416,14 @@ func TestConnectionModelsListsClaudePlans(t *testing.T) {
 	if stub.modelHits.Load() != 1 {
 		t.Fatalf("upstream hits=%d", stub.modelHits.Load())
 	}
-	if len(out.Data) != 3 {
-		t.Fatalf("plans=%+v, want 3 claude model_name values", out.Data)
+	if len(out.Data) != 5 {
+		t.Fatalf("plans=%+v, want 5 claude model_name values", out.Data)
 	}
 	if out.Data[0].Value != "claude/cc-max-20x" || out.Data[0].Label != out.Data[0].Value {
 		t.Fatalf("first=%+v", out.Data[0])
 	}
-	if out.Data[2].Value != "claude/cc-Team Premium" {
-		t.Fatalf("team=%+v", out.Data[2])
+	if out.Data[2].Value != "claude/cc-Pro" || out.Data[3].Value != "claude/cc-Team Premium" || out.Data[4].Value != "claude/cc-Team Standard" {
+		t.Fatalf("plans=%+v", out.Data[2:])
 	}
 	assertEnvelope(t, admin.do(http.MethodGet, "/api/v1/platform-connections/missing/models", ""), http.StatusNotFound, "NOT_FOUND")
 	stub.mu.Lock()
@@ -431,7 +431,7 @@ func TestConnectionModelsListsClaudePlans(t *testing.T) {
 	stub.mu.Unlock()
 	res = admin.do(http.MethodGet, "/api/v1/platform-connections/conn/models", "")
 	_ = jsonDecode(res, &out)
-	if res.StatusCode != http.StatusOK || len(out.Data) != 3 || out.Data[0].Value != "claude/cc-max-20x" || out.Data[1].Value != "claude/cc-max-5x" || out.Data[2].Value != "claude/cc-Team Premium" {
+	if res.StatusCode != http.StatusOK || len(out.Data) != 5 || out.Data[0].Value != "claude/cc-max-20x" || out.Data[1].Value != "claude/cc-max-5x" || out.Data[2].Value != "claude/cc-Pro" || out.Data[3].Value != "claude/cc-Team Premium" || out.Data[4].Value != "claude/cc-Team Standard" {
 		t.Fatalf("upstream failure fallback=%+v status=%d", out.Data, res.StatusCode)
 	}
 	if _, err := a.DB.Exec(`UPDATE platform_connections SET web_username='' WHERE id='conn'`); err != nil {
@@ -440,7 +440,7 @@ func TestConnectionModelsListsClaudePlans(t *testing.T) {
 	a.dropWebClient("conn")
 	res = admin.do(http.MethodGet, "/api/v1/platform-connections/conn/models", "")
 	_ = jsonDecode(res, &out)
-	if res.StatusCode != http.StatusOK || len(out.Data) != 3 || out.Data[2].Value != "claude/cc-Team Premium" {
+	if res.StatusCode != http.StatusOK || len(out.Data) != 5 || out.Data[2].Value != "claude/cc-Pro" || out.Data[3].Value != "claude/cc-Team Premium" || out.Data[4].Value != "claude/cc-Team Standard" {
 		t.Fatalf("web-not-configured fallback=%+v status=%d", out.Data, res.StatusCode)
 	}
 }

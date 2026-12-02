@@ -57,7 +57,7 @@ func TestMetricsBackoffCountsSinceLastSuccessAndConnectionEdit(t *testing.T) {
 func linkFixtureAccount(t *testing.T, a *App) {
 	t.Helper()
 	stamp := now()
-	if _, err := a.DB.Exec(`INSERT INTO accounts(id,account,plan,created_at,updated_at) VALUES('acc-m','m@example.test','claude/cc-pro',?,?)`, stamp, stamp); err != nil {
+	if _, err := a.DB.Exec(`INSERT INTO accounts(id,account,plan,created_at,updated_at) VALUES('acc-m','m@example.test','claude/cc-Pro',?,?)`, stamp, stamp); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := a.DB.Exec(`INSERT INTO platform_links(id,account_id,connection_id,upstream_id,ingestion_state,created_at,updated_at) VALUES('l-m','acc-m','conn','385753','accepted',?,?)`, stamp, stamp); err != nil {

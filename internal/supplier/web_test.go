@@ -199,7 +199,7 @@ func (s *consoleStub) handle(w http.ResponseWriter, r *http.Request) {
 				fmt.Fprint(w, s.modelsBody)
 				return
 			}
-			fmt.Fprint(w, `{"list":[{"bill_name":"claude/cc-max-20x","id":624,"label":"claude/cc-max-20x-claude","model_name":"claude/cc-max-20x","provider":"claude","tip":"请正确选择 claude 套餐","value":"claude/cc-max-20x-claude"},{"bill_name":"claude/cc-max-5x","id":762,"label":"claude/cc-max-5x-claude","model_name":"claude/cc-max-5x","provider":"claude","tip":"","value":"claude/cc-max-5x-claude"},{"bill_name":"claude/cc-Team Premium","id":764,"label":"claude/cc-Team Premium-claude","model_name":"claude/cc-Team Premium","provider":"claude","tip":"","value":"claude/cc-Team Premium-claude"},{"bill_name":"other","id":1,"label":"other-gpt","model_name":"other","provider":"openai","value":"other-gpt"},{"bill_name":"","id":2,"label":"empty","model_name":"","provider":"claude","value":"empty-claude"}]}`)
+			fmt.Fprint(w, `{"list":[{"bill_name":"claude/cc-max-20x","id":624,"label":"claude/cc-max-20x-claude","model_name":"claude/cc-max-20x","provider":"claude","tip":"请正确选择 claude 套餐","value":"claude/cc-max-20x-claude"},{"bill_name":"claude/cc-max-5x","id":762,"label":"claude/cc-max-5x-claude","model_name":"claude/cc-max-5x","provider":"claude","tip":"","value":"claude/cc-max-5x-claude"},{"bill_name":"claude/cc-Pro","id":784,"label":"claude/cc-Pro-claude","model_name":"claude/cc-Pro","provider":"claude","tip":"","value":"claude/cc-Pro-claude"},{"bill_name":"claude/cc-Team Premium","id":786,"label":"claude/cc-Team Premium-claude","model_name":"claude/cc-Team Premium","provider":"claude","tip":"","value":"claude/cc-Team Premium-claude"},{"bill_name":"claude/cc-Team Standard","id":785,"label":"claude/cc-Team Standard-claude","model_name":"claude/cc-Team Standard","provider":"claude","tip":"","value":"claude/cc-Team Standard-claude"},{"bill_name":"other","id":1,"label":"other-gpt","model_name":"other","provider":"openai","value":"other-gpt"},{"bill_name":"","id":2,"label":"empty","model_name":"","provider":"claude","value":"empty-claude"}]}`)
 		default:
 			w.WriteHeader(404)
 			fmt.Fprint(w, `{"detail":"not found"}`)
@@ -395,17 +395,17 @@ func TestWebClientListModels(t *testing.T) {
 	if stub.modelHits.Load() != 1 {
 		t.Fatalf("model hits=%d", stub.modelHits.Load())
 	}
-	if len(models) != 4 {
-		t.Fatalf("models=%d want 4 (empty model_name dropped): %+v", len(models), models)
+	if len(models) != 6 {
+		t.Fatalf("models=%d want 6 (empty model_name dropped): %+v", len(models), models)
 	}
 	if models[0].ModelName != "claude/cc-max-20x" || models[0].Provider != "claude" || models[0].Tip == "" {
 		t.Fatalf("first=%+v", models[0])
 	}
-	if models[2].ModelName != "claude/cc-Team Premium" {
-		t.Fatalf("team=%+v", models[2])
+	if models[2].ModelName != "claude/cc-Pro" || models[3].ModelName != "claude/cc-Team Premium" || models[4].ModelName != "claude/cc-Team Standard" {
+		t.Fatalf("plans=%+v", models[2:5])
 	}
-	if models[3].Provider != "openai" {
-		t.Fatalf("openai entry=%+v", models[3])
+	if models[5].Provider != "openai" {
+		t.Fatalf("openai entry=%+v", models[5])
 	}
 	stub.modelsBody = `{not-json`
 	if _, err = c.ListModels(context.Background()); err == nil {

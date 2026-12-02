@@ -17,7 +17,7 @@ func TestAccountListPrefersPlatformAidOverDeliveryID(t *testing.T) {
 		sql  string
 		args []any
 	}{
-		{`INSERT INTO accounts(id,account,plan,created_at,updated_at) VALUES('acc','sync@example.test','claude/cc-pro',?,?)`, []any{stamp, stamp}},
+		{`INSERT INTO accounts(id,account,plan,created_at,updated_at) VALUES('acc','sync@example.test','claude/cc-Pro',?,?)`, []any{stamp, stamp}},
 		{`INSERT INTO platform_connections(id,name,base_url,timezone,enabled,created_at,updated_at) VALUES('conn','c','https://example.com','Asia/Shanghai',1,?,?)`, []any{stamp, stamp}},
 		// Web sync already recorded the real platform account id on the link.
 		{`INSERT INTO platform_links(id,account_id,connection_id,upstream_id,upstream_aid,runtime_status,ingestion_state,created_at,updated_at) VALUES('l1','acc','conn','428802','20204','sync_failed','accepted',?,?)`, []any{stamp, stamp}},

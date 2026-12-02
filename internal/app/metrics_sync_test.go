@@ -35,7 +35,7 @@ func TestSyncPlatformConnectionStoresSnapshotsAndRunState(t *testing.T) {
 		t.Fatal(err)
 	}
 	stamp := now()
-	if _, err := a.DB.Exec(`INSERT INTO accounts(id,account,plan,created_at,updated_at) VALUES('acc','a@example.test','claude/cc-pro',?,?)`, stamp, stamp); err != nil {
+	if _, err := a.DB.Exec(`INSERT INTO accounts(id,account,plan,created_at,updated_at) VALUES('acc','a@example.test','claude/cc-Pro',?,?)`, stamp, stamp); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := a.DB.Exec(`INSERT INTO platform_links(id,account_id,connection_id,upstream_id,ingestion_state,created_at,updated_at) VALUES('link','acc','conn','12345','accepted',?,?)`, stamp, stamp); err != nil {
@@ -95,7 +95,7 @@ func TestImportCommitIsAtomic(t *testing.T) {
 	if _, err := a.DB.Exec(`INSERT INTO accounts(id,account,created_at,updated_at) VALUES('existing','dup@example.test',?,?)`, stamp, stamp); err != nil {
 		t.Fatal(err)
 	}
-	body, _ := json.Marshal(map[string]any{"format": "accounts", "content": `[{"account":"fresh@example.test","plan":"claude/cc-pro"},{"account":"dup@example.test","plan":"claude/cc-pro"}]`})
+	body, _ := json.Marshal(map[string]any{"format": "accounts", "content": `[{"account":"fresh@example.test","plan":"claude/cc-Pro"},{"account":"dup@example.test","plan":"claude/cc-Pro"}]`})
 	preview := httptest.NewRecorder()
 	a.importPreview(preview, httptest.NewRequest(http.MethodPost, "/imports/preview", strings.NewReader(string(body))))
 	var result struct {
