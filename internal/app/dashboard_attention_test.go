@@ -20,9 +20,14 @@ func TestDashboardAttentionOrdersAndCounts(t *testing.T) {
 	a, stub, admin := routesFixture(t)
 	loc, _ := time.LoadLocation("Asia/Shanghai")
 	in10 := time.Now().In(loc).AddDate(0, 0, 10).Format("2006-01-02")
+	// Keep the profile-diff account outside the expiring window so it only
+	// appears under profile_diff (absolute dates like 2027-01-01 age into the
+	// 30-day window as the calendar moves).
+	diffEnd := time.Now().In(loc).AddDate(0, 0, attentionExpiringDays+45).Format("2006-01-02")
 	// The fixture profile ends 2026-12-10, inside the 30-day window; push
 	// every account that is not meant to expire far out.
-	far := map[string]any{"plan_end_time": "2027-03-01"}
+	farEnd := time.Now().In(loc).AddDate(0, 0, attentionExpiringDays+90).Format("2006-01-02")
+	far := map[string]any{"plan_end_time": farEnd}
 	insertLocalAccount(t, a, "acc-diff", "diff@example.test")
 	stub.setAccounts(
 		remoteAccount(428802, "one@example.test", "using", "2026-11-11 19:36", fixtureUsage(35209959, 0.05), far),
@@ -31,7 +36,7 @@ func TestDashboardAttentionOrdersAndCounts(t *testing.T) {
 		remoteAccount(500001, "crit@example.test", "using", "2026-11-09 00:00", fixtureUsage(1, 0.97), far),
 		remoteAccount(500002, "exp@example.test", "using", "2026-11-09 00:00", nil, map[string]any{"plan_end_time": in10}),
 		remoteAccount(500003, "gone@example.test", "using", "2026-11-09 00:00", nil, far),
-		remoteAccount(500004, "diff@example.test", "using", "2026-11-09 00:00", nil, map[string]any{"plan_end_time": "2027-01-01"}),
+		remoteAccount(500004, "diff@example.test", "using", "2026-11-09 00:00", nil, map[string]any{"plan_end_time": diffEnd}),
 	)
 	if err := a.syncWebAccounts(context.Background(), "conn"); err != nil {
 		t.Fatal(err)
@@ -43,14 +48,14 @@ func TestDashboardAttentionOrdersAndCounts(t *testing.T) {
 		remoteAccount(385753, "banned@example.test", "ban", "2026-11-05 01:57", nil, far),
 		remoteAccount(500001, "crit@example.test", "using", "2026-11-09 00:00", fixtureUsage(1, 0.97), far),
 		remoteAccount(500002, "exp@example.test", "using", "2026-11-09 00:00", nil, map[string]any{"plan_end_time": in10}),
-		remoteAccount(500004, "diff@example.test", "using", "2026-11-09 00:00", nil, map[string]any{"plan_end_time": "2027-01-01"}),
+		remoteAccount(500004, "diff@example.test", "using", "2026-11-09 00:00", nil, map[string]any{"plan_end_time": diffEnd}),
 	)
 	if err := a.syncWebAccounts(context.Background(), "conn"); err != nil {
 		t.Fatal(err)
 	}
 	// routesFixture created these locals with the 2026-12-10 fixture date;
 	// align them with the far remote date so only "diff" differs.
-	if _, err := a.DB.Exec(`UPDATE accounts SET plan_end_time='2027-03-01' WHERE account IN ('one@example.test','hot@example.test','banned@example.test','crit@example.test','gone@example.test')`); err != nil {
+	if _, err := a.DB.Exec(`UPDATE accounts SET plan_end_time=? WHERE account IN ('one@example.test','hot@example.test','banned@example.test','crit@example.test','gone@example.test')`, farEnd); err != nil {
 		t.Fatal(err)
 	}
 	// A never-onboarded local draft expiring tomorrow must not appear.
