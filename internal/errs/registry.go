@@ -115,7 +115,7 @@ func init() {
 		Def{Code: "ROLE_EXISTS", Category: CategoryConflict, Status: 409, Action: ActionNone, Message: "角色名称已存在", MessageEN: "Role name already exists", Doc: "唯一约束冲突"},
 		Def{Code: "USER_EXISTS", Category: CategoryConflict, Status: 409, Action: ActionNone, Message: "账号已存在", MessageEN: "User already exists", Doc: "唯一约束冲突"},
 		Def{Code: "ACCOUNT_DATES_REQUIRED", Category: CategoryValidation, Action: ActionFixInput, Message: "缺少注册日期或套餐日期", MessageEN: "Registration date or plan dates are required", Doc: "预检"},
-		Def{Code: "REGISTER_LOCATION_INVALID", Category: CategoryValidation, Action: ActionFixInput, Message: "注册地区需为美国（US）", MessageEN: "Registration region must be United States (US)", Doc: "预检"},
+		Def{Code: "REGISTER_LOCATION_INVALID", Category: CategoryValidation, Action: ActionFixInput, Message: "注册地区不在可选范围内", MessageEN: "Registration region is not in the allowed list", Doc: "预检"},
 		Def{Code: "REGISTER_TIME_INVALID", Category: CategoryValidation, Action: ActionFixInput, Message: "注册日期格式不正确", MessageEN: "Registration date format is invalid", Doc: "预检"},
 		Def{Code: "PLAN_START_TIME_INVALID", Category: CategoryValidation, Action: ActionFixInput, Message: "套餐开始日期格式不正确", MessageEN: "Plan start date format is invalid", Doc: "预检"},
 		Def{Code: "PLAN_END_TIME_INVALID", Category: CategoryValidation, Action: ActionFixInput, Message: "套餐结束日期格式不正确", MessageEN: "Plan end date format is invalid", Doc: "预检"},

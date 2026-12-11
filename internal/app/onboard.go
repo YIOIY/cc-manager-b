@@ -181,6 +181,9 @@ func validateOnboardInput(req *onboardInput) *apiError {
 	if req.connectionID == "" {
 		f.Required("platform_connection_id")
 	}
+	if registerLocationNeedsCustomProxy(str(in, "register_location")) && req.proxyID == "" && authProxyURL(req.auth) == "" {
+		f.Required("proxy_id")
+	}
 	if e := f.Err(); e != nil {
 		return e
 	}

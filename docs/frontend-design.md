@@ -135,7 +135,7 @@
 | `plan` | 套餐选择 | 是 | 仅展示平台已授权套餐；已知值为 `claude/cc-max-20x`、`claude/cc-max-5x`、`claude/cc-Pro` |
 | `account` | 文本框 | 是 | 非空、不含空白字符；首版面向邮箱但不擅自假设平台只接受邮箱 |
 | `password` | 密码框 | 是 | 非空；编辑时不填写就从PATCH中省略，保持原密码；不能把空字符串发送给后端当“不修改” |
-| `register_location` | 地区选择 | 是 | 当前已知仅 `US`；未来从后端能力配置读取 |
+| `register_location` | 地区选择（置于代理之前） | 是 | 可选：US/VN/SG/GB/MY/DE/ID/HK/ZA/PH/CA/KR/FR/JP/TW/PT/AU/IT/NL/BR/NZ/PK/IN/ES/DK/NP/IL/EG/FI/AE/PE/KH/KE/GE/TH/MX/LT/IE/NG。US 自定义代理可选；非 US 须自备代理 |
 | `register_time` | 日期选择 | 是 | `YYYY-MM-DD`，按日期原样传输，不转为 UTC 时间戳 |
 | `plan_start_time` | 日期选择 | 是 | `YYYY-MM-DD` |
 | `plan_end_time` | 日期选择 | 是 | `YYYY-MM-DD`；不早于开始日期；已过期显示阻断预检问题 |

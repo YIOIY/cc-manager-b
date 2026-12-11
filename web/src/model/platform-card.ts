@@ -49,19 +49,11 @@ export function usageStale(observedAt: string | null | undefined, now: Date = ne
   return now.getTime() - observed > USAGE_STALE_MS
 }
 
-const locationKeys: Record<string, string> = {
-  US: 'model.platformCard.locations.US',
-  CN: 'model.platformCard.locations.CN',
-  GB: 'model.platformCard.locations.GB',
-  SG: 'model.platformCard.locations.SG',
-  HK: 'model.platformCard.locations.HK',
-  TW: 'model.platformCard.locations.TW',
-}
-
 export function locationLabel(code: string | null | undefined): string {
   if (!code) return '—'
-  const key = locationKeys[code]
-  return key ? t(key) : code
+  const key = `model.platformCard.locations.${code}`
+  const localized = t(key)
+  return localized !== key ? localized : code
 }
 
 const paymentKeys: Record<string, string> = {

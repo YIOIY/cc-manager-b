@@ -31,6 +31,7 @@ import { randomId } from '../utils/id'
 import type { Account, OnboardResult, ReauthorizeResult, ConnectionOption, ProxyOption } from '../types/api'
 import { deliveryState } from '../account-workflow'
 import { normalizeAccountTag } from '../model/platform-card'
+import { registerLocationNeedsCustomProxy } from '../model/register-location'
 import { useSession } from './useSession'
 
 export interface AccountOnboardingProps {
@@ -122,17 +123,23 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
     props.connections.some((c) => c.id === edit.value.platform_connection_id && c.enabled),
   )
   const poolProxyReady = computed(() => availableProxies.value.some((p) => p.id === edit.value.proxy_id && p.enabled))
+  const locationNeedsCustomProxy = computed(() => registerLocationNeedsCustomProxy(edit.value.register_location))
   const canReuseCredentialFields = computed(() => linkedReauth.value && !!edit.value.credentials_configured)
   const savedProxyAccountId = computed(() =>
     canReuseCredentialFields.value && !edit.value.proxy_id ? edit.value.id : undefined,
   )
-  const proxyReady = computed(
-    () =>
-      !proxyPending.value &&
-      (poolProxyReady.value ||
-        (!edit.value.proxy_id &&
-          (savedCredentials.value || canReuseCredentialFields.value || !!edit.value.credential_proxy_url))),
-  )
+  const proxyReady = computed(() => {
+    if (proxyPending.value) return false
+    if (poolProxyReady.value) return true
+    if (
+      !edit.value.proxy_id &&
+      (savedCredentials.value || canReuseCredentialFields.value || !!edit.value.credential_proxy_url)
+    ) {
+      return true
+    }
+    // US: custom proxy optional; platform auto-assigns when empty.
+    return !locationNeedsCustomProxy.value && !edit.value.proxy_id
+  })
   const selectedConnectionName = computed(
     () =>
       props.connections.find((c) => c.id === edit.value.platform_connection_id)?.name ||
@@ -656,8 +663,16 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
       void jumpTo(fieldAnchors.connection)
       return false
     }
+    // Reauth only refreshes credentials; region is not editable or required there.
+    if (!linkedReauth.value && !edit.value.register_location) {
+      fieldErrors.value.register_location = t('onboard.errors.selectRegion')
+      void jumpTo(fieldAnchors.registerLocation)
+      return false
+    }
     if (!proxyReady.value) {
-      fieldErrors.value.proxy_id = t('onboard.errors.selectProxy')
+      fieldErrors.value.proxy_id = locationNeedsCustomProxy.value
+        ? t('onboard.errors.selectProxyRequired')
+        : t('onboard.errors.selectProxy')
       void jumpTo(fieldAnchors.proxy)
       return false
     }
@@ -997,8 +1012,12 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
     if (savedCredentials.value || source.value === 'import' || source.value === 'manual') return null
     if (!connectionReady.value)
       return { text: t('onboard.oauthBlocker.selectPlatform'), anchor: fieldAnchors.connection }
+    // Onboard only: reauth keeps the existing region and does not require it here.
+    if (!linkedReauth.value && !edit.value.register_location)
+      return { text: t('onboard.oauthBlocker.selectRegion'), anchor: fieldAnchors.registerLocation }
     if (proxyPending.value) return { text: t('onboard.oauthBlocker.proxyPending'), anchor: fieldAnchors.proxy }
-    if (!poolProxyReady.value && !savedProxyAccountId.value)
+    // US may proceed without a pool proxy; non-US must pick one (or reuse saved binding).
+    if (locationNeedsCustomProxy.value && !poolProxyReady.value && !savedProxyAccountId.value)
       return { text: t('onboard.oauthBlocker.selectProxy'), anchor: fieldAnchors.proxy }
     return null
   })
@@ -1164,6 +1183,8 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
     connected,
     connectionReady,
     poolProxyReady,
+    proxyReady,
+    locationNeedsCustomProxy,
     canReuseCredentialFields,
     savedProxyAccountId,
     selectedConnectionName,

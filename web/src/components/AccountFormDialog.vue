@@ -67,7 +67,36 @@
             }}
           </div>
         </el-form-item>
-        <el-form-item :id="fieldAnchors.proxy" :label="t('onboard.proxyLabel')" :error="fieldErrors.proxy_id">
+        <el-form-item
+          :id="fieldAnchors.registerLocation"
+          :label="t('onboard.regionLabel')"
+          required
+          :error="fieldErrors.register_location"
+        >
+          <el-select
+            v-model="edit.register_location"
+            filterable
+            :disabled="busy || linkedReauth"
+            :placeholder="t('onboard.selectRegion')"
+            :aria-label="t('onboard.regionAria')"
+          >
+            <el-option
+              v-for="code in registerLocations"
+              :key="code"
+              :label="`${locationLabel(code)} (${code})`"
+              :value="code"
+            />
+          </el-select>
+          <div class="field-hint">
+            {{ locationNeedsCustomProxy ? t('onboard.hintRegionCustomProxy') : t('onboard.hintRegionUS') }}
+          </div>
+        </el-form-item>
+        <el-form-item
+          :id="fieldAnchors.proxy"
+          :label="t('onboard.proxyLabel')"
+          :required="locationNeedsCustomProxy"
+          :error="fieldErrors.proxy_id"
+        >
           <OnboardingProxyPicker
             v-if="modelValue"
             :model-value="edit.proxy_id"
@@ -80,6 +109,9 @@
             @pending="proxyPending = $event"
           />
           <div v-if="savedCredentials && !edit.proxy_id" class="field-hint">{{ t('onboard.hintProxySaved') }}</div>
+          <div v-else-if="!edit.proxy_id" class="field-hint">
+            {{ locationNeedsCustomProxy ? t('onboard.hintProxyRequiredOther') : t('onboard.hintProxyOptionalUS') }}
+          </div>
           <div v-if="edit.proxy_id && connected && !(linkedReauth && savedCredentials)" class="field-hint">
             {{ t('onboard.hintProxyChange') }}
           </div>
@@ -147,9 +179,7 @@
             :email="edit.account"
             :session-id="oauthSessionId"
             @session="setOAuthSession"
-            :disabled="
-              saving || proxyBusy || proxyPending || !connectionReady || (!poolProxyReady && !savedProxyAccountId)
-            "
+            :disabled="saving || proxyBusy || !connectionReady || !proxyReady"
             :summary="oauthSummary"
             @started="onAuthorizationStarted"
             @busy="oauthBusy = $event"
@@ -434,7 +464,13 @@
             <dt>{{ t('onboard.factRegister') }}</dt>
             <dd>{{ edit.register_time || t('onboard.pendingFill') }} · {{ knownSource('register_time') }}</dd>
             <dt>{{ t('onboard.factRegion') }}</dt>
-            <dd>{{ edit.register_location === 'US' ? t('onboard.usSupported') : edit.register_location }}</dd>
+            <dd>
+              {{
+                edit.register_location
+                  ? `${locationLabel(edit.register_location)} (${edit.register_location})`
+                  : t('onboard.pendingFill')
+              }}
+            </dd>
             <dt>{{ t('onboard.factPlatform') }}</dt>
             <dd>{{ selectedConnectionName }}</dd>
             <dt>{{ t('onboard.factProxy') }}</dt>
@@ -529,7 +565,13 @@
             <dt>{{ t('onboard.factRegister') }}</dt>
             <dd>{{ edit.register_time }}</dd>
             <dt>{{ t('onboard.factRegion') }}</dt>
-            <dd>{{ edit.register_location === 'US' ? t('onboard.usOnly') : edit.register_location }}</dd>
+            <dd>
+              {{
+                edit.register_location
+                  ? `${locationLabel(edit.register_location)} (${edit.register_location})`
+                  : t('onboard.pendingFill')
+              }}
+            </dd>
           </template>
           <dt>{{ t('onboard.factPlatform') }}</dt>
           <dd>{{ linkedReauth ? linkedConnectionName : selectedConnectionName }}</dd>
@@ -610,6 +652,10 @@ import AccountCompletionChecklist from './AccountCompletionChecklist.vue'
 import OnboardingProxyPicker from './OnboardingProxyPicker.vue'
 import AccountOptionalFields from './AccountOptionalFields.vue'
 import ErrorNotice from './ErrorNotice.vue'
+import { locationLabel } from '../model/platform-card'
+import { REGISTER_LOCATIONS } from '../model/register-location'
+
+const registerLocations = REGISTER_LOCATIONS
 const props = defineProps<AccountOnboardingProps>()
 const emit = defineEmits<{
   'update:modelValue': [value: boolean]
@@ -652,7 +698,8 @@ const {
   savedCredentials,
   connected,
   connectionReady,
-  poolProxyReady,
+  proxyReady,
+  locationNeedsCustomProxy,
   canReuseCredentialFields,
   savedProxyAccountId,
   selectedConnectionName,

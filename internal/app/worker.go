@@ -230,11 +230,13 @@ func (a *App) runOne(ctx context.Context) {
 		}
 		// Only legacy credentials without a proxy may establish a binding here.
 		auth["proxy_url"] = proxyURL
-	} else if url, _ := auth["proxy_url"].(string); strings.TrimSpace(url) == "" {
-		// Pool binding was cleared (e.g. shared-proxy unbind on assign) and
-		// credentials no longer carry a proxy_url — block until rebound.
-		failed("PROXY_REQUIRED")
-		return
+	} else if authProxyURL(auth) == "" {
+		// US accounts may omit a custom proxy; the platform assigns a US one.
+		// Every other region must bring its own proxy or the bind fails upstream.
+		if registerLocationNeedsCustomProxy(location) {
+			failed("PROXY_REQUIRED")
+			return
+		}
 	}
 	if e := a.loadDeviceAnchor(ctx, accountID, auth, nil); e != nil {
 		failed("CREDENTIAL_UNREADABLE")
@@ -648,7 +650,9 @@ func outcomeOf(err error) *errs.Error {
 	return e.WithCause(err)
 }
 
-var requiredAuth = []string{"access_token", "refresh_token", "last_refresh", "email", "account_uuid", "organization_uuid", "organization_name", "type", "expired", "proxy_url", "verification_status"}
+// proxy_url is optional for US (platform auto-assigns); non-US callers enforce
+// it via registerLocationNeedsCustomProxy + authProxyURL.
+var requiredAuth = []string{"access_token", "refresh_token", "last_refresh", "email", "account_uuid", "organization_uuid", "organization_name", "type", "expired", "verification_status"}
 
 // credentialSubmitError maps worker-side auth validation onto registered job
 // outcomes so the UI gets reauthorize / fix_input instead of an Adhoc retry.
@@ -700,7 +704,7 @@ func (a *App) preflight(accountID, connectionID string) map[string]any {
 	if !validPlan(plan) {
 		add("PLAN_REQUIRED", "error", "plan")
 	}
-	if location != supportedRegisterLocation {
+	if !validRegisterLocation(location) {
 		add("REGISTER_LOCATION_INVALID", "error", "register_location")
 	}
 	if registered == "" || start == "" || end == "" {
@@ -731,6 +735,7 @@ func (a *App) preflight(accountID, connectionID string) map[string]any {
 	if password == "" {
 		add("PASSWORD_REQUIRED", "error", "password")
 	}
+	var loadedAuth map[string]any
 	if credential == "{}" || credential == "" {
 		add("CREDENTIALS_REQUIRED", "error", "auth_json")
 	} else if a.keys != nil {
@@ -738,6 +743,7 @@ func (a *App) preflight(accountID, connectionID string) map[string]any {
 		if e != nil {
 			add("CREDENTIAL_UNREADABLE", "error", "auth_json")
 		} else {
+			loadedAuth = auth
 			for _, p := range validateAuthFields(auth) {
 				if p.Field == "auth_json.expired" {
 					// Same registered outcome as the submit worker so the
@@ -753,7 +759,12 @@ func (a *App) preflight(accountID, connectionID string) map[string]any {
 		if _, err := a.resolveProxyURL(proxy, ""); err != nil {
 			add("PROXY_REQUIRED", "error", "proxy_id")
 		}
+	} else if registerLocationNeedsCustomProxy(location) {
+		if authProxyURL(loadedAuth) == "" {
+			add("PROXY_REQUIRED", "error", "proxy_id")
+		}
 	} else if credential == "{}" || credential == "" {
+		// Preserve prior preflight signal when neither pool proxy nor credentials exist.
 		add("PROXY_REQUIRED", "error", "proxy_id")
 	}
 	var enabled int

@@ -105,7 +105,8 @@ func (a *App) accountReauthorize(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var lockedVersion int
-	if a.DB.QueryRowContext(ctx, `SELECT account,COALESCE(proxy_id,''),version FROM accounts WHERE id=? AND archived=0`, id).Scan(&accountEmail, &storedProxyID, &lockedVersion) != nil {
+	var registerLocation string
+	if a.DB.QueryRowContext(ctx, `SELECT account,COALESCE(proxy_id,''),COALESCE(register_location,''),version FROM accounts WHERE id=? AND archived=0`, id).Scan(&accountEmail, &storedProxyID, &registerLocation, &lockedVersion) != nil {
 		fail(w, http.StatusNotFound, "NOT_FOUND", "账号不存在")
 		return
 	}
@@ -184,9 +185,9 @@ func (a *App) accountReauthorize(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, errs.New(errs.CodeValidationFailed).WithFields(problems...))
 		return
 	}
-	if url, _ := auth["proxy_url"].(string); strings.TrimSpace(url) == "" {
+	if authProxyURL(auth) == "" && registerLocationNeedsCustomProxy(registerLocation) {
 		writeError(w, r, errs.New(errs.CodeValidationFailed).WithFields(errs.FieldError{
-			Field: "auth_json.proxy_url", Code: errs.FieldRequired, Message: "请选择代理或填写 proxy_url",
+			Field: "proxy_id", Code: errs.FieldRequired, Message: "非美国地区须自备自定义代理",
 		}))
 		return
 	}

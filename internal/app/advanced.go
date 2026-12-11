@@ -96,7 +96,7 @@ func (a *App) importPreview(w http.ResponseWriter, r *http.Request) {
 		if plan := str(m, "plan"); !validPlan(plan) {
 			add("PLAN_REQUIRED", "plan")
 		}
-		if location := str(m, "register_location"); location != "" && location != supportedRegisterLocation {
+		if location := str(m, "register_location"); location != "" && !validRegisterLocation(location) {
 			add("REGISTER_LOCATION_INVALID", "register_location")
 		}
 		for _, key := range []string{"register_time", "plan_start_time", "plan_end_time"} {

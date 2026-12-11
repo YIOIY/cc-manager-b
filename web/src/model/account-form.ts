@@ -4,6 +4,7 @@
 
 import { randomId } from '../utils/id'
 import { getLocale, t } from '../i18n'
+import { registerLocationNeedsCustomProxy } from './register-location'
 
 export interface CredentialPayload {
   id_token: string
@@ -134,7 +135,11 @@ export function keepsSavedCredential(edit: AccountForm): boolean {
 }
 
 function credentialMissing(edit: AccountForm, key: CredentialKey): boolean {
-  if (key === 'credential_proxy_url' && hasValue(edit.proxy_id)) return false
+  if (key === 'credential_proxy_url') {
+    if (hasValue(edit.proxy_id)) return false
+    // US may omit custom proxy; platform auto-assigns.
+    if (!registerLocationNeedsCustomProxy(edit.register_location)) return false
+  }
   return !hasValue(edit[key])
 }
 
@@ -238,8 +243,15 @@ export function buildCredential(
     if (!RFC3339_PATTERN.test(String(edit[key]))) throw new Error(t('model.accountForm.rfc3339', { field: key }))
   }
   const proxy = edit.proxy_id ? '' : String(edit.credential_proxy_url ?? '').trim()
-  if (!edit.proxy_id && (proxy || !options.reuseSavedFields) && !PROXY_URL_PATTERN.test(proxy))
+  if (!edit.proxy_id && proxy && !PROXY_URL_PATTERN.test(proxy)) throw new Error(t('model.accountForm.proxyUrl'))
+  if (
+    !edit.proxy_id &&
+    !proxy &&
+    !options.reuseSavedFields &&
+    registerLocationNeedsCustomProxy(edit.register_location)
+  ) {
     throw new Error(t('model.accountForm.proxyUrl'))
+  }
   // Leave empty when reusing sealed fields so the API can inherit; otherwise
   // mint once and write back so retries keep a stable idempotent payload.
   const parsed = parseDeviceIds(edit.claude_device_ids_text)
@@ -442,6 +454,7 @@ export const fieldAnchors = {
   planStart: 'field-plan-start',
   planEnd: 'field-plan-end',
   connection: 'field-connection',
+  registerLocation: 'field-register-location',
   proxy: 'field-proxy',
   deviceIds: 'field-device-ids',
   credentials: 'field-credentials',
@@ -529,6 +542,15 @@ export function completionChecklist(
       anchor: fieldAnchors.connection,
     },
     {
+      key: 'register_location',
+      label: t('model.accountForm.checklist.register_location'),
+      hint: hasValue(edit.register_location)
+        ? t('model.accountForm.checklist.regionPicked', { code: edit.register_location })
+        : t('model.accountForm.checklist.regionPick'),
+      done: hasValue(edit.register_location),
+      anchor: fieldAnchors.registerLocation,
+    },
+    {
       key: 'proxy',
       label: t('model.accountForm.checklist.proxy'),
       hint:
@@ -536,8 +558,14 @@ export function completionChecklist(
           ? t('model.accountForm.checklist.proxyPicked', { name: names.proxy })
           : !hasValue(edit.proxy_id) && hasValue(edit.credential_proxy_url)
             ? t('model.accountForm.checklist.proxyUrlFilled')
-            : t('model.accountForm.checklist.proxyPick'),
-      done: saved || hasValue(edit.proxy_id) || hasValue(edit.credential_proxy_url),
+            : !registerLocationNeedsCustomProxy(edit.register_location)
+              ? t('model.accountForm.checklist.proxyOptionalUS')
+              : t('model.accountForm.checklist.proxyPick'),
+      done:
+        saved ||
+        hasValue(edit.proxy_id) ||
+        hasValue(edit.credential_proxy_url) ||
+        !registerLocationNeedsCustomProxy(edit.register_location),
       anchor: fieldAnchors.proxy,
     },
   )

@@ -6,6 +6,23 @@ import (
 	"time"
 )
 
+func TestValidRegisterLocation(t *testing.T) {
+	for _, code := range []string{"US", "JP", "SG", "HK", "NG"} {
+		if !validRegisterLocation(code) {
+			t.Fatalf("expected %s supported", code)
+		}
+	}
+	if validRegisterLocation("XX") || validRegisterLocation("") {
+		t.Fatal("unexpected location accepted")
+	}
+	if registerLocationNeedsCustomProxy("US") {
+		t.Fatal("US should not require custom proxy")
+	}
+	if !registerLocationNeedsCustomProxy("JP") {
+		t.Fatal("JP should require custom proxy")
+	}
+}
+
 func TestOptionalFieldsValidation(t *testing.T) {
 	valid := map[string]any{"payment_method": "paypal", "register_device": "Mac", "balance": "100", "recharge_time": "2026-11-04", "warranty_period": "30", "tags": []any{"速刷coding"}, "remark": "test"}
 	if err := validOptionalMetadata(valid); err != nil {

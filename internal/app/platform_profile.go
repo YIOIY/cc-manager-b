@@ -80,6 +80,8 @@ func validateProfileChanges(changes map[string]string) *errs.Error {
 			problems.Required(k)
 		case profileDateFields[k] && val != "" && !validDate(val):
 			problems.Invalid(k, "日期格式应为 YYYY-MM-DD")
+		case k == "register_location" && val != "" && !validRegisterLocation(val):
+			problems.Add(k, errs.FieldUnsupportedValue, "注册地区不在可选范围内")
 		case k == "balance" && val != "":
 			if n, err := strconv.ParseFloat(val, 64); err != nil || n < 0 || n > 100 {
 				problems.Add(k, errs.FieldOutOfRange, "余额应在 0 到 100 之间")

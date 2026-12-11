@@ -132,7 +132,7 @@
 | `account` | string | 创建最小必填，不含空白；标识匹配按总体方案 |
 | `password` | string，write-only | 创建时可不填；PATCH省略保持，传非空字符串替换；显式空字符串返回422 |
 | `plan` | string或null | 配置允许的套餐；草稿建议填写（当前实现创建时非空）；`onboard`/预检/上号必填 |
-| `register_location` | string或null | 当前仅 `US`；草稿可空，`onboard`/上号必填且须为 `US` |
+| `register_location` | string或null | 可选码见 `supportedRegisterLocations`（US/VN/SG/…）；草稿可空，`onboard`/上号必填。US 可不填自定义代理（平台自动分配美区代理）；其他地区须自备自定义代理 |
 | `register_time` | date或null | 草稿可缺；如提供须为 `YYYY-MM-DD`。`onboard`/预检/上号三者日期均必填，且 `注册 ≤ 开始 ≤ 结束` |
 | `plan_start_time` / `plan_end_time` | date或null | 草稿可缺；如提供须合法且开始不晚于结束。`onboard`/预检/上号必填（同上顺序约束） |
 | `proxy_id` | UUID或null | 选择本地代理；null明确解除本地绑定并使预检不通过 |

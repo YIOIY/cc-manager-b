@@ -184,7 +184,7 @@ test('the form starts from the platform values and the local fill only changes w
   await button(w, '用本地资料填充').trigger('click')
   await flushPromises()
   expect((field(w, '套餐结束日期').get('input').element as HTMLInputElement).value).toBe('2026-12-31')
-  expect((field(w, '注册地区').get('input').element as HTMLInputElement).value).toBe('US')
+  expect((field(w, '注册地区').get('select').element as HTMLSelectElement).value).toBe('US')
   await button(w, '下一步').trigger('click')
   await flushPromises()
   const rows = w.findAll('[data-compare]')
@@ -216,6 +216,27 @@ test('the form starts from the platform values and the local fill only changes w
     remark: '',
   })
   expect(w.emitted('saved')).toBeTruthy()
+})
+
+test('region review shows labels but submit keeps the raw location code', async () => {
+  const w = await open()
+  await field(w, '注册地区').get('select').setValue('JP')
+  await button(w, '下一步').trigger('click')
+  await flushPromises()
+  const row = w.get('[data-compare="register_location"]')
+  expect(row.text()).toContain('美国 (US)')
+  expect(row.text()).toContain('日本 (JP)')
+  fetchMock.mockResolvedValueOnce(
+    new Response(JSON.stringify({ data: { verified: true, changed: ['register_location'], platform: platform() } }), {
+      status: 200,
+    }),
+  )
+  await button(w, '提交到平台').trigger('click')
+  await flushPromises()
+  const profileCall = fetchMock.mock.calls.find((c) => String(c[0]).includes('/platform-profile'))!
+  const body = JSON.parse(profileCall[1].body)
+  expect(body.changes).toEqual({ register_location: 'JP' })
+  expect(body.base.register_location).toBe('US')
 })
 
 test('without any change the submit step cannot be sent', async () => {

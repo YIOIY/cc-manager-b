@@ -27,11 +27,20 @@
         <el-form-item :label="t('components.platformProfile.planEnd')"
           ><el-date-picker v-model="form.plan_end_time" value-format="YYYY-MM-DD" placeholder="YYYY-MM-DD"
         /></el-form-item>
-        <el-form-item :label="t('list.columns.registerLocation')"
-          ><el-input
+        <el-form-item :label="t('list.columns.registerLocation')">
+          <el-select
             v-model="form.register_location"
+            filterable
             :placeholder="t('components.platformProfile.locationPlaceholder')"
-        /></el-form-item>
+          >
+            <el-option
+              v-for="code in registerLocations"
+              :key="code"
+              :label="`${locationLabel(code)} (${code})`"
+              :value="code"
+            />
+          </el-select>
+        </el-form-item>
         <el-form-item :label="t('components.platformProfile.balance')"
           ><el-input-number v-model="balance" :min="0" :max="100" :precision="0" controls-position="right"
         /></el-form-item>
@@ -74,8 +83,8 @@
         <tbody>
           <tr v-for="c in changes" :key="c.key" :data-compare="c.key">
             <td>{{ c.label }}</td>
-            <td>{{ c.before || t('components.platformProfile.empty') }}</td>
-            <td>{{ c.after || t('components.platformProfile.empty') }}</td>
+            <td>{{ c.beforeLabel || t('components.platformProfile.empty') }}</td>
+            <td>{{ c.afterLabel || t('components.platformProfile.empty') }}</td>
           </tr>
         </tbody>
       </table>
@@ -110,9 +119,11 @@ import { api, ApiError } from '../api'
 import ErrorNotice from './ErrorNotice.vue'
 import type { Choice } from '../list-model'
 import type { Account, PlatformProfileResult } from '../types/api'
-import { shortPlatformAlias } from '../model/platform-card'
+import { locationLabel, shortPlatformAlias } from '../model/platform-card'
+import { REGISTER_LOCATIONS } from '../model/register-location'
 
 const { t } = useI18n()
+const registerLocations = REGISTER_LOCATIONS
 
 const props = defineProps<{ modelValue: boolean; account: Account | null }>()
 const emit = defineEmits<{
@@ -232,10 +243,27 @@ async function loadPlans(connectionId: string) {
 
 const valueOf = (k: (typeof fieldOrder)[number]) => String(form.value[k] ?? '').trim()
 
+function displayValue(key: (typeof fieldOrder)[number], value: string): string {
+  if (key === 'register_location' && value) return `${locationLabel(value)} (${value})`
+  return value
+}
+
 const changes = computed(() =>
   fieldOrder
     .filter((k) => valueOf(k) !== base.value[k])
-    .map((k) => ({ key: k, label: fieldLabel(k), before: base.value[k], after: valueOf(k) })),
+    .map((k) => {
+      const before = base.value[k]
+      const after = valueOf(k)
+      return {
+        key: k,
+        label: fieldLabel(k),
+        // Keep raw codes for submit; format only for the review table.
+        before,
+        after,
+        beforeLabel: displayValue(k, before),
+        afterLabel: displayValue(k, after),
+      }
+    }),
 )
 
 watch(

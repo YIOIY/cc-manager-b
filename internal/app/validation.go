@@ -245,7 +245,35 @@ var allowedProxySchemes = map[string]bool{"http": true, "https": true, "socks5":
 // accounts.metadata_json and forwarded verbatim on submission.
 var optionalMetadataKeys = []string{"balance", "tags", "remark", "payment_method", "register_device", "recharge_time", "warranty_period"}
 
-const supportedRegisterLocation = "US"
+// supportedRegisterLocations is the platform-accepted registration region set.
+// US may omit a custom proxy (platform auto-assigns a US proxy); every other
+// region requires the operator to supply one.
+var supportedRegisterLocations = map[string]struct{}{
+	"US": {}, "VN": {}, "SG": {}, "GB": {}, "MY": {}, "DE": {}, "ID": {}, "HK": {},
+	"ZA": {}, "PH": {}, "CA": {}, "KR": {}, "FR": {}, "JP": {}, "TW": {}, "PT": {},
+	"AU": {}, "IT": {}, "NL": {}, "BR": {}, "NZ": {}, "PK": {}, "IN": {}, "ES": {},
+	"DK": {}, "NP": {}, "IL": {}, "EG": {}, "FI": {}, "AE": {}, "PE": {}, "KH": {},
+	"KE": {}, "GE": {}, "TH": {}, "MX": {}, "LT": {}, "IE": {}, "NG": {},
+}
+
+func validRegisterLocation(loc string) bool {
+	_, ok := supportedRegisterLocations[loc]
+	return ok
+}
+
+// registerLocationNeedsCustomProxy reports whether a region must bring its own
+// proxy. Only US can rely on the platform's automatic US proxy assignment.
+func registerLocationNeedsCustomProxy(loc string) bool {
+	return loc != "" && loc != "US"
+}
+
+func authProxyURL(auth map[string]any) string {
+	if auth == nil {
+		return ""
+	}
+	s, _ := auth["proxy_url"].(string)
+	return strings.TrimSpace(s)
+}
 
 func validPlan(plan string) bool { return strings.TrimSpace(plan) != "" }
 
@@ -348,8 +376,8 @@ func validateAccountFields(in map[string]any, requireDates bool) []errs.FieldErr
 	if plan := str(in, "plan"); !validPlan(plan) {
 		f.Required("plan")
 	}
-	if loc := str(in, "register_location"); (requireDates || loc != "") && loc != supportedRegisterLocation {
-		f.Add("register_location", errs.FieldUnsupportedValue, "注册地区当前仅支持美国（US）")
+	if loc := str(in, "register_location"); (requireDates || loc != "") && !validRegisterLocation(loc) {
+		f.Add("register_location", errs.FieldUnsupportedValue, "注册地区不在可选范围内")
 	}
 	for _, p := range accountDateFields(str(in, "register_time"), str(in, "plan_start_time"), str(in, "plan_end_time"), requireDates) {
 		f.Add(p.Field, p.Code, p.Message)

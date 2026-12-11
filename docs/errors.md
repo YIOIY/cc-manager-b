@@ -116,7 +116,7 @@
 | `QUERY_SCOPE_TOO_LARGE` | validation | 422 | 否 | fix_input | 单次最多选择 10000 个账号 | 账单查询范围 |
 | `RATE_LIMITED` | rate_limit | 429 | 否 | wait | 操作过于频繁 | details.retry_after_seconds 与 Retry-After 头一致 |
 | `REGISTER_DATE_RANGE_INVALID` | validation | — | 否 | fix_input | 注册日期不能晚于套餐开始日期 | 预检 |
-| `REGISTER_LOCATION_INVALID` | validation | — | 否 | fix_input | 注册地区需为美国（US） | 预检 |
+| `REGISTER_LOCATION_INVALID` | validation | — | 否 | fix_input | 注册地区不在可选范围内 | 预检 |
 | `REGISTER_TIME_INVALID` | validation | — | 否 | fix_input | 注册日期格式不正确 | 预检 |
 | `REQUEST_MALFORMED` | validation | 400 | 否 | fix_input | 请求内容格式不正确 | 请求体无法解析为对象或含有不支持的字段；允许调用方自定义文案 |
 | `RESPONSE_INVALID` | internal | — | 是 | retry | 服务返回的内容无法识别 | 仅前端产生 |

@@ -149,11 +149,16 @@ async function fill(w: VueWrapper) {
   await w.get('#field-device-ids input, #field-device-ids textarea').setValue('dev-1,dev-2')
 }
 
-test('starts with connection and proxy selection, and does not expose business fields before authorization', async () => {
+test('starts with connection and region before proxy, and does not expose business fields before authorization', async () => {
   const w = setup()
   await flushPromises()
   expect(w.find('#field-password').exists()).toBe(false)
+  expect(w.find('#field-register-location').exists()).toBe(true)
+  // US default: custom proxy optional, login can proceed without one.
+  expect(w.get('.fake-oauth').attributes('disabled')).toBeUndefined()
+  await w.get('#field-register-location select').setValue('JP')
   expect(w.get('.fake-oauth').attributes('disabled')).toBeDefined()
+  expect(w.get('[data-oauth-blocker]').text()).toContain('先选择或添加代理')
   await w.get('#field-proxy select').setValue('px')
   expect(w.get('.fake-oauth').attributes('disabled')).toBeUndefined()
   await next(w)
@@ -301,7 +306,9 @@ test('the last used proxy is preselected next time while an unusable one is igno
   localStorage.setItem('cc-manager:last-proxy', 'gone')
   const again = setup()
   await flushPromises()
-  // Nothing preselected: the login button stays blocked on the proxy.
+  // US default still allows login without a pool proxy.
+  expect(again.get('.fake-oauth').attributes('disabled')).toBeUndefined()
+  await again.get('#field-register-location select').setValue('JP')
   expect(again.get('.fake-oauth').attributes('disabled')).toBeDefined()
   expect(again.get('[data-oauth-blocker]').text()).toContain('先选择或添加代理')
 })
@@ -309,6 +316,7 @@ test('the last used proxy is preselected next time while an unusable one is igno
 test('the disabled login button says what is missing and jumps to that field', async () => {
   const w = setup()
   await flushPromises()
+  await w.get('#field-register-location select').setValue('JP')
   expect(w.get('[data-oauth-blocker]').text()).toContain('先选择或添加代理')
   await w.get('#field-proxy select').setValue('px')
   expect(w.find('[data-oauth-blocker]').exists()).toBe(false)
@@ -666,6 +674,17 @@ function setupReauth(account: Account = linkedAccount()) {
   wrappers.push(w)
   return w
 }
+
+test('reauth is not blocked when the linked account has an empty register_location', async () => {
+  const w = setupReauth(linkedAccount({ register_location: '', proxy_id: 'px' }))
+  await flushPromises()
+  expect(w.get('#field-register-location select').attributes('disabled')).toBeDefined()
+  expect(w.find('[data-oauth-blocker]').exists()).toBe(false)
+  // Saved credentials can sync without picking a region again.
+  await next(w)
+  expect(w.find('[data-review]').exists()).toBe(true)
+  expect(w.text()).not.toContain('请选择注册地区')
+})
 
 test('reauthorizing a saved account uses fresh tokens without asking for saved device and proxy fields again', async () => {
   const w = setupReauth(linkedAccount({ proxy_id: '' }))
@@ -1045,6 +1064,7 @@ test('fresh explicit device IDs take precedence over retained device IDs', async
 test('a proxy saved inside the wizard becomes the selection and enables login for a new account', async () => {
   const w = setup()
   await flushPromises()
+  await w.get('#field-register-location select').setValue('JP')
   expect(w.get('.fake-oauth').attributes('disabled')).toBeDefined()
   fetchMock.mockResolvedValueOnce(response({ id: 'px3' }))
   await w.get('.proxy-source-tab:not(.is-active)').trigger('click')

@@ -846,8 +846,8 @@ func (a *App) accountPatch(w http.ResponseWriter, r *http.Request) {
 				problems.Required("plan")
 			}
 		case "register_location":
-			if value != "" && value != supportedRegisterLocation {
-				problems.Add("register_location", errs.FieldUnsupportedValue, "注册地区当前仅支持美国（US）")
+			if value != "" && !validRegisterLocation(value) {
+				problems.Add("register_location", errs.FieldUnsupportedValue, "注册地区不在可选范围内")
 			}
 		case "register_time", "plan_start_time", "plan_end_time":
 			if value != "" && !validDate(value) {
