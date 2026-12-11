@@ -38,7 +38,8 @@ test('usage is stale after thirty minutes', () => {
 
 test('platform labels map known values and keep the rest', () => {
   expect(locationLabel('US')).toBe('美国')
-  expect(locationLabel('JP')).toBe('JP')
+  expect(locationLabel('JP')).toBe('日本')
+  expect(locationLabel('XX')).toBe('XX')
   expect(locationLabel('')).toBe('—')
   expect(paymentLabel('google_pay')).toBe('GooglePay')
   expect(paymentLabel('apple_pay')).toBe('ApplePay')

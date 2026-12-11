@@ -307,11 +307,12 @@ test('completion checklist lists what OAuth cannot provide and tracks progress',
   const items = completionChecklist(afterOAuth, { connection: '平台 A' })
   assert.deepEqual(
     items.map((i) => i.key),
-    ['password', 'plan_dates', 'device_ids', 'connection', 'proxy'],
+    ['password', 'plan_dates', 'device_ids', 'connection', 'register_location', 'proxy'],
   )
+  // US region is already filled; custom proxy is optional for US.
   assert.deepEqual(
     items.map((i) => i.done),
-    [false, false, true, false, false],
+    [false, false, true, false, true, true],
   )
   assert.equal(firstMissingAnchor(afterOAuth), fieldAnchors.password)
   const progressed = {
@@ -329,6 +330,7 @@ test('completion checklist lists what OAuth cannot provide and tracks progress',
   )
   assert.equal(next.find((i) => i.key === 'proxy').hint, '已选 印度代理')
   assert.equal(next.find((i) => i.key === 'connection').hint, '已选 平台 A')
+  assert.equal(next.find((i) => i.key === 'register_location').hint, '已选 US')
   assert.equal(next.find((i) => i.key === 'device_ids').done, true)
   assert.equal(firstMissingAnchor(progressed), null)
 })
@@ -350,7 +352,7 @@ test('conditional checklist items appear only while missing; saved credentials c
   })
   assert.deepEqual(
     editing.filter((i) => !i.done).map((i) => i.key),
-    ['plan_dates'],
+    ['plan_dates', 'register_location'],
   )
   assert.equal(
     firstMissingAnchor({
