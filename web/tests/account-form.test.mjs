@@ -279,7 +279,7 @@ test('saved password and credential are kept when editing', () => {
   assert.equal(buildCredential(editing), null)
   const payload = buildOnboardPayload(editing)
   assert.equal('auth_json' in payload, false)
-  assert.equal(payload.proxy_id, '')
+  assert.equal('proxy_id' in payload, false)
   assert.throws(() => buildCredential({ ...editing, replace_credentials: true }), /Claude 凭证缺少/)
 })
 
