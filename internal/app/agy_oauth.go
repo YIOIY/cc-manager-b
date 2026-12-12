@@ -430,12 +430,12 @@ func (a *App) agyOAuthExchange(w http.ResponseWriter, r *http.Request) {
 
 func (a *App) writeAgyOAuthSummary(w http.ResponseWriter, id string, result agyoauth.Result) {
 	write(w, 200, map[string]any{
-		"oauth_session_id":   id,
-		"vendor":             "agy",
-		"account":            result.Email,
-		"credential_status":  "verified",
-		"expires_at":         result.Expiry,
-		"warnings":           result.Warnings,
+		"oauth_session_id":  id,
+		"vendor":            "agy",
+		"account":           result.Email,
+		"credential_status": "verified",
+		"expires_at":        result.Expiry,
+		"warnings":          result.Warnings,
 		// Intentionally omit auth_json / tokens — onboard loads them from the session.
 	})
 }
