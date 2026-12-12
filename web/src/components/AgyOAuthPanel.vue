@@ -122,7 +122,6 @@ const props = defineProps<{
   email?: string
   disabled?: boolean
   compact?: boolean
-  busy?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -130,7 +129,8 @@ const emit = defineEmits<{
   started: []
   authorized: [result: AgyOAuthSummary]
   'change-proxy': []
-  'update:busy': [value: boolean]
+  /** Align with ClaudeOAuthPanel: parent listens for local loading state. */
+  busy: [value: boolean]
 }>()
 
 const { t } = useI18n()
@@ -156,7 +156,7 @@ function shouldRetireSession(e: ApiError) {
 
 function setBusy(v: boolean) {
   busy.value = v
-  emit('update:busy', v)
+  emit('busy', v)
 }
 function clearRetryCountdown() {
   retryAfter.value = 0

@@ -182,7 +182,7 @@
             :account-id="edit.id"
             :email="edit.account"
             :disabled="busy || !proxyReady"
-            @update:busy="oauthBusy = $event"
+            @busy="oauthBusy = $event"
             @session="setOAuthSession"
             @started="onAuthorizationStarted"
             @authorized="fillFromAgyOAuth"
