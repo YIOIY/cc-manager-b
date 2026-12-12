@@ -43,6 +43,79 @@ var migrations = []migration{
 	{22, "channel-usage-permission", migrateChannelUsagePermissionV22},
 	{23, "remote-status-changed-at", migrateRemoteStatusChangedAtV23},
 	{24, "onboard-limits", migrateOnboardLimitsV24},
+	{25, "account-vendor", migrateAccountVendorV25},
+}
+
+// migrateAccountVendorV25 adds vendor (claude|agy) and replaces the global
+// UNIQUE(account) with UNIQUE(vendor, account) so the same email can exist on
+// both vendors. Existing rows default to claude.
+//
+// Table rebuild drops accounts while account_secrets (and other tables) still
+// reference it. SQLite rejects that under foreign_keys=ON, and PRAGMA
+// foreign_keys cannot change inside a transaction — applyMigration turns FK
+// off for this version only.
+func migrateAccountVendorV25(tx *sql.Tx) error {
+	if err := addColumns(tx, "accounts", []string{"vendor TEXT NOT NULL DEFAULT 'claude'"}); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`UPDATE accounts SET vendor='claude' WHERE COALESCE(vendor,'')=''`); err != nil {
+		return err
+	}
+	ensureVendorIndex := func() error {
+		_, err := tx.Exec(`CREATE INDEX IF NOT EXISTS ix_accounts_vendor ON accounts(vendor)`)
+		return err
+	}
+	// SQLite cannot alter a table-level UNIQUE inline; rebuild once.
+	var sqlText string
+	if err := tx.QueryRow(`SELECT sql FROM sqlite_master WHERE type='table' AND name='accounts'`).Scan(&sqlText); err != nil {
+		return err
+	}
+	if strings.Contains(strings.ToUpper(sqlText), "UNIQUE(VENDOR, ACCOUNT)") || strings.Contains(strings.ToUpper(sqlText), "UNIQUE(VENDOR,ACCOUNT)") {
+		return ensureVendorIndex()
+	}
+	cols, err := accountColumnList(tx)
+	if err != nil {
+		return err
+	}
+	colCSV := strings.Join(cols, ",")
+	stmts := []string{
+		`CREATE TABLE accounts__vendor(
+id TEXT PRIMARY KEY, account TEXT NOT NULL, vendor TEXT NOT NULL DEFAULT 'claude',
+plan TEXT NOT NULL DEFAULT '', register_location TEXT NOT NULL DEFAULT '', register_time TEXT NOT NULL DEFAULT '',
+plan_start_time TEXT NOT NULL DEFAULT '', plan_end_time TEXT NOT NULL DEFAULT '', proxy_id TEXT NOT NULL DEFAULT '',
+metadata_json TEXT NOT NULL DEFAULT '{}', credentials_json TEXT NOT NULL DEFAULT '{}',
+version INTEGER NOT NULL DEFAULT 1, archived INTEGER NOT NULL DEFAULT 0,
+created_at TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL DEFAULT '',
+created_by_user_id TEXT NOT NULL DEFAULT '',
+UNIQUE(vendor, account)
+)`,
+		`INSERT INTO accounts__vendor(` + colCSV + `) SELECT ` + colCSV + ` FROM accounts`,
+		`DROP TABLE accounts`,
+		`ALTER TABLE accounts__vendor RENAME TO accounts`,
+		`CREATE INDEX IF NOT EXISTS ix_accounts_created ON accounts(created_at)`,
+		`CREATE INDEX IF NOT EXISTS ix_accounts_archived ON accounts(archived)`,
+		`CREATE INDEX IF NOT EXISTS ix_accounts_vendor ON accounts(vendor)`,
+	}
+	return execAll(tx, stmts...)
+}
+
+func accountColumnList(tx *sql.Tx) ([]string, error) {
+	rows, err := tx.Query(`PRAGMA table_info(accounts)`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var cols []string
+	for rows.Next() {
+		var cid, notnull, pk int
+		var name, typ string
+		var def any
+		if err = rows.Scan(&cid, &name, &typ, &notnull, &def, &pk); err != nil {
+			return nil, err
+		}
+		cols = append(cols, name)
+	}
+	return cols, rows.Err()
 }
 
 // migrateRemoteStatusChangedAtV23 records when a remote delivery's console
@@ -101,6 +174,14 @@ func runMigrations(db *sql.DB, maxVersion int) error {
 }
 
 func applyMigration(db *sql.DB, m migration) error {
+	// v25 rebuilds accounts while child tables still reference it. FK must be
+	// off for the whole connection around that transaction.
+	if m.version == 25 {
+		if _, err := db.Exec(`PRAGMA foreign_keys=OFF`); err != nil {
+			return err
+		}
+		defer func() { _, _ = db.Exec(`PRAGMA foreign_keys=ON`) }()
+	}
 	tx, err := db.Begin()
 	if err != nil {
 		return err

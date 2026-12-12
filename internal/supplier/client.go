@@ -220,7 +220,17 @@ func parseErr(data []byte, status int) error {
 	return &SubmitError{Kind: "rejected", Status: status, Summary: s}
 }
 func (c *Client) SubmitClaudeAccount(ctx context.Context, payload map[string]any) (SubmitResult, error) {
-	data, status, e := c.request(ctx, http.MethodPost, "/supplier-account/api/openapi/claude/accounts", payload)
+	return c.submitVendorAccount(ctx, "/supplier-account/api/openapi/claude/accounts", payload)
+}
+
+// SubmitAgyAccount posts to the AGY-specific OpenAPI create path. proxy_url
+// belongs at the top level of payload (not inside auth_json).
+func (c *Client) SubmitAgyAccount(ctx context.Context, payload map[string]any) (SubmitResult, error) {
+	return c.submitVendorAccount(ctx, "/supplier-account/api/openapi/agy/accounts", payload)
+}
+
+func (c *Client) submitVendorAccount(ctx context.Context, path string, payload map[string]any) (SubmitResult, error) {
+	data, status, e := c.request(ctx, http.MethodPost, path, payload)
 	if e != nil {
 		// Transport failures are local; their English text never belongs in
 		// user-facing copy, so the summary stays empty and the cause is in Error().

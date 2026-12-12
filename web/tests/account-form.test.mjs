@@ -75,6 +75,66 @@ test('reauthorize payload only carries credentials and always sends proxy_id', (
   assert.deepEqual(withDevices.claude_device_ids, ['overlay-a', 'overlay-b'])
 })
 
+test('agy reauthorize payload uses oauth_session_id and skips Claude credentials', () => {
+  assert.throws(
+    () => buildReauthorizePayload({ vendor: 'agy', proxy_id: 'pool-proxy', replace_credentials: true }),
+    /授权|凭证/,
+  )
+  const payload = buildReauthorizePayload({
+    vendor: 'agy',
+    proxy_id: 'pool-proxy',
+    oauth_session_id: 'agy-sess',
+    replace_credentials: true,
+  })
+  assert.equal(payload.proxy_id, 'pool-proxy')
+  assert.equal(payload.oauth_session_id, 'agy-sess')
+  assert.equal('auth_json' in payload, false)
+  const saved = buildReauthorizePayload({
+    id: 'agy-1',
+    vendor: 'agy',
+    credentials_configured: true,
+    proxy_id: 'pool-proxy',
+  })
+  assert.equal('auth_json' in saved, false)
+  assert.equal('claude_device_ids' in saved, false)
+  assert.equal(saved.proxy_id, 'pool-proxy')
+})
+
+test('agy onboard may reuse sealed credentials without a fresh oauth session', () => {
+  assert.throws(
+    () =>
+      buildOnboardPayload({
+        vendor: 'agy',
+        account: 'agy@example.test',
+        plan: 'agy/pro',
+        register_location: 'US',
+        register_time: '2026-01-01',
+        plan_start_time: '2026-01-01',
+        plan_end_time: '2026-02-01',
+        platform_connection_id: 'conn',
+        proxy_id: 'pool-proxy',
+      }),
+    /授权|凭证/,
+  )
+  const payload = buildOnboardPayload({
+    id: 'agy-1',
+    vendor: 'agy',
+    account: 'agy@example.test',
+    plan: 'agy/pro',
+    register_location: 'US',
+    register_time: '2026-01-01',
+    plan_start_time: '2026-01-01',
+    plan_end_time: '2026-02-01',
+    platform_connection_id: 'conn',
+    proxy_id: 'pool-proxy',
+    credentials_configured: true,
+  })
+  assert.equal(payload.vendor, 'agy')
+  assert.equal(payload.proxy_id, 'pool-proxy')
+  assert.equal('oauth_session_id' in payload, false)
+  assert.equal('auth_json' in payload, false)
+})
+
 test('a selected pool proxy satisfies the form without disclosing its password', () => {
   const edit = { ...complete, proxy_id: 'pool-proxy', credential_proxy_url: '' }
   assert.deepEqual(missingAccountFields(edit), [])

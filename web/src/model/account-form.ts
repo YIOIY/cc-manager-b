@@ -43,6 +43,7 @@ export type AccountDateKey = 'register_time' | 'plan_start_time' | 'plan_end_tim
 export interface AccountForm extends Partial<Record<CredentialKey, string>>, Partial<Record<AccountDateKey, string>> {
   id?: string
   oauth_session_id?: string
+  vendor?: 'claude' | 'agy'
   account?: string
   password?: string
   password_configured?: boolean
@@ -280,8 +281,9 @@ export function buildCredential(
 
 /** Validates the whole form and returns the onboarding request body. */
 export function buildOnboardPayload(edit: AccountForm): Record<string, unknown> {
+  const vendor = edit.vendor === 'agy' ? 'agy' : 'claude'
   for (const [key] of accountRequiredFields) {
-    if (key === 'password' && edit.password_configured) continue
+    if (key === 'password' && (edit.password_configured || vendor === 'agy')) continue
     if (accountDateKeys.includes(key as AccountDateKey)) continue
     if (!hasValue(edit[key])) throw new Error(t('model.accountForm.fieldRequired', { field: accountFieldLabel(key) }))
   }
@@ -290,14 +292,41 @@ export function buildOnboardPayload(edit: AccountForm): Record<string, unknown> 
   if (dateKey) throw new Error(dateErrors[dateKey]!)
   const account = String(edit.account)
   if (account.includes('@') && !EMAIL_PATTERN.test(account)) throw new Error(t('model.accountForm.accountEmailInvalid'))
-  const credential = buildCredential(edit)
-  if (!credential && !edit.credentials_configured) throw new Error(t('model.accountForm.credRequired'))
-  const payload: Record<string, unknown> = { platform_connection_id: edit.platform_connection_id }
+  const credential = vendor === 'agy' ? null : buildCredential(edit)
+  if (vendor !== 'agy' && !credential && !edit.credentials_configured && !edit.oauth_session_id) {
+    throw new Error(t('model.accountForm.credRequired'))
+  }
+  // Fresh AGY OAuth must send the session; re-onboard of a sealed AGY row may
+  // omit it (backend fillOnboardDefaults loads the stored auth_json).
+  if (vendor === 'agy' && !edit.oauth_session_id && !edit.credentials_configured) {
+    throw new Error(t('model.accountForm.finishOAuth'))
+  }
+  if (vendor === 'agy' && !edit.proxy_id)
+    throw new Error(t('model.accountForm.fieldRequired', { field: accountFieldLabel('proxy_id') }))
+  const payload: Record<string, unknown> = { platform_connection_id: edit.platform_connection_id, vendor }
   if (credential) payload.auth_json = credential
   if (edit.oauth_session_id) payload.oauth_session_id = edit.oauth_session_id
-  if (edit.id) payload.proxy_id = edit.proxy_id || ''
-  for (const key of accountPayloadKeys) if (hasValue(edit[key])) payload[key] = edit[key]
+  // Claude historically omits empty proxy_id; AGY always sends it (required).
+  if (vendor === 'agy') payload.proxy_id = edit.proxy_id || ''
+  else if (hasValue(edit.proxy_id)) payload.proxy_id = edit.proxy_id
+  for (const key of accountPayloadKeys) {
+    if (key === 'password' && vendor === 'agy') continue
+    if (key === 'proxy_id') continue
+    if (hasValue(edit[key])) payload[key] = edit[key]
+  }
   return payload
+}
+
+/** Apply AGY OAuth summary (no tokens in the browser). */
+export function applyAgyOAuthSummary(
+  edit: AccountForm,
+  result: { oauth_session_id: string; account: string; expires_at?: string },
+): void {
+  edit.vendor = 'agy'
+  edit.oauth_session_id = result.oauth_session_id
+  if (result.account) edit.account = result.account
+  edit.credentials_configured = true
+  edit.replace_credentials = true
 }
 
 /**
@@ -314,8 +343,13 @@ export function buildReauthorizePayload(edit: AccountForm): {
 } {
   const proxy_id = String(edit.proxy_id ?? '')
   if (keepsSavedCredential(edit)) {
+    if (edit.vendor === 'agy') return { proxy_id }
     const ids = parseDeviceIds(edit.claude_device_ids_text)
     return ids.length ? { proxy_id, claude_device_ids: ids } : { proxy_id }
+  }
+  if (edit.vendor === 'agy') {
+    if (!edit.oauth_session_id) throw new Error(t('model.accountForm.finishOAuth'))
+    return { proxy_id, oauth_session_id: edit.oauth_session_id }
   }
   const credential = buildCredential(edit, { reuseSavedFields: !!edit.id && !!edit.credentials_configured })
   if (!credential) throw new Error(t('model.accountForm.finishOAuth'))
@@ -505,22 +539,25 @@ export function completionChecklist(
       anchor: fieldAnchors.registerTime,
     })
   const deviceCount = parseDeviceIds(edit.claude_device_ids_text).length
-  items.push(
-    {
+  const isAgy = edit.vendor === 'agy'
+  if (!isAgy) {
+    items.push({
       key: 'password',
       label: t('model.accountForm.checklist.password'),
       hint: t('model.accountForm.checklist.passwordHint'),
       done: hasValue(edit.password) || !!edit.password_configured,
       anchor: fieldAnchors.password,
-    },
-    {
-      key: 'plan_dates',
-      label: t('model.accountForm.checklist.plan_dates'),
-      hint: t('model.accountForm.checklist.planDatesHint'),
-      done: hasValue(edit.plan_start_time) && hasValue(edit.plan_end_time),
-      anchor: fieldAnchors.planStart,
-    },
-    {
+    })
+  }
+  items.push({
+    key: 'plan_dates',
+    label: t('model.accountForm.checklist.plan_dates'),
+    hint: t('model.accountForm.checklist.planDatesHint'),
+    done: hasValue(edit.plan_start_time) && hasValue(edit.plan_end_time),
+    anchor: fieldAnchors.planStart,
+  })
+  if (!isAgy) {
+    items.push({
       key: 'device_ids',
       label: t('model.accountForm.checklist.device_ids'),
       hint: saved
@@ -530,7 +567,9 @@ export function completionChecklist(
           : t('model.accountForm.checklist.deviceOptional'),
       done: true,
       anchor: fieldAnchors.deviceIds,
-    },
+    })
+  }
+  items.push(
     {
       key: 'connection',
       label: t('model.accountForm.checklist.connection'),
@@ -561,17 +600,18 @@ export function completionChecklist(
             : !registerLocationNeedsCustomProxy(edit.register_location)
               ? t('model.accountForm.checklist.proxyOptionalUS')
               : t('model.accountForm.checklist.proxyPick'),
-      done:
-        saved ||
-        hasValue(edit.proxy_id) ||
-        hasValue(edit.credential_proxy_url) ||
-        !registerLocationNeedsCustomProxy(edit.register_location),
+      done: isAgy
+        ? hasValue(edit.proxy_id)
+        : saved ||
+          hasValue(edit.proxy_id) ||
+          hasValue(edit.credential_proxy_url) ||
+          !registerLocationNeedsCustomProxy(edit.register_location),
       anchor: fieldAnchors.proxy,
     },
   )
   // Credential fields OAuth normally supplies; listed only while some are
   // missing (a thin paste, or a profile call that failed upstream).
-  if (!saved) {
+  if (!saved && !isAgy) {
     const gaps = credentialFields
       .filter(([key]) => key !== 'credential_proxy_url' && credentialMissing(edit, key))
       .map(([, field]) => field as string)

@@ -258,6 +258,7 @@ const (
 	CodeOauthBusy                   = "OAUTH_BUSY"
 	CodeOauthRateLimited            = "OAUTH_RATE_LIMITED"
 	CodeOauthExchangeFailed         = "OAUTH_EXCHANGE_FAILED"
+	CodeOauthRetryable              = "OAUTH_RETRYABLE"
 	CodeEncryptionKeyRequired       = "ENCRYPTION_KEY_REQUIRED"
 	CodeOauthStartFailed            = "OAUTH_START_FAILED"
 	CodeProxyCheckFailed            = "PROXY_CHECK_FAILED"

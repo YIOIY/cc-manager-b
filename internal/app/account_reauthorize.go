@@ -31,12 +31,13 @@ func (a *App) accountReauthorize(w http.ResponseWriter, r *http.Request) {
 	}
 
 	ctx := r.Context()
-	var accountEmail, storedProxyID string
+	var accountEmail, storedProxyID, vendor string
 	var version int
-	if a.DB.QueryRowContext(ctx, `SELECT account,COALESCE(proxy_id,''),version FROM accounts WHERE id=? AND archived=0`, id).Scan(&accountEmail, &storedProxyID, &version) != nil {
+	if a.DB.QueryRowContext(ctx, `SELECT account,COALESCE(proxy_id,''),COALESCE(vendor,'claude'),version FROM accounts WHERE id=? AND archived=0`, id).Scan(&accountEmail, &storedProxyID, &vendor, &version) != nil {
 		fail(w, http.StatusNotFound, "NOT_FOUND", "账号不存在")
 		return
 	}
+	vendor = oauthProviderKey(vendor)
 	expected := expectedVersion(in)
 	if expected != 0 && expected != version {
 		fail(w, http.StatusConflict, "VERSION_CONFLICT", "账号资料已更新，请刷新后重试")
@@ -106,10 +107,11 @@ func (a *App) accountReauthorize(w http.ResponseWriter, r *http.Request) {
 	}
 	var lockedVersion int
 	var registerLocation string
-	if a.DB.QueryRowContext(ctx, `SELECT account,COALESCE(proxy_id,''),COALESCE(register_location,''),version FROM accounts WHERE id=? AND archived=0`, id).Scan(&accountEmail, &storedProxyID, &registerLocation, &lockedVersion) != nil {
+	if a.DB.QueryRowContext(ctx, `SELECT account,COALESCE(proxy_id,''),COALESCE(register_location,''),COALESCE(vendor,'claude'),version FROM accounts WHERE id=? AND archived=0`, id).Scan(&accountEmail, &storedProxyID, &registerLocation, &vendor, &lockedVersion) != nil {
 		fail(w, http.StatusNotFound, "NOT_FOUND", "账号不存在")
 		return
 	}
+	vendor = oauthProviderKey(vendor)
 	if expected != 0 && expected != lockedVersion {
 		fail(w, http.StatusConflict, "VERSION_CONFLICT", "账号资料已更新，请刷新后重试")
 		return
@@ -136,22 +138,32 @@ func (a *App) accountReauthorize(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		auth = saved
-		// Optional device overlay: reuse tokens without a full Claude re-auth when
-		// the sealed copy is missing or has invalid claude_device_ids.
-		ids, valid := deviceIDsFromRequest(in["claude_device_ids"])
-		if !valid {
+		if vendor != "agy" {
+			// Optional device overlay: reuse tokens without a full Claude re-auth when
+			// the sealed copy is missing or has invalid claude_device_ids.
+			ids, valid := deviceIDsFromRequest(in["claude_device_ids"])
+			if !valid {
+				writeError(w, r, errs.New(errs.CodeValidationFailed).WithFields(errs.FieldError{
+					Field: "auth_json.claude_device_ids", Code: errs.FieldInvalidFormat, Message: "设备标识必须是非空文本",
+				}))
+				return
+			}
+			if len(ids) > 0 {
+				auth["claude_device_ids"] = ids
+			}
+		}
+	} else if loadErr == nil && vendor != "agy" {
+		inheritReauthorizeFields(auth, saved, accountEmail)
+	}
+	if vendor == "agy" {
+		email, _ := auth["id_token_email"].(string)
+		if email != "" && !strings.EqualFold(strings.TrimSpace(email), accountEmail) {
 			writeError(w, r, errs.New(errs.CodeValidationFailed).WithFields(errs.FieldError{
-				Field: "auth_json.claude_device_ids", Code: errs.FieldInvalidFormat, Message: "设备标识必须是非空文本",
+				Field: "auth_json.id_token_email", Code: errs.FieldMismatch, Message: "凭证邮箱必须与账号一致",
 			}))
 			return
 		}
-		if len(ids) > 0 {
-			auth["claude_device_ids"] = ids
-		}
-	} else if loadErr == nil {
-		inheritReauthorizeFields(auth, saved, accountEmail)
-	}
-	if email, _ := auth["email"].(string); email != "" && !strings.EqualFold(strings.TrimSpace(email), accountEmail) {
+	} else if email, _ := auth["email"].(string); email != "" && !strings.EqualFold(strings.TrimSpace(email), accountEmail) {
 		writeError(w, r, errs.New(errs.CodeValidationFailed).WithFields(errs.FieldError{
 			Field: "auth_json.email", Code: errs.FieldMismatch, Message: "凭证邮箱必须与账号一致",
 		}))
@@ -165,36 +177,53 @@ func (a *App) accountReauthorize(w http.ResponseWriter, r *http.Request) {
 			}))
 			return
 		}
-		if existing, _ := auth["proxy_url"].(string); existing != "" && !sameProxyURL(existing, proxyURL) && (reused || !proxyProvided) {
-			writeError(w, r, errs.Adhoc("PROXY_BINDING_CHANGED", http.StatusConflict, "代理配置已变化，请明确更换代理并重新授权"))
-			return
+		if vendor != "agy" {
+			if existing, _ := auth["proxy_url"].(string); existing != "" && !sameProxyURL(existing, proxyURL) && (reused || !proxyProvided) {
+				writeError(w, r, errs.Adhoc("PROXY_BINDING_CHANGED", http.StatusConflict, "代理配置已变化，请明确更换代理并重新授权"))
+				return
+			}
+			auth["proxy_url"] = proxyURL
 		}
-		auth["proxy_url"] = proxyURL
+	} else if vendor == "agy" {
+		writeError(w, r, errs.New(errs.CodeValidationFailed).WithFields(errs.FieldError{
+			Field: "proxy_id", Code: errs.FieldRequired, Message: "AGY 重新授权必须选择代理池条目",
+		}))
+		return
 	} else if proxyProvided {
 		// Cleared pool selection: keep whatever proxy_url the credential carries.
 	}
-	if e := a.loadDeviceAnchor(ctx, id, auth, saved); e != nil {
-		writeError(w, r, storageError(e, "设备标识读取失败"))
-		return
+	if vendor != "agy" {
+		if e := a.loadDeviceAnchor(ctx, id, auth, saved); e != nil {
+			writeError(w, r, storageError(e, "设备标识读取失败"))
+			return
+		}
+		if e := applyCredentialInvariants(auth, saved); e != nil {
+			writeError(w, r, e)
+			return
+		}
+	} else {
+		delete(auth, "proxy_url")
 	}
-	if e := applyCredentialInvariants(auth, saved); e != nil {
-		writeError(w, r, e)
-		return
+	problems := validateAuthFields(auth)
+	if vendor == "agy" {
+		problems = validateAgyAuthFields(auth)
 	}
-	if problems := validateAuthFields(auth); len(problems) > 0 {
+	if len(problems) > 0 {
 		writeError(w, r, errs.New(errs.CodeValidationFailed).WithFields(problems...))
 		return
 	}
-	if authProxyURL(auth) == "" && registerLocationNeedsCustomProxy(registerLocation) {
+	if vendor != "agy" && authProxyURL(auth) == "" && registerLocationNeedsCustomProxy(registerLocation) {
 		writeError(w, r, errs.New(errs.CodeValidationFailed).WithFields(errs.FieldError{
 			Field: "proxy_id", Code: errs.FieldRequired, Message: "非美国地区须自备自定义代理",
 		}))
 		return
 	}
 
-	if e := a.persistDeviceAnchor(ctx, id, auth, lockedVersion); e != nil {
-		writeError(w, r, storageError(e, "设备标识保存失败"))
-		return
+	if vendor != "agy" {
+		if e := a.persistDeviceAnchor(ctx, id, auth, lockedVersion); e != nil {
+			writeError(w, r, storageError(e, "设备标识保存失败"))
+			return
+		}
 	}
 
 	// Always seal the auth that will be pushed (including merged proxy_url) so

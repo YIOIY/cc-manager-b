@@ -75,9 +75,11 @@ func (a *App) onboardAccount(w http.ResponseWriter, r *http.Request, existingIDs
 			return
 		}
 	}
-	if e := applyCredentialInvariants(req.auth, saved); e != nil {
-		writeError(w, r, e)
-		return
+	if vendorOf(req.in) != "agy" {
+		if e := applyCredentialInvariants(req.auth, saved); e != nil {
+			writeError(w, r, e)
+			return
+		}
 	}
 	resp, replayed, err := a.persistOnboard(r, req)
 	if err != nil {
@@ -116,8 +118,8 @@ func (a *App) fillOnboardDefaults(req *onboardInput) *apiError {
 		return nil
 	}
 	in := req.in
-	var oldAccount, plan, location, registered, start, end, proxy string
-	if a.DB.QueryRow(`SELECT account,COALESCE(plan,''),COALESCE(register_location,''),COALESCE(register_time,''),COALESCE(plan_start_time,''),COALESCE(plan_end_time,''),COALESCE(proxy_id,''),version FROM accounts WHERE id=?`, req.existingID).Scan(&oldAccount, &plan, &location, &registered, &start, &end, &proxy, &req.existingVersion) != nil {
+	var oldAccount, plan, location, registered, start, end, proxy, vendor string
+	if a.DB.QueryRow(`SELECT account,COALESCE(plan,''),COALESCE(register_location,''),COALESCE(register_time,''),COALESCE(plan_start_time,''),COALESCE(plan_end_time,''),COALESCE(proxy_id,''),COALESCE(vendor,'claude'),version FROM accounts WHERE id=?`, req.existingID).Scan(&oldAccount, &plan, &location, &registered, &start, &end, &proxy, &vendor, &req.existingVersion) != nil {
 		return apiFail(404, "NOT_FOUND", "账号不存在")
 	}
 	if value := str(in, "account"); value != "" && value != oldAccount {
@@ -128,14 +130,21 @@ func (a *App) fillOnboardDefaults(req *onboardInput) *apiError {
 			in[k] = v
 		}
 	}
+	if str(in, "vendor") == "" {
+		in["vendor"] = oauthProviderKey(vendor)
+	}
+	vendor = oauthProviderKey(vendorOf(in))
 	if in["auth_json"] == nil {
 		auth, e := a.loadCredential(req.existingID)
 		if e != nil {
+			if vendor == "agy" {
+				return apiFail(422, "CREDENTIALS_REQUIRED", "请补充 AGY 凭证")
+			}
 			return apiFail(422, "CREDENTIALS_REQUIRED", "请补充 Claude 凭证")
 		}
 		in["auth_json"] = auth
 	}
-	if str(in, "password") == "" {
+	if vendor != "agy" && str(in, "password") == "" {
 		var encoded string
 		if a.DB.QueryRow(`SELECT password_secret FROM account_secrets WHERE account_id=?`, req.existingID).Scan(&encoded) != nil {
 			return apiFail(422, "PASSWORD_REQUIRED", "请补充账号密码")
@@ -154,17 +163,31 @@ func (a *App) fillOnboardDefaults(req *onboardInput) *apiError {
 func validateOnboardInput(req *onboardInput) *apiError {
 	in := req.in
 	req.account, req.plan = str(in, "account"), str(in, "plan")
+	vendor := vendorOf(in)
+	if vendor == "agy" && !isAgyPlan(req.plan) && req.plan != "" {
+		// Plan still required via validateAccountFields; warn only when a non-agy plan slips in.
+	}
 	var f errs.Fields
 	for _, p := range validateAccountFields(in, true) {
 		f.Add(p.Field, p.Code, p.Message)
 	}
 	req.password = str(in, "password")
-	if req.password == "" {
+	if vendor != "agy" && req.password == "" {
 		f.Required("password")
 	}
 	auth, err := decodeAuthInput(in["auth_json"])
 	if err != nil {
 		f.Invalid("auth_json", err.Error())
+	} else if vendor == "agy" {
+		for _, p := range validateAgyAuthFields(auth) {
+			f.Add(p.Field, p.Code, p.Message)
+		}
+		if email, _ := auth["id_token_email"].(string); email != "" && req.account != "" && !strings.EqualFold(email, req.account) {
+			f.Add("account", errs.FieldInvalidFormat, "账号须与 auth_json.id_token_email 一致")
+		}
+		// Never keep proxy_url inside AGY auth_json.
+		delete(auth, "proxy_url")
+		req.auth = auth
 	} else {
 		for _, p := range validateAuthFields(auth) {
 			f.Add(p.Field, p.Code, p.Message)
@@ -181,7 +204,11 @@ func validateOnboardInput(req *onboardInput) *apiError {
 	if req.connectionID == "" {
 		f.Required("platform_connection_id")
 	}
-	if registerLocationNeedsCustomProxy(str(in, "register_location")) && req.proxyID == "" && authProxyURL(req.auth) == "" {
+	if vendor == "agy" {
+		if req.proxyID == "" {
+			f.Required("proxy_id")
+		}
+	} else if registerLocationNeedsCustomProxy(str(in, "register_location")) && req.proxyID == "" && authProxyURL(req.auth) == "" {
 		f.Required("proxy_id")
 	}
 	if e := f.Err(); e != nil {
@@ -220,6 +247,11 @@ func (a *App) applyPoolProxy(req *onboardInput) *apiError {
 	if err != nil {
 		return apiFail(422, "PROXY_INVALID", err.Error())
 	}
+	if vendorOf(req.in) == "agy" {
+		// AGY supplier takes proxy_url at the request top level, not in auth_json.
+		delete(req.auth, "proxy_url")
+		return nil
+	}
 	req.auth["proxy_url"] = proxyURL
 	return nil
 }
@@ -232,9 +264,15 @@ func (a *App) persistOnboard(r *http.Request, req *onboardInput) (resp map[strin
 	if req.existingID != "" {
 		accountID = req.existingID
 	}
-	sealedPassword, err := a.keys.Seal([]byte(req.password), []byte(accountID))
-	if err != nil {
-		return nil, false, secretError("account_password", "账号密码加密失败", err)
+	sealedPassword := ""
+	if req.password != "" {
+		var sealErr error
+		sealedPassword, sealErr = a.keys.Seal([]byte(req.password), []byte(accountID))
+		if sealErr != nil {
+			return nil, false, secretError("account_password", "账号密码加密失败", sealErr)
+		}
+	} else if vendorOf(req.in) != "agy" {
+		return nil, false, apiFail(422, "VALIDATION_FAILED", "缺少密码")
 	}
 	authJSON, _ := json.Marshal(req.auth)
 	sealedAuth, err := a.keys.Seal(authJSON, []byte(accountID))
@@ -296,13 +334,14 @@ func replayOnboard(tx *sql.Tx, key, payloadHash string) (map[string]any, bool, e
 func (a *App) writeOnboardAccount(tx *sql.Tx, req *onboardInput, accountID, stamp, sealedAuth, createdByUserID string) (int, error) {
 	in := req.in
 	metadataJSON, _ := json.Marshal(pickMetadata(in))
+	vendor := vendorOf(in)
 	if req.existingID == "" {
 		var exists int
-		_ = tx.QueryRow(`SELECT 1 FROM accounts WHERE account=?`, req.account).Scan(&exists)
+		_ = tx.QueryRow(`SELECT 1 FROM accounts WHERE vendor=? AND account=?`, vendor, req.account).Scan(&exists)
 		if exists == 1 {
 			return 0, apiFail(409, "ACCOUNT_EXISTS", "账号已存在，请在账号详情查看上号状态")
 		}
-		if _, err := tx.Exec(`INSERT INTO accounts(id,account,plan,register_location,register_time,plan_start_time,plan_end_time,proxy_id,metadata_json,credentials_json,created_at,updated_at,created_by_user_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`, accountID, req.account, req.plan, str(in, "register_location"), str(in, "register_time"), str(in, "plan_start_time"), str(in, "plan_end_time"), req.proxyID, string(metadataJSON), sealedAuth, stamp, stamp, createdByUserID); err != nil {
+		if _, err := tx.Exec(`INSERT INTO accounts(id,account,vendor,plan,register_location,register_time,plan_start_time,plan_end_time,proxy_id,metadata_json,credentials_json,created_at,updated_at,created_by_user_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, accountID, req.account, vendor, req.plan, str(in, "register_location"), str(in, "register_time"), str(in, "plan_start_time"), str(in, "plan_end_time"), req.proxyID, string(metadataJSON), sealedAuth, stamp, stamp, createdByUserID); err != nil {
 			return 0, dbStepConflict(err, "ACCOUNT_EXISTS", "账号已存在，请在账号详情查看上号状态", "账号保存失败")
 		}
 		return 1, nil

@@ -542,6 +542,22 @@ func TestPreflightChecksCarryMessagesAndFields(t *testing.T) {
 	}
 }
 
+func TestPreflightSkipsPasswordForAgy(t *testing.T) {
+	a, _, _, _ := deliveryFixture(t)
+	stamp := now()
+	id := "agy-draft"
+	if _, err := a.DB.Exec(`INSERT INTO accounts(id,account,vendor,plan,register_location,register_time,plan_start_time,plan_end_time,proxy_id,credentials_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,'{}',?,?)`,
+		id, "agy@example.test", "agy", "agy/pro", "US", "2026-01-01", "2026-01-01", "2026-02-01", "px", stamp, stamp); err != nil {
+		t.Fatal(err)
+	}
+	checks := a.preflight(id, "conn")["checks"].([]map[string]any)
+	for _, c := range checks {
+		if c["code"] == "PASSWORD_REQUIRED" {
+			t.Fatalf("agy preflight must not require password: %+v", checks)
+		}
+	}
+}
+
 func TestPreflightReportsCredentialExpiredForReauthorize(t *testing.T) {
 	a, _, _, _ := deliveryFixture(t)
 	body := deliveryBody()

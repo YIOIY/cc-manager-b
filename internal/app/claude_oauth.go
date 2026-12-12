@@ -11,11 +11,21 @@ import (
 	"sync"
 	"time"
 
+	"cc-manager/internal/agyoauth"
 	"cc-manager/internal/claudeoauth"
 	"cc-manager/internal/errs"
 )
 
 const oauthSessionTTL = 30 * time.Minute
+
+func oauthProviderKey(provider string) string {
+	switch strings.ToLower(strings.TrimSpace(provider)) {
+	case "agy":
+		return "agy"
+	default:
+		return "claude"
+	}
+}
 
 // oauthReachTimeout bounds the connectivity check made before a link is issued.
 const oauthReachTimeout = 10 * time.Second
@@ -38,9 +48,12 @@ type oauthPending struct {
 	owner                                    [32]byte
 	expires                                  time.Time
 	proxyID, accountID, email                string
+	provider                                 string // "claude" (default) or "agy"
 	flow                                     claudeoauth.Pending
+	agyFlow                                  agyoauth.Pending
 	exchanging, submitting, ready, cancelled bool
 	tokens                                   *claudeoauth.Result
+	agyTokens                                *agyoauth.Result
 	codeHash                                 [32]byte
 	network                                  *oauthNetwork
 	fp                                       *claudeoauth.HeaderProfile

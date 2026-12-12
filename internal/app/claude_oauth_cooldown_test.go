@@ -226,18 +226,18 @@ func TestSelectPreviousPendingDeterministic(t *testing.T) {
 
 	// Exact triple match wins over newer-but-unmatched.
 	items["d"] = oauthPending{owner: owner, expires: time.Now().Add(5 * time.Minute), proxyID: "px-old"}
-	id, p := selectPreviousPending(items, owner, "px-old", "", "")
+	id, p := selectPreviousPending(items, owner, "claude", "px-old", "", "")
 	if id != "d" {
 		t.Fatalf("match-first: want d got %s (%v)", id, p)
 	}
 	// No match falls back to the newest expiry, regardless of map order.
-	id, _ = selectPreviousPending(items, owner, "zzz", "", "")
+	id, _ = selectPreviousPending(items, owner, "claude", "zzz", "", "")
 	if id != "b" {
 		t.Fatalf("fallback-newest: want b got %s", id)
 	}
 	// Empty result when the owner has no live pending.
 	items = map[string]oauthPending{"x": {owner: owner, cancelled: true}}
-	if id, p := selectPreviousPending(items, owner, "", "", ""); id != "" || p.owner != owner && p.expires.IsZero() && false {
+	if id, p := selectPreviousPending(items, owner, "claude", "", "", ""); id != "" || p.owner != owner && p.expires.IsZero() && false {
 		t.Fatalf("empty-case: id=%q", id)
 	}
 }
@@ -253,7 +253,7 @@ func TestCacheOAuthResultNormalizesEmail(t *testing.T) {
 	if got := a.oauth.items["s"].email; got != "mixed.case@example.test" {
 		t.Fatalf("email stored as %q", got)
 	}
-	id, _ := selectPreviousPending(a.oauth.items, owner, "", "", "MIXED.case@example.test")
+	id, _ := selectPreviousPending(a.oauth.items, owner, "claude", "", "", "MIXED.case@example.test")
 	if id != "s" {
 		t.Fatalf("normalized email did not match the live session: %q", id)
 	}

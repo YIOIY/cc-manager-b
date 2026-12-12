@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
 )
 
@@ -144,6 +145,72 @@ func TestOAuthDispatchDefaultsMigrationRepairsOutOfRangeRow(t *testing.T) {
 				t.Fatalf("after v21: %v want %v", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestAccountVendorMigrationRebuildsUnderForeignKeys(t *testing.T) {
+	path := t.TempDir() + "/vendor-legacy.db"
+	db, err := openDatabase(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	// Pre-v25 accounts: global UNIQUE(account), no vendor column. Child
+	// account_secrets must survive the rebuild when foreign_keys stay on
+	// for the connection DSN.
+	_, err = db.Exec(`
+CREATE TABLE accounts(
+  id TEXT PRIMARY KEY, account TEXT NOT NULL UNIQUE,
+  plan TEXT NOT NULL DEFAULT '', register_location TEXT NOT NULL DEFAULT '',
+  register_time TEXT NOT NULL DEFAULT '', plan_start_time TEXT NOT NULL DEFAULT '',
+  plan_end_time TEXT NOT NULL DEFAULT '', proxy_id TEXT NOT NULL DEFAULT '',
+  metadata_json TEXT NOT NULL DEFAULT '{}', credentials_json TEXT NOT NULL DEFAULT '{}',
+  version INTEGER NOT NULL DEFAULT 1, archived INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL DEFAULT '',
+  created_by_user_id TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE account_secrets(
+  account_id TEXT PRIMARY KEY REFERENCES accounts(id),
+  password_secret TEXT NOT NULL DEFAULT '', credential_version INTEGER NOT NULL DEFAULT 0
+);
+INSERT INTO accounts(id,account,credentials_json) VALUES('acc-1','user@example.test','{}');
+INSERT INTO account_secrets(account_id,password_secret) VALUES('acc-1','sealed');
+CREATE TABLE schema_migrations(version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL);
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Pretend every prior step already ran; only exercise the vendor rebuild.
+	for v := 1; v <= 24; v++ {
+		if _, err = db.Exec(`INSERT INTO schema_migrations(version,applied_at) VALUES(?,'2026-01-01T00:00:00Z')`, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err = migrate(db); err != nil {
+		t.Fatal(err)
+	}
+	var vendor, secret string
+	if err = db.QueryRow(`SELECT vendor FROM accounts WHERE id='acc-1'`).Scan(&vendor); err != nil || vendor != "claude" {
+		t.Fatalf("vendor=%q err=%v", vendor, err)
+	}
+	if err = db.QueryRow(`SELECT password_secret FROM account_secrets WHERE account_id='acc-1'`).Scan(&secret); err != nil || secret != "sealed" {
+		t.Fatalf("secret=%q err=%v", secret, err)
+	}
+	var sqlText string
+	if err = db.QueryRow(`SELECT sql FROM sqlite_master WHERE type='table' AND name='accounts'`).Scan(&sqlText); err != nil {
+		t.Fatal(err)
+	}
+	upper := strings.ToUpper(sqlText)
+	if !strings.Contains(upper, "UNIQUE(VENDOR, ACCOUNT)") && !strings.Contains(upper, "UNIQUE(VENDOR,ACCOUNT)") {
+		t.Fatalf("unique constraint missing: %s", sqlText)
+	}
+	// Mimic NewWithConfig reopen: baseSchema is a no-op on existing tables, then
+	// the post-migrate vendor index must succeed now that the column exists.
+	if _, err = db.Exec(baseSchema); err != nil {
+		t.Fatalf("baseSchema on upgraded db: %v", err)
+	}
+	if _, err = db.Exec(`CREATE INDEX IF NOT EXISTS ix_accounts_vendor ON accounts(vendor)`); err != nil {
+		t.Fatalf("vendor index after migrate: %v", err)
 	}
 }
 

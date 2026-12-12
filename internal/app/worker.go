@@ -177,9 +177,9 @@ func (a *App) runOne(ctx context.Context) {
 	}
 	a.setDelivery(accountID, spec.ConnectionID, "running", "")
 
-	var account, plan, location, registered, start, end, credential, metadataJSON string
+	var account, plan, location, registered, start, end, credential, metadataJSON, vendor string
 	var archived, version int
-	err = a.DB.QueryRowContext(ctx, `SELECT account,plan,register_location,register_time,plan_start_time,plan_end_time,credentials_json,metadata_json,archived,version FROM accounts WHERE id=?`, accountID).Scan(&account, &plan, &location, &registered, &start, &end, &credential, &metadataJSON, &archived, &version)
+	err = a.DB.QueryRowContext(ctx, `SELECT account,plan,register_location,register_time,plan_start_time,plan_end_time,credentials_json,metadata_json,archived,version,COALESCE(vendor,'claude') FROM accounts WHERE id=?`, accountID).Scan(&account, &plan, &location, &registered, &start, &end, &credential, &metadataJSON, &archived, &version, &vendor)
 	if err != nil {
 		failed("VERSION_CONFLICT")
 		return
@@ -216,20 +216,30 @@ func (a *App) runOne(ctx context.Context) {
 		return
 	}
 	beforePreparation, _ := json.Marshal(auth)
+	vendor = oauthProviderKey(vendor)
 	var proxyID string
 	_ = a.DB.QueryRowContext(ctx, `SELECT proxy_id FROM accounts WHERE id=?`, accountID).Scan(&proxyID)
+	var topProxyURL string
 	if proxyID != "" {
 		proxyURL, e := a.resolveProxyURL(proxyID, "")
 		if e != nil {
 			failed("PROXY_INVALID")
 			return
 		}
-		if existing, _ := auth["proxy_url"].(string); strings.TrimSpace(existing) != "" && !sameProxyURL(existing, proxyURL) {
-			failed("PROXY_BINDING_CHANGED")
-			return
+		if vendor == "agy" {
+			topProxyURL = proxyURL
+			delete(auth, "proxy_url")
+		} else {
+			if existing, _ := auth["proxy_url"].(string); strings.TrimSpace(existing) != "" && !sameProxyURL(existing, proxyURL) {
+				failed("PROXY_BINDING_CHANGED")
+				return
+			}
+			// Only legacy credentials without a proxy may establish a binding here.
+			auth["proxy_url"] = proxyURL
 		}
-		// Only legacy credentials without a proxy may establish a binding here.
-		auth["proxy_url"] = proxyURL
+	} else if vendor == "agy" {
+		failed("PROXY_REQUIRED")
+		return
 	} else if authProxyURL(auth) == "" {
 		// US accounts may omit a custom proxy; the platform assigns a US one.
 		// Every other region must bring its own proxy or the bind fails upstream.
@@ -238,17 +248,22 @@ func (a *App) runOne(ctx context.Context) {
 			return
 		}
 	}
-	if e := a.loadDeviceAnchor(ctx, accountID, auth, nil); e != nil {
-		failed("CREDENTIAL_UNREADABLE")
-		return
-	}
-	if e := applyCredentialInvariants(auth, nil); e != nil {
-		a.finishJobErr(id, "failed", e)
-		a.setDelivery(accountID, spec.ConnectionID, "failed", "")
-		return
-	}
-	// Re-check after queue wait: credentials may have expired since enqueue.
-	if problems := validateAuthFields(auth); len(problems) > 0 {
+	if vendor != "agy" {
+		if e := a.loadDeviceAnchor(ctx, accountID, auth, nil); e != nil {
+			failed("CREDENTIAL_UNREADABLE")
+			return
+		}
+		if e := applyCredentialInvariants(auth, nil); e != nil {
+			a.finishJobErr(id, "failed", e)
+			a.setDelivery(accountID, spec.ConnectionID, "failed", "")
+			return
+		}
+		if problems := validateAuthFields(auth); len(problems) > 0 {
+			a.finishJobErr(id, "failed", credentialSubmitError(problems))
+			a.setDelivery(accountID, spec.ConnectionID, "failed", "")
+			return
+		}
+	} else if problems := validateAgyAuthFields(auth); len(problems) > 0 {
 		a.finishJobErr(id, "failed", credentialSubmitError(problems))
 		a.setDelivery(accountID, spec.ConnectionID, "failed", "")
 		return
@@ -286,7 +301,19 @@ func (a *App) runOne(ctx context.Context) {
 	// request has an unknown outcome and would block the account.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), supplierRequestTimeout)
 	defer cancel()
-	upstreamPayload := map[string]any{"plan": plan, "account": account, "password": password, "auth_json": auth, "register_location": location, "register_time": registered, "plan_start_time": start, "plan_end_time": end}
+	var upstreamPayload map[string]any
+	if vendor == "agy" {
+		upstreamPayload = map[string]any{
+			"plan": plan, "account": account, "auth_json": auth,
+			"register_location": location, "register_time": registered,
+			"plan_start_time": start, "plan_end_time": end,
+		}
+		if topProxyURL != "" {
+			upstreamPayload["proxy_url"] = topProxyURL
+		}
+	} else {
+		upstreamPayload = map[string]any{"plan": plan, "account": account, "password": password, "auth_json": auth, "register_location": location, "register_time": registered, "plan_start_time": start, "plan_end_time": end}
+	}
 	var metadata map[string]any
 	if json.Unmarshal([]byte(metadataJSON), &metadata) == nil {
 		for _, key := range optionalMetadataKeys {
@@ -299,7 +326,12 @@ func (a *App) runOne(ctx context.Context) {
 			}
 		}
 	}
-	result, err := client.SubmitClaudeAccount(ctx, upstreamPayload)
+	var result supplier.SubmitResult
+	if vendor == "agy" {
+		result, err = client.SubmitAgyAccount(ctx, upstreamPayload)
+	} else {
+		result, err = client.SubmitClaudeAccount(ctx, upstreamPayload)
+	}
 	if err != nil {
 		outcome := outcomeOf(err)
 		if errors.Is(err, supplier.ErrSubmitUnknown) {
@@ -687,12 +719,13 @@ func (a *App) preflight(accountID, connectionID string) map[string]any {
 	addField := func(p errs.FieldError) {
 		checks = append(checks, map[string]any{"code": errs.CodeCredentialsIncomplete, "status": "error", "field": p.Field, "message": p.Message})
 	}
-	var account, plan, location, registered, start, end, proxy, credential, metadataJSON string
+	var account, plan, location, registered, start, end, proxy, credential, metadataJSON, vendor string
 	var archived, version int
-	if a.DB.QueryRow(`SELECT account,plan,register_location,register_time,plan_start_time,plan_end_time,proxy_id,credentials_json,metadata_json,archived,version FROM accounts WHERE id=?`, accountID).Scan(&account, &plan, &location, &registered, &start, &end, &proxy, &credential, &metadataJSON, &archived, &version) != nil {
+	if a.DB.QueryRow(`SELECT account,plan,register_location,register_time,plan_start_time,plan_end_time,proxy_id,credentials_json,metadata_json,archived,version,COALESCE(vendor,'claude') FROM accounts WHERE id=?`, accountID).Scan(&account, &plan, &location, &registered, &start, &end, &proxy, &credential, &metadataJSON, &archived, &version, &vendor) != nil {
 		add("NOT_FOUND", "error")
 		return map[string]any{"can_submit": false, "checks": checks}
 	}
+	vendor = oauthProviderKey(vendor)
 	if archived == 1 {
 		add("ARCHIVED", "error")
 	}
@@ -730,10 +763,12 @@ func (a *App) preflight(accountID, connectionID string) map[string]any {
 			add("OPTIONAL_METADATA_INVALID", "error", problems[0].Field)
 		}
 	}
-	var password string
-	_ = a.DB.QueryRow(`SELECT password_secret FROM account_secrets WHERE account_id=?`, accountID).Scan(&password)
-	if password == "" {
-		add("PASSWORD_REQUIRED", "error", "password")
+	if vendor != "agy" {
+		var password string
+		_ = a.DB.QueryRow(`SELECT password_secret FROM account_secrets WHERE account_id=?`, accountID).Scan(&password)
+		if password == "" {
+			add("PASSWORD_REQUIRED", "error", "password")
+		}
 	}
 	var loadedAuth map[string]any
 	if credential == "{}" || credential == "" {
@@ -744,8 +779,12 @@ func (a *App) preflight(accountID, connectionID string) map[string]any {
 			add("CREDENTIAL_UNREADABLE", "error", "auth_json")
 		} else {
 			loadedAuth = auth
-			for _, p := range validateAuthFields(auth) {
-				if p.Field == "auth_json.expired" {
+			problems := validateAuthFields(auth)
+			if vendor == "agy" {
+				problems = validateAgyAuthFields(auth)
+			}
+			for _, p := range problems {
+				if p.Field == "auth_json.expired" || p.Field == "auth_json.token.expiry" {
 					// Same registered outcome as the submit worker so the
 					// delivery dialog can offer re-authorize immediately.
 					add(errs.CodeCredentialExpired, "error", p.Field)
@@ -759,6 +798,8 @@ func (a *App) preflight(accountID, connectionID string) map[string]any {
 		if _, err := a.resolveProxyURL(proxy, ""); err != nil {
 			add("PROXY_REQUIRED", "error", "proxy_id")
 		}
+	} else if vendor == "agy" {
+		add("PROXY_REQUIRED", "error", "proxy_id")
 	} else if registerLocationNeedsCustomProxy(location) {
 		if authProxyURL(loadedAuth) == "" {
 			add("PROXY_REQUIRED", "error", "proxy_id")

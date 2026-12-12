@@ -40,6 +40,14 @@ POST /supplier-account/api/openapi/claude/accounts
 
 此接口专用于 Claude，无需顶层 `provider`、`model`、`account_type` 或通用代理参数；**`auth_json.proxy_url` 仍然必填**。
 
+## 3A. AGY 账号上传
+
+```http
+POST /supplier-account/api/openapi/agy/accounts
+```
+
+专用于 AGY；无需 `provider` / `model` / `account_type`。`proxy_url` 在**请求体顶层**（可选但本系统交付时强制），**不**写入 `auth_json`。必填：`plan`（`agy/pro`、`agy/ultra-20x`、`agy/ultra-5x`）、`account`（与 `auth_json.id_token_email` 一致）、`auth_json`、`register_location`、`register_time`、`plan_start_time`、`plan_end_time`。无 `password`。`auth_json` 含 `auth_method`、`unified`、`id_token_email`、`token.{access_token,refresh_token,expiry,...}`。详见 [AGY 授权录入](agy-oauth-onboarding.md)。
+
 ### 3.1 请求字段
 
 | 字段 | 类型 | 必填 | 文档约束 |

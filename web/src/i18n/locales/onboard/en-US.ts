@@ -1,5 +1,8 @@
 export default {
-  title: { reauth: 'Re-authorize', edit: 'Complete profile & onboard', create: 'Add Claude account' },
+  title: { reauth: 'Re-authorize', edit: 'Complete profile & onboard', create: 'Add account' },
+  vendorLabel: 'Vendor',
+  vendorClaude: 'Claude',
+  vendorAgy: 'AGY',
   manual: 'Onboarding guide',
   stepsAria: 'Onboarding steps',
   reauthSubSaved: 'You can sync saved credentials to the platform or re-authorize.',

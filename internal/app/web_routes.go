@@ -149,6 +149,7 @@ var remoteProfileFields = []struct{ key, local string }{{"plan", "plan"}, {"plan
 // fallbackClaudePlans is returned when the console model catalog cannot be
 // loaded (web channel missing/suspended or upstream /api/models failure).
 var fallbackClaudePlans = []string{"claude/cc-max-20x", "claude/cc-max-5x", "claude/cc-Pro", "claude/cc-Team Premium", "claude/cc-Team Standard"}
+var fallbackAgyPlans = []string{"agy/pro", "agy/ultra-20x", "agy/ultra-5x"}
 
 func planChoices(names []string) []map[string]string {
 	list := make([]map[string]string, 0, len(names))
@@ -159,10 +160,12 @@ func planChoices(names []string) []map[string]string {
 }
 
 // connectionModels answers GET /api/v1/platform-connections/{id}/models:
-// Claude plan options from the console catalog, keyed by model_name.
+// plan options from the console catalog (or AGY fallbacks), keyed by model_name.
+// Query vendor=agy|claude selects the catalog slice.
 func (a *App) connectionModels(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	connectionID := r.PathValue("id")
+	vendor := oauthProviderKey(r.URL.Query().Get("vendor"))
 	var exists int
 	if err := a.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM platform_connections WHERE id=?`, connectionID).Scan(&exists); err != nil {
 		writeError(w, r, storageError(err, "平台连接读取失败"))
@@ -172,29 +175,35 @@ func (a *App) connectionModels(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, errs.New(errs.CodeNotFound).WithMessage("平台连接不存在").WithDetail("resource", "platform_connection"))
 		return
 	}
+	fallback := fallbackClaudePlans
+	providerWant := "claude"
+	if vendor == "agy" {
+		fallback = fallbackAgyPlans
+		providerWant = "agy"
+	}
 	client, _, err := a.webClientFor(ctx, connectionID)
 	if err != nil {
-		write(w, http.StatusOK, planChoices(fallbackClaudePlans))
+		write(w, http.StatusOK, planChoices(fallback))
 		return
 	}
 	callCtx, cancel := context.WithTimeout(ctx, supplierRequestTimeout)
 	defer cancel()
 	models, err := client.ListModels(callCtx)
 	if err != nil {
-		write(w, http.StatusOK, planChoices(fallbackClaudePlans))
+		write(w, http.StatusOK, planChoices(fallback))
 		return
 	}
 	seen := map[string]bool{}
 	list := make([]map[string]string, 0, len(models))
 	for _, m := range models {
-		if !strings.EqualFold(m.Provider, "claude") || m.ModelName == "" || seen[m.ModelName] {
+		if !strings.EqualFold(m.Provider, providerWant) || m.ModelName == "" || seen[m.ModelName] {
 			continue
 		}
 		seen[m.ModelName] = true
 		list = append(list, map[string]string{"label": m.ModelName, "value": m.ModelName})
 	}
 	if len(list) == 0 {
-		list = planChoices(fallbackClaudePlans)
+		list = planChoices(fallback)
 	}
 	write(w, http.StatusOK, list)
 }

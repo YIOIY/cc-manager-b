@@ -169,8 +169,27 @@
           >
         </template>
         <template v-else>
+          <el-form-item v-if="!edit.id" :label="t('onboard.vendorLabel')">
+            <el-radio-group v-model="edit.vendor" :disabled="busy || !!oauthSessionId || source === 'oauth'">
+              <el-radio value="claude">{{ t('onboard.vendorClaude') }}</el-radio>
+              <el-radio value="agy">{{ t('onboard.vendorAgy') }}</el-radio>
+            </el-radio-group>
+          </el-form-item>
+          <AgyOAuthPanel
+            v-if="modelValue && edit.vendor === 'agy' && source !== 'import' && source !== 'manual'"
+            :key="'agy-' + oauthGeneration"
+            :proxy-id="edit.proxy_id"
+            :account-id="edit.id"
+            :email="edit.account"
+            :disabled="busy || !proxyReady"
+            @update:busy="oauthBusy = $event"
+            @session="setOAuthSession"
+            @started="onAuthorizationStarted"
+            @authorized="fillFromAgyOAuth"
+            @change-proxy="jumpTo(fieldAnchors.proxy)"
+          />
           <ClaudeOAuthPanel
-            v-if="modelValue && source !== 'import' && source !== 'manual'"
+            v-else-if="modelValue && edit.vendor !== 'agy' && source !== 'import' && source !== 'manual'"
             :key="oauthGeneration"
             :proxy-id="edit.proxy_id"
             :reauthorizing="canReuseCredentialFields"
@@ -395,6 +414,7 @@
           /></el-form-item>
         </div>
         <el-form-item
+          v-if="edit.vendor !== 'agy'"
           :id="fieldAnchors.password"
           :label="t('onboard.deliveryPassword')"
           :required="!edit.password_configured"
@@ -648,6 +668,7 @@ import { UsersRound, ShieldCheck, CheckCircle2, BookOpen, AlertCircle } from 'lu
 import { useAccountOnboarding, type AccountOnboardingProps } from '../composables/useAccountOnboarding'
 import type { OnboardResult, ReauthorizeResult } from '../types/api'
 import ClaudeOAuthPanel from './ClaudeOAuthPanel.vue'
+import AgyOAuthPanel from './AgyOAuthPanel.vue'
 import AccountCompletionChecklist from './AccountCompletionChecklist.vue'
 import OnboardingProxyPicker from './OnboardingProxyPicker.vue'
 import AccountOptionalFields from './AccountOptionalFields.vue'
@@ -726,6 +747,7 @@ const {
   knownSource,
   fieldClass,
   fillFromOAuth,
+  fillFromAgyOAuth,
   onAuthorizationStarted,
   proxyCreated,
   changeProxy,

@@ -2,8 +2,11 @@ export default {
   title: {
     reauth: '重新授权',
     edit: '完善资料并上号',
-    create: '添加 Claude 账号',
+    create: '添加账号',
   },
+  vendorLabel: '厂商',
+  vendorClaude: 'Claude',
+  vendorAgy: 'AGY',
   manual: '上号手册',
   stepsAria: '上号步骤',
   reauthSubSaved: '可直接用已保存凭证同步到平台，也可重新授权。',

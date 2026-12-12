@@ -188,6 +188,8 @@ export interface Account {
   /** Snapshot from the supplier web console; null when the platform never listed the linked delivery. */
   platform?: PlatformInfo | null
   onboarding_state: OnboardingState
+  /** Claude vs AGY vendor; defaults to claude for legacy rows. */
+  vendor?: 'claude' | 'agy'
   credentials_configured?: boolean
   password_configured?: boolean
   submission_job?: SubmissionJob

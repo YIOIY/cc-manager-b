@@ -12,6 +12,7 @@ import {
   type AccountDateKey,
   applyCredentialJson,
   applyOAuthResult,
+  applyAgyOAuthSummary,
   credentialFields,
   type OAuthResult,
   type OAuthSummary,
@@ -115,10 +116,15 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
     ...addedProxies.value.filter((p) => !props.proxies.some((item) => item.id === p.id)),
   ])
   const savedCredentials = computed(() => keepsSavedCredential(edit.value))
-  const connected = computed(
-    () =>
-      savedCredentials.value || source.value === 'manual' || !!(edit.value.access_token && edit.value.refresh_token),
-  )
+  const connected = computed(() => {
+    if (savedCredentials.value || source.value === 'manual') return true
+    if (edit.value.vendor === 'agy') {
+      // Only edit.oauth_session_id is set after a successful exchange summary.
+      // oauthSessionId alone is set when the auth link is created — not enough.
+      return !!edit.value.oauth_session_id
+    }
+    return !!(edit.value.access_token && edit.value.refresh_token)
+  })
   const connectionReady = computed(() =>
     props.connections.some((c) => c.id === edit.value.platform_connection_id && c.enabled),
   )
@@ -172,7 +178,10 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
     }
     plansLoading.value = true
     try {
-      const res = await api<Choice[]>('/platform-connections/' + encodeURIComponent(connectionId) + '/models')
+      const vendor = edit.value.vendor === 'agy' ? 'agy' : 'claude'
+      const res = await api<Choice[]>(
+        '/platform-connections/' + encodeURIComponent(connectionId) + '/models?vendor=' + vendor,
+      )
       if (req !== plansRequest) return
       catalogPlans.value = Array.isArray(res.data) ? res.data : []
       const current = String(edit.value.plan || '')
@@ -328,6 +337,7 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
   }
   function blank(): AccountForm {
     return {
+      vendor: 'claude',
       plan: '',
       register_location: 'US',
       register_time: '',
@@ -366,10 +376,29 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
     notice.value = null
     fieldErrors.value = {}
   }
+  function fillFromAgyOAuth(result: {
+    oauth_session_id: string
+    account: string
+    expires_at?: string
+    warnings?: string[]
+  }) {
+    applyAgyOAuthSummary(edit.value, result)
+    if (result.oauth_session_id) oauthSessionId.value = result.oauth_session_id
+    pushBlocked.value = false
+    oauthIdentity.value = { email: result.account || '', expired: result.expires_at }
+    now.value = Date.now()
+    oauthWarnings.value = [...(result.warnings || [])]
+    source.value = 'oauth'
+    proxyChanged.value = false
+    credentialPaste.value = ''
+    captureKnown(result.account ? ['account'] : [])
+    resetNotices()
+  }
   function fillFromOAuth(result: OAuthResult) {
     try {
       const fillsPlan = !hasValue(edit.value.plan) && !!result.plan
       applyOAuthResult(edit.value, result)
+      edit.value.vendor = 'claude'
       if (result.oauth_session_id) oauthSessionId.value = result.oauth_session_id
       pushBlocked.value = false
       if (
@@ -706,7 +735,10 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
     const dateErrors = accountDateErrors(edit.value)
     for (const [key, label] of accountRequiredFields) {
       if (key === 'register_time' || key === 'plan_start_time' || key === 'plan_end_time') continue
-      if (!hasValue(edit.value[key]) && !(key === 'password' && edit.value.password_configured))
+      if (
+        !hasValue(edit.value[key]) &&
+        !(key === 'password' && (edit.value.password_configured || edit.value.vendor === 'agy'))
+      )
         fieldErrors.value[key] = t('onboard.errors.fillField', { label })
     }
     Object.assign(fieldErrors.value, dateErrors)
@@ -1093,16 +1125,18 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
     { immediate: true },
   )
   watch(
-    () => [props.modelValue, step.value, edit.value.platform_connection_id] as const,
+    () => [props.modelValue, step.value, edit.value.platform_connection_id, edit.value.vendor] as const,
     ([open, currentStep, connectionId], previous) => {
       if (!open || currentStep < 2) return
       const wasOpen = previous?.[0]
       const prevStep = previous?.[1] ?? 0
       const prevConn = previous?.[2]
+      const prevVendor = previous?.[3]
       const enteredProfile = !wasOpen || prevStep < 2
       const connectionChanged = previous != null && connectionId !== prevConn
-      if (!enteredProfile && !connectionChanged) return
-      void loadPlans(String(connectionId || ''), connectionChanged)
+      const vendorChanged = previous != null && edit.value.vendor !== prevVendor
+      if (!enteredProfile && !connectionChanged && !vendorChanged) return
+      void loadPlans(String(connectionId || ''), connectionChanged || vendorChanged)
     },
   )
   watch(
@@ -1211,6 +1245,7 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
     knownSource,
     fieldClass,
     fillFromOAuth,
+    fillFromAgyOAuth,
     onAuthorizationStarted,
     proxyCreated,
     changeProxy,

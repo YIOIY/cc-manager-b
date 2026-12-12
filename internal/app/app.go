@@ -83,7 +83,7 @@ func newApp(path string, workers bool) (*App, error) {
 // baseSchema is the authoritative fresh-database layout. Every column is NOT
 // NULL with a default so a NULL can never make a row vanish from a list.
 const baseSchema = `
-CREATE TABLE IF NOT EXISTS accounts(id TEXT PRIMARY KEY, account TEXT UNIQUE NOT NULL, plan TEXT NOT NULL DEFAULT '', register_location TEXT NOT NULL DEFAULT '', register_time TEXT NOT NULL DEFAULT '', plan_start_time TEXT NOT NULL DEFAULT '', plan_end_time TEXT NOT NULL DEFAULT '', proxy_id TEXT NOT NULL DEFAULT '', metadata_json TEXT NOT NULL DEFAULT '{}', credentials_json TEXT NOT NULL DEFAULT '{}', version INTEGER NOT NULL DEFAULT 1, archived INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL DEFAULT '', created_by_user_id TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS accounts(id TEXT PRIMARY KEY, account TEXT NOT NULL, vendor TEXT NOT NULL DEFAULT 'claude', plan TEXT NOT NULL DEFAULT '', register_location TEXT NOT NULL DEFAULT '', register_time TEXT NOT NULL DEFAULT '', plan_start_time TEXT NOT NULL DEFAULT '', plan_end_time TEXT NOT NULL DEFAULT '', proxy_id TEXT NOT NULL DEFAULT '', metadata_json TEXT NOT NULL DEFAULT '{}', credentials_json TEXT NOT NULL DEFAULT '{}', version INTEGER NOT NULL DEFAULT 1, archived INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL DEFAULT '', created_by_user_id TEXT NOT NULL DEFAULT '', UNIQUE(vendor, account));
 CREATE TABLE IF NOT EXISTS proxies(id TEXT PRIMARY KEY,name TEXT NOT NULL DEFAULT '',scheme TEXT NOT NULL DEFAULT '',host TEXT NOT NULL DEFAULT '',port INTEGER NOT NULL DEFAULT 0,username TEXT NOT NULL DEFAULT '',password_secret TEXT NOT NULL DEFAULT '',enabled INTEGER NOT NULL DEFAULT 1,version INTEGER NOT NULL DEFAULT 1,created_at TEXT NOT NULL DEFAULT '',updated_at TEXT NOT NULL DEFAULT '',created_by_user_id TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS platform_connections(id TEXT PRIMARY KEY,name TEXT NOT NULL DEFAULT '',base_url TEXT NOT NULL DEFAULT '',token_secret TEXT NOT NULL DEFAULT '',timezone TEXT NOT NULL DEFAULT '',allowed_plans_json TEXT NOT NULL DEFAULT '[]',enabled INTEGER NOT NULL DEFAULT 1,version INTEGER NOT NULL DEFAULT 1,created_at TEXT NOT NULL DEFAULT '',updated_at TEXT NOT NULL DEFAULT '',web_username TEXT NOT NULL DEFAULT '',web_password_secret TEXT NOT NULL DEFAULT '',web_suspended_at TEXT NOT NULL DEFAULT '',web_suspended_reason TEXT NOT NULL DEFAULT '',usd_cny_rate REAL NOT NULL DEFAULT 7.2);
 CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,kind TEXT NOT NULL DEFAULT '',state TEXT NOT NULL DEFAULT '',account_id TEXT NOT NULL DEFAULT '',connection_id TEXT NOT NULL DEFAULT '',payload_json TEXT NOT NULL DEFAULT '{}',result_json TEXT NOT NULL DEFAULT '{}',created_at TEXT NOT NULL DEFAULT '',updated_at TEXT NOT NULL DEFAULT '');
@@ -134,6 +134,14 @@ func NewWithConfig(cfg Config, workers bool) (*App, error) {
 	if err = migrate(db); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("database migration: %w", err)
+	}
+	// Vendor index is created by migration 25 (or here for fresh DBs that already
+	// declare UNIQUE(vendor, account) in baseSchema). Never create it in
+	// baseSchema itself: upgrades still have the pre-vendor accounts table when
+	// CREATE TABLE IF NOT EXISTS is a no-op, and indexing vendor would fail.
+	if _, err = db.Exec(`CREATE INDEX IF NOT EXISTS ix_accounts_vendor ON accounts(vendor)`); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("database schema: %w", err)
 	}
 	var keys *secretbox.Keyring
 	if cfg.EncryptionKey != nil {
@@ -400,7 +408,7 @@ const accountListBase = `WITH latest AS (
 ), remote AS (
 	SELECT r.connection_id,r.upstream_id,r.five_hour_used,r.last_seen_at FROM platform_remote_accounts r
 )
-SELECT a.id,a.account,a.plan,a.register_location,a.register_time,a.plan_start_time,a.plan_end_time,a.proxy_id,a.version,a.archived,a.created_at,a.updated_at,a.rowid AS rid,
+SELECT a.id,a.account,COALESCE(a.vendor,'claude') AS vendor,a.plan,a.register_location,a.register_time,a.plan_start_time,a.plan_end_time,a.proxy_id,a.version,a.archived,a.created_at,a.updated_at,a.rowid AS rid,
 COALESCE(NULLIF(NULLIF(m.upstream_aid,''),'0'),NULLIF(NULLIF(l.upstream_aid,''),'0'),NULLIF(m.upstream_id,''),NULLIF(l.upstream_id,''),'') AS platform_account_id,
 COALESCE(m.alias,l.alias,'') AS platform_alias,
 CASE WHEN COALESCE(l.last_observed_at,'')>=COALESCE(m.fetched_at,'') THEN COALESCE(l.runtime_status,m.runtime_status,'') ELSE COALESCE(m.runtime_status,l.runtime_status,'') END AS platform_status,
@@ -663,18 +671,18 @@ func (a *App) listAccounts(w http.ResponseWriter, r *http.Request) {
 	defer rows.Close()
 	out := []any{}
 	for rows.Next() {
-		var id, account, plan, loc, rt, ps, pe, proxy, created, updated string
+		var id, account, vendor, plan, loc, rt, ps, pe, proxy, created, updated string
 		var upstreamID, alias, platformStatus, observed, onboarding string
 		var version, archived int
 		var rid int64
 		var requests, prompt, completion, cost sql.NullInt64
 		var success, fiveHour, billRate sql.NullFloat64
 		var channel, createdByID, createdByNickname, createdByUsername, proxyHost string
-		if err = rows.Scan(&id, &account, &plan, &loc, &rt, &ps, &pe, &proxy, &version, &archived, &created, &updated, &rid, &upstreamID, &alias, &platformStatus, &observed, &requests, &prompt, &completion, &success, &cost, &billRate, &onboarding, &fiveHour, &channel, &createdByID, &createdByNickname, &createdByUsername, &proxyHost); err != nil {
+		if err = rows.Scan(&id, &account, &vendor, &plan, &loc, &rt, &ps, &pe, &proxy, &version, &archived, &created, &updated, &rid, &upstreamID, &alias, &platformStatus, &observed, &requests, &prompt, &completion, &success, &cost, &billRate, &onboarding, &fiveHour, &channel, &createdByID, &createdByNickname, &createdByUsername, &proxyHost); err != nil {
 			writeError(w, r, storageError(err, "账号读取失败"))
 			return
 		}
-		m := map[string]any{"id": id, "account": account, "plan": plan, "register_location": loc, "register_time": rt, "plan_start_time": ps, "plan_end_time": pe, "proxy_id": proxy, "proxy_host": proxyHost, "version": version, "archived": archived == 1, "created_at": created, "updated_at": updated, "platform_account_id": upstreamID, "platform_alias": alias, "platform_status": platformStatus, "platform_observed_at": observed, "onboarding_state": onboarding, "created_by_user_id": createdByID, "created_by_nickname": createdByNickname, "created_by_username": createdByUsername}
+		m := map[string]any{"id": id, "account": account, "vendor": vendor, "plan": plan, "register_location": loc, "register_time": rt, "plan_start_time": ps, "plan_end_time": pe, "proxy_id": proxy, "proxy_host": proxyHost, "version": version, "archived": archived == 1, "created_at": created, "updated_at": updated, "platform_account_id": upstreamID, "platform_alias": alias, "platform_status": platformStatus, "platform_observed_at": observed, "onboarding_state": onboarding, "created_by_user_id": createdByID, "created_by_nickname": createdByNickname, "created_by_username": createdByUsername}
 		if requests.Valid {
 			m["platform_requests"] = requests.Int64
 		}

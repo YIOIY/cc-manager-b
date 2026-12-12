@@ -45,6 +45,9 @@ func (a *App) Handler() http.Handler {
 	needOnboard("POST /api/v1/claude-oauth/sessions", PermAccountsOnboard, a.claudeOAuthStart)
 	needOnboard("POST /api/v1/claude-oauth/sessions/{id}/exchange", PermAccountsOnboard, a.claudeOAuthExchange)
 	needOnboard("DELETE /api/v1/claude-oauth/sessions/{id}", PermAccountsOnboard, a.claudeOAuthCancel)
+	needOnboard("POST /api/v1/agy-oauth/sessions", PermAccountsOnboard, a.agyOAuthStart)
+	needOnboard("POST /api/v1/agy-oauth/sessions/{id}/exchange", PermAccountsOnboard, a.agyOAuthExchange)
+	needOnboard("DELETE /api/v1/agy-oauth/sessions/{id}", PermAccountsOnboard, a.agyOAuthCancel)
 
 	needFn("/api/v1/accounts", byMethod(PermAccountsView, map[string]Permission{"POST": PermAccountsCreate}), func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost {

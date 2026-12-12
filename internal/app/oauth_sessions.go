@@ -157,13 +157,14 @@ func (a *App) extendOAuthCooldown(p oauthPending, wait time.Duration) time.Durat
 // session: an exact match on the incoming proxy/account/email triple wins;
 // ties fall back to the session expiring last (equivalently, the newest one),
 // avoiding Go map's random iteration order when stale duplicates linger.
-func selectPreviousPending(items map[string]oauthPending, owner [32]byte, proxyID, accountID, email string) (string, oauthPending) {
+func selectPreviousPending(items map[string]oauthPending, owner [32]byte, provider, proxyID, accountID, email string) (string, oauthPending) {
 	matchProxy, matchAccount, matchEmail := strings.TrimSpace(proxyID), strings.TrimSpace(accountID), strings.ToLower(strings.TrimSpace(email))
+	provider = oauthProviderKey(provider)
 	var chosenID string
 	var chosen oauthPending
 	found := false
 	for id, p := range items {
-		if p.owner != owner || p.cancelled || p.completed != nil {
+		if p.owner != owner || p.cancelled || p.completed != nil || oauthProviderKey(p.provider) != provider {
 			continue
 		}
 		exact := p.proxyID == matchProxy && p.accountID == matchAccount && p.email == matchEmail
@@ -227,7 +228,7 @@ func (a *App) claudeOAuthStart(w http.ResponseWriter, r *http.Request) {
 	defer unlockOwner()
 	a.oauth.sweep(time.Now())
 	a.oauth.mu.Lock()
-	previousID, previous := selectPreviousPending(a.oauth.items, owner, in.ProxyID, in.AccountID, in.Email)
+	previousID, previous := selectPreviousPending(a.oauth.items, owner, "claude", in.ProxyID, in.AccountID, in.Email)
 	a.oauth.mu.Unlock()
 	if previousID != "" && !in.Refresh {
 		// Single flight per owner: a link for another account or exit is never
@@ -253,7 +254,7 @@ func (a *App) claudeOAuthStart(w http.ResponseWriter, r *http.Request) {
 		a.writeOAuthBusy(w, r, oauthBusySessionInFlight)
 		return
 	}
-	p := oauthPending{owner: owner, expires: time.Now().Add(oauthSessionTTL), proxyID: strings.TrimSpace(in.ProxyID), accountID: strings.TrimSpace(in.AccountID), email: strings.ToLower(strings.TrimSpace(in.Email))}
+	p := oauthPending{owner: owner, expires: time.Now().Add(oauthSessionTTL), provider: "claude", proxyID: strings.TrimSpace(in.ProxyID), accountID: strings.TrimSpace(in.AccountID), email: strings.ToLower(strings.TrimSpace(in.Email))}
 	if p.accountID != "" {
 		if !a.requireMutable(w, r, "accounts", p.accountID, "账号不存在") {
 			return
@@ -461,13 +462,21 @@ func oauthPendingStage(p oauthPending) string {
 	if p.ready {
 		return "ready"
 	}
-	if p.tokens != nil {
+	if p.tokens != nil || p.agyTokens != nil {
 		return "profile"
 	}
 	return "pending"
 }
 func oauthPendingResponse(id string, p oauthPending) map[string]any {
-	return map[string]any{"id": id, "authorization_url": p.flow.URL, "expires_at": p.expires.UTC().Format(time.RFC3339), "proxy_id": p.proxyID, "account_id": p.accountID, "stage": oauthPendingStage(p)}
+	authURL := p.flow.URL
+	if oauthProviderKey(p.provider) == "agy" {
+		authURL = p.agyFlow.URL
+	}
+	return map[string]any{
+		"id": id, "authorization_url": authURL, "expires_at": p.expires.UTC().Format(time.RFC3339),
+		"proxy_id": p.proxyID, "account_id": p.accountID, "stage": oauthPendingStage(p),
+		"vendor": oauthProviderKey(p.provider),
+	}
 }
 func (a *App) claudeOAuthCancel(w http.ResponseWriter, r *http.Request) {
 	a.oauth.mu.Lock()
@@ -519,7 +528,7 @@ func (a *App) claudeOAuthExchange(w http.ResponseWriter, r *http.Request) {
 	a.oauth.sweep(time.Now())
 	a.oauth.mu.Lock()
 	p, ok := a.oauth.items[id]
-	if !ok || p.cancelled || p.owner != oauthOwner(r) || !time.Now().Before(p.expires) {
+	if !ok || p.cancelled || p.owner != oauthOwner(r) || !time.Now().Before(p.expires) || oauthProviderKey(p.provider) != "claude" {
 		a.oauth.mu.Unlock()
 		fail(w, 404, "OAUTH_SESSION_EXPIRED", "授权会话已失效")
 		return
@@ -551,6 +560,11 @@ func (a *App) claudeOAuthExchange(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if p.ready {
+		if p.tokens == nil {
+			a.oauth.mu.Unlock()
+			fail(w, 404, "OAUTH_SESSION_EXPIRED", "授权会话已失效")
+			return
+		}
 		result := *p.tokens
 		a.oauth.mu.Unlock()
 		a.writeOAuthResult(w, id, result)

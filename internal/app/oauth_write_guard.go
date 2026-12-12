@@ -228,7 +228,8 @@ func (a *App) guardOAuthSubmission(w http.ResponseWriter, r *http.Request, input
 		w.Write(done.body)
 		return
 	}
-	if !p.ready || p.tokens == nil || p.exchanging || p.submitting {
+	hasTokens := p.tokens != nil || p.agyTokens != nil
+	if !p.ready || !hasTokens || p.exchanging || p.submitting {
 		a.oauth.mu.Unlock()
 		a.oauth.configMu.Unlock()
 		fail(w, 409, "OAUTH_SESSION_CONFLICT", "授权未完成或正在提交，请稍后再试")
@@ -247,37 +248,63 @@ func (a *App) guardOAuthSubmission(w http.ResponseWriter, r *http.Request, input
 		fail(w, 409, "OAUTH_PROXY_CHANGED", "提交代理与授权代理不一致，请重新授权")
 		return
 	}
-	auth, err := decodeAuthInput(input["auth_json"])
-	if err != nil {
-		a.oauth.configMu.Unlock()
-		fail(w, 422, "VALIDATION_FAILED", "请提交本次授权获得的凭证")
-		return
-	}
-	for _, key := range []string{"access_token", "refresh_token", "last_refresh", "expired", "account_uuid", "organization_uuid"} {
-		expected, _ := p.tokens.Auth[key].(string)
-		actual, _ := auth[key].(string)
-		if expected != "" && actual != expected {
+	if oauthProviderKey(p.provider) == "agy" {
+		if p.agyTokens == nil || p.agyTokens.Auth == nil {
 			a.oauth.configMu.Unlock()
-			fail(w, 409, "OAUTH_SESSION_CONFLICT", "提交凭证与本次授权结果不一致")
+			fail(w, 409, "OAUTH_SESSION_CONFLICT", "授权未完成或正在提交，请稍后再试")
 			return
 		}
+		raw, _ := json.Marshal(p.agyTokens.Auth)
+		var auth map[string]any
+		_ = json.Unmarshal(raw, &auth)
+		email, _ := auth["id_token_email"].(string)
+		if id == "" && (!strings.EqualFold(str(input, "account"), email) || email == "") {
+			a.oauth.configMu.Unlock()
+			fail(w, 409, "OAUTH_SESSION_CONFLICT", "账号邮箱与授权身份不一致")
+			return
+		}
+		// AGY keeps proxy_url out of auth_json; worker adds it at payload top-level.
+		input["auth_json"] = auth
+		input["vendor"] = "agy"
+		if str(input, "account") == "" {
+			input["account"] = email
+		}
+	} else {
+		auth, err := decodeAuthInput(input["auth_json"])
+		if err != nil {
+			a.oauth.configMu.Unlock()
+			fail(w, 422, "VALIDATION_FAILED", "请提交本次授权获得的凭证")
+			return
+		}
+		for _, key := range []string{"access_token", "refresh_token", "last_refresh", "expired", "account_uuid", "organization_uuid"} {
+			expected, _ := p.tokens.Auth[key].(string)
+			actual, _ := auth[key].(string)
+			if expected != "" && actual != expected {
+				a.oauth.configMu.Unlock()
+				fail(w, 409, "OAUTH_SESSION_CONFLICT", "提交凭证与本次授权结果不一致")
+				return
+			}
+		}
+		expectedEmail, _ := p.tokens.Auth["email"].(string)
+		actualEmail, _ := auth["email"].(string)
+		if expectedEmail != "" && !strings.EqualFold(expectedEmail, actualEmail) {
+			a.oauth.configMu.Unlock()
+			fail(w, 409, "OAUTH_SESSION_CONFLICT", "提交邮箱与授权身份不一致")
+			return
+		}
+		if id == "" && (!strings.EqualFold(str(input, "account"), actualEmail) || actualEmail == "") {
+			a.oauth.configMu.Unlock()
+			fail(w, 409, "OAUTH_SESSION_CONFLICT", "账号邮箱与授权身份不一致")
+			return
+		}
+		if p.network != nil {
+			auth["proxy_url"] = p.network.raw
+		}
+		input["auth_json"] = auth
+		if str(input, "vendor") == "" {
+			input["vendor"] = "claude"
+		}
 	}
-	expectedEmail, _ := p.tokens.Auth["email"].(string)
-	actualEmail, _ := auth["email"].(string)
-	if expectedEmail != "" && !strings.EqualFold(expectedEmail, actualEmail) {
-		a.oauth.configMu.Unlock()
-		fail(w, 409, "OAUTH_SESSION_CONFLICT", "提交邮箱与授权身份不一致")
-		return
-	}
-	if id == "" && (!strings.EqualFold(str(input, "account"), actualEmail) || actualEmail == "") {
-		a.oauth.configMu.Unlock()
-		fail(w, 409, "OAUTH_SESSION_CONFLICT", "账号邮箱与授权身份不一致")
-		return
-	}
-	if p.network != nil {
-		auth["proxy_url"] = p.network.raw
-	}
-	input["auth_json"] = auth
 	body, _ := json.Marshal(input)
 	r.Body = io.NopCloser(bytes.NewReader(body))
 	r.ContentLength = int64(len(body))
@@ -293,7 +320,8 @@ func (a *App) guardOAuthSubmission(w http.ResponseWriter, r *http.Request, input
 		fail(w, 404, "OAUTH_SESSION_EXPIRED", "授权会话已失效，请重新授权")
 		return
 	}
-	if !live.ready || live.tokens == nil || live.exchanging || live.submitting || live.completed != nil {
+	liveHasCreds := live.tokens != nil || live.agyTokens != nil
+	if !live.ready || !liveHasCreds || live.exchanging || live.submitting || live.completed != nil {
 		a.oauth.mu.Unlock()
 		a.oauth.configMu.Unlock()
 		fail(w, 409, "OAUTH_SESSION_CONFLICT", "授权未完成或正在提交，请稍后再试")

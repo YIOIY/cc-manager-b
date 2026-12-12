@@ -181,6 +181,65 @@ func validateAuthFields(auth map[string]any) []errs.FieldError {
 	return validateAuthFieldsAt(auth, time.Now().UTC())
 }
 
+// validateAgyAuthFields checks the locked AGY auth_json shape.
+func validateAgyAuthFields(auth map[string]any) []errs.FieldError {
+	return validateAgyAuthFieldsAt(auth, time.Now().UTC())
+}
+
+func validateAgyAuthFieldsAt(auth map[string]any, now time.Time) []errs.FieldError {
+	var f errs.Fields
+	if auth == nil {
+		f.Required("auth_json")
+		return f.Items()
+	}
+	if method, _ := auth["auth_method"].(string); strings.TrimSpace(method) == "" {
+		f.Required("auth_json.auth_method")
+	}
+	email, _ := auth["id_token_email"].(string)
+	email = strings.TrimSpace(email)
+	if email == "" {
+		f.Required("auth_json.id_token_email")
+	} else if _, err := mail.ParseAddress(email); err != nil {
+		f.Invalid("auth_json.id_token_email", "凭证邮箱格式不正确")
+	}
+	token, _ := auth["token"].(map[string]any)
+	if token == nil {
+		f.Required("auth_json.token")
+		return f.Items()
+	}
+	for _, key := range []string{"access_token", "refresh_token", "expiry"} {
+		value, _ := token[key].(string)
+		if strings.TrimSpace(value) == "" {
+			f.Required("auth_json.token." + key)
+		}
+	}
+	if expiry, ok := token["expiry"].(string); ok && strings.TrimSpace(expiry) != "" {
+		at, err := time.Parse(time.RFC3339Nano, expiry)
+		if err != nil {
+			at, err = time.Parse(time.RFC3339, expiry)
+		}
+		if err != nil {
+			f.Invalid("auth_json.token.expiry", "令牌到期时间必须是 RFC3339 格式")
+		} else if !at.After(now) {
+			f.Invalid("auth_json.token.expiry", "访问令牌已过期，请重新授权")
+		}
+	}
+	return f.Items()
+}
+
+func vendorOf(in map[string]any) string {
+	return oauthProviderKey(str(in, "vendor"))
+}
+
+func isAgyPlan(plan string) bool {
+	switch strings.TrimSpace(plan) {
+	case "agy/pro", "agy/ultra-20x", "agy/ultra-5x":
+		return true
+	default:
+		return strings.HasPrefix(strings.TrimSpace(plan), "agy/")
+	}
+}
+
 func validateAuthFieldsAt(auth map[string]any, now time.Time) []errs.FieldError {
 	var f errs.Fields
 	for _, field := range requiredAuth {

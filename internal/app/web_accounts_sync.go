@@ -154,8 +154,10 @@ func (a *App) syncWebAccounts(ctx context.Context, connectionID string) error {
 	observed := now()
 	processed, failed := 0, 0
 	seen := make([]string, 0, len(accounts))
-	byEmail := map[string][]supplier.WebAccount{}
-	var emails []string
+	// Group by vendor+email so Claude and AGY rows for the same mailbox never
+	// share one local accounts row.
+	byKey := map[string][]supplier.WebAccount{}
+	var keys []string
 	var anonymous []supplier.WebAccount
 	for _, r := range accounts {
 		seen = append(seen, fmt.Sprint(r.ID))
@@ -164,15 +166,17 @@ func (a *App) syncWebAccounts(ctx context.Context, connectionID string) error {
 			anonymous = append(anonymous, r)
 			continue
 		}
-		if _, ok := byEmail[email]; !ok {
-			emails = append(emails, email)
+		key := oauthProviderKey(r.Provider) + "\x00" + email
+		if _, ok := byKey[key]; !ok {
+			keys = append(keys, key)
 		}
-		byEmail[email] = append(byEmail[email], r)
+		byKey[key] = append(byKey[key], r)
 	}
-	sort.Strings(emails)
-	for _, email := range emails {
-		group := byEmail[email]
+	sort.Strings(keys)
+	for _, key := range keys {
+		group := byKey[key]
 		current := chooseCurrentDelivery(group)
+		email := normalizeEmail(current.Email)
 		accountID, created, err := a.linkRemoteAccount(ctx, connectionID, current, group, email, observed)
 		if err != nil {
 			slog.Error("web account link failed", "connection", connectionID, "upstream", current.ID, "error", err)
@@ -227,9 +231,11 @@ func (a *App) syncWebAccounts(ctx context.Context, connectionID string) error {
 	return nil
 }
 
-// linkRemoteAccount makes sure the current delivery of an email has a local
-// account and a platform_links row pointing at it, creating or re-pointing
-// as needed, in one transaction. created reports an auto-created account.
+// linkRemoteAccount makes sure the current delivery of a vendor+email has a
+// local account and a platform_links row pointing at it, creating or
+// re-pointing as needed, in one transaction. created reports an auto-created
+// account. Matching is scoped by COALESCE(vendor,'claude') so dual-vendor
+// mailboxes do not collide.
 func (a *App) linkRemoteAccount(ctx context.Context, connectionID string, r supplier.WebAccount, group []supplier.WebAccount, email, observed string) (accountID string, created bool, err error) {
 	tx, err := a.DB.BeginTx(ctx, nil)
 	if err != nil {
@@ -266,7 +272,8 @@ func (a *App) linkRemoteAccount(ctx context.Context, connectionID string, r supp
 		err = tx.QueryRow(`SELECT account_id FROM platform_links WHERE connection_id=? AND upstream_id IN (`+marks(len(siblings)-1)+`) ORDER BY updated_at DESC LIMIT 1`, siblings...).Scan(&accountID)
 	}
 	if errors.Is(err, sql.ErrNoRows) {
-		err = tx.QueryRow(`SELECT id FROM accounts WHERE lower(trim(account))=? ORDER BY archived,created_at LIMIT 1`, email).Scan(&accountID)
+		vendor := oauthProviderKey(r.Provider)
+		err = tx.QueryRow(`SELECT id FROM accounts WHERE lower(trim(account))=? AND COALESCE(vendor,'claude')=? ORDER BY archived,created_at LIMIT 1`, email, vendor).Scan(&accountID)
 	}
 	switch {
 	case err == nil:
@@ -340,7 +347,8 @@ func autoCreateAccount(tx *sql.Tx, connectionID string, r supplier.WebAccount, a
 		return "", err
 	}
 	id := newID()
-	_, err = tx.Exec(`INSERT INTO accounts(id,account,plan,register_location,register_time,plan_start_time,plan_end_time,proxy_id,metadata_json,credentials_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,'',?,'{}',?,?)`, id, strings.TrimSpace(r.Email), plan, p.RegisterLocation, date(p.RegisterTime), date(p.PlanStart), date(p.PlanEnd), string(encoded), at, at)
+	vendor := oauthProviderKey(r.Provider)
+	_, err = tx.Exec(`INSERT INTO accounts(id,account,vendor,plan,register_location,register_time,plan_start_time,plan_end_time,proxy_id,metadata_json,credentials_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,'',?,'{}',?,?)`, id, strings.TrimSpace(r.Email), vendor, plan, p.RegisterLocation, date(p.RegisterTime), date(p.PlanStart), date(p.PlanEnd), string(encoded), at, at)
 	return id, err
 }
 
