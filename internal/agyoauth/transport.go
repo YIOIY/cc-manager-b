@@ -8,6 +8,8 @@ import (
 	"net/http/httptrace"
 	"sync/atomic"
 	"time"
+
+	"cc-manager/internal/upstreamlog"
 )
 
 type HeaderProfile struct {
@@ -120,7 +122,7 @@ func observeResponse(ctx context.Context, client *http.Client, r *http.Request, 
 	}
 	r = r.WithContext(httptrace.WithClientTrace(r.Context(), trace))
 	applicationHeaders(ctx, r)
-	res, e := client.Do(r)
+	res, e := upstreamlog.Do(client, r, "agy_oauth")
 	if e != nil {
 		return &TransportError{Op: op, BeforeWrite: establishmentFailed.Load() && !connected.Load() && !wrote.Load()}
 	}

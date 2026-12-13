@@ -41,25 +41,27 @@
             />
           </el-select>
         </el-form-item>
-        <el-form-item :label="t('components.platformProfile.balance')"
-          ><el-input-number v-model="balance" :min="0" :max="100" :precision="0" controls-position="right"
-        /></el-form-item>
-        <el-form-item :label="t('components.platformProfile.paymentMethod')"
-          ><el-input v-model="form.payment_method" :placeholder="t('components.platformProfile.paymentPlaceholder')"
-        /></el-form-item>
-        <el-form-item :label="t('components.platformProfile.registerDevice')"
-          ><el-input v-model="form.register_device" :placeholder="t('components.platformProfile.devicePlaceholder')"
-        /></el-form-item>
-        <el-form-item :label="t('components.platformProfile.rechargeDate')"
-          ><el-date-picker
-            v-model="form.recharge_time"
-            value-format="YYYY-MM-DD"
-            :placeholder="t('components.platformProfile.optionalDate')"
-            clearable
-        /></el-form-item>
-        <el-form-item :label="t('components.platformProfile.warranty')"
-          ><el-input v-model="form.warranty_period" :placeholder="t('components.platformProfile.optionalWarranty')"
-        /></el-form-item>
+        <template v-if="!isAgy">
+          <el-form-item :label="t('components.platformProfile.balance')"
+            ><el-input-number v-model="balance" :min="0" :max="100" :precision="0" controls-position="right"
+          /></el-form-item>
+          <el-form-item :label="t('components.platformProfile.paymentMethod')"
+            ><el-input v-model="form.payment_method" :placeholder="t('components.platformProfile.paymentPlaceholder')"
+          /></el-form-item>
+          <el-form-item :label="t('components.platformProfile.registerDevice')"
+            ><el-input v-model="form.register_device" :placeholder="t('components.platformProfile.devicePlaceholder')"
+          /></el-form-item>
+          <el-form-item :label="t('components.platformProfile.rechargeDate')"
+            ><el-date-picker
+              v-model="form.recharge_time"
+              value-format="YYYY-MM-DD"
+              :placeholder="t('components.platformProfile.optionalDate')"
+              clearable
+          /></el-form-item>
+          <el-form-item :label="t('components.platformProfile.warranty')"
+            ><el-input v-model="form.warranty_period" :placeholder="t('components.platformProfile.optionalWarranty')"
+          /></el-form-item>
+        </template>
         <el-form-item :label="t('components.platformProfile.remark')"
           ><el-input v-model="form.remark" type="textarea" :rows="2"
         /></el-form-item>
@@ -132,20 +134,14 @@ const emit = defineEmits<{
   conflict: []
 }>()
 
+const commonFields = ['plan', 'register_time', 'plan_start_time', 'plan_end_time', 'register_location'] as const
+const claudeFields = ['balance', 'payment_method', 'register_device', 'recharge_time', 'warranty_period'] as const
+const fieldOrder = [...commonFields, ...claudeFields, 'remark'] as const
 type ProfileForm = Record<(typeof fieldOrder)[number], string>
-const fieldOrder = [
-  'plan',
-  'register_time',
-  'plan_start_time',
-  'plan_end_time',
-  'register_location',
-  'balance',
-  'payment_method',
-  'register_device',
-  'recharge_time',
-  'warranty_period',
-  'remark',
-] as const
+const isAgy = computed(
+  () => props.account?.vendor === 'agy' || props.account?.platform?.provider?.trim().toLowerCase() === 'agy',
+)
+const editableFields = computed(() => (isAgy.value ? ([...commonFields, 'remark'] as const) : fieldOrder))
 
 function fieldLabel(key: (typeof fieldOrder)[number]): string {
   const map: Record<(typeof fieldOrder)[number], string> = {
@@ -232,7 +228,10 @@ async function loadPlans(connectionId: string) {
   if (!connectionId) return
   plansLoading.value = true
   try {
-    const res = await api<Choice[]>('/platform-connections/' + encodeURIComponent(connectionId) + '/models')
+    const vendor = isAgy.value ? 'agy' : 'claude'
+    const res = await api<Choice[]>(
+      '/platform-connections/' + encodeURIComponent(connectionId) + '/models?vendor=' + vendor,
+    )
     catalogPlans.value = res.data || []
   } catch (e) {
     notice.value = e
@@ -249,7 +248,7 @@ function displayValue(key: (typeof fieldOrder)[number], value: string): string {
 }
 
 const changes = computed(() =>
-  fieldOrder
+  editableFields.value
     .filter((k) => valueOf(k) !== base.value[k])
     .map((k) => {
       const before = base.value[k]
@@ -304,7 +303,7 @@ async function submit() {
   conflict.value = ''
   const body = {
     changes: Object.fromEntries(changes.value.map((c) => [c.key, c.after])),
-    base: { ...base.value },
+    base: Object.fromEntries(editableFields.value.map((k) => [k, base.value[k]])),
   }
   try {
     const res = await api<PlatformProfileResult>('/accounts/' + props.account.id + '/platform-profile', {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"reflect"
 	"sort"
 	"testing"
 	"time"
@@ -75,6 +76,48 @@ func TestPlatformProfileChangesPlanAndModelTogether(t *testing.T) {
 	}
 	if n := queryInt(t, a, `SELECT COUNT(*) FROM audit_events WHERE action='account.platform_profile_update' AND resource_id=? AND detail='plan'`, id); n != 1 {
 		t.Fatalf("audit rows=%d", n)
+	}
+}
+
+func TestPlatformProfileAgyOnlyAllowsAgyFields(t *testing.T) {
+	a, stub, admin := routesFixture(t)
+	remote := remoteAccount(897275, "agy@example.test", "using", "2026-11-11 19:36", nil, map[string]any{"plan": "agy/pro"})
+	remote["provider"], remote["model"] = "agy", "agy/pro"
+	stub.setAccounts(remote)
+	if err := a.syncWebAccounts(context.Background(), "conn"); err != nil {
+		t.Fatal(err)
+	}
+	id := queryString(t, a, `SELECT id FROM accounts WHERE account='agy@example.test' AND vendor='agy'`)
+	if _, err := a.DB.Exec(`UPDATE accounts SET metadata_json='{"payment_method":"legacy"}' WHERE id=?`, id); err != nil {
+		t.Fatal(err)
+	}
+	unsupported := map[string]string{"balance": "90", "payment_method": "other", "register_device": "Windows", "recharge_time": "2026-11-12", "warranty_period": "1"}
+	res, _ := postProfile(t, admin, id, profileRequest(t, unsupported, profileBase(nil)))
+	env := assertEnvelope(t, res, http.StatusUnprocessableEntity, "VALIDATION_FAILED")
+	for _, field := range env.Error.Fields {
+		delete(unsupported, field.Field)
+	}
+	if len(unsupported) != 0 || len(stub.updates) != 0 {
+		t.Fatalf("missing field errors=%v, upstream updates=%d", unsupported, len(stub.updates))
+	}
+
+	res, out := postProfile(t, admin, id, profileRequest(t, map[string]string{"plan": "agy/ultra-20x", "remark": "updated"}, map[string]string{"plan": "agy/pro", "remark": "", "balance": "stale"}))
+	if res.StatusCode != http.StatusOK || !out.Data.Verified || len(stub.updates) != 1 {
+		t.Fatalf("status=%d result=%+v updates=%d", res.StatusCode, out.Data, len(stub.updates))
+	}
+	got := stub.updates[0]
+	want := map[string]any{
+		"provider": "agy", "model": "agy/ultra-20x", "adc_config": "", "api_key": "", "region": "",
+		"aws_region": "", "aws_project_id": "", "aws_auth_type": "arn", "account_id": "agy@example.test",
+		"proxy_type": "", "proxy_region": "", "account_type": float64(2), "remark": "updated",
+		"cpa_plan": "agy/ultra-20x", "cpa_plan_start_time": "2026-11-11", "cpa_plan_end_time": "2026-12-10",
+		"cpa_register_location": "US", "cpa_register_time": "2026-11-03", "cpa_auth_json": "",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("platform update=%+v want %+v", got, want)
+	}
+	if got := queryString(t, a, `SELECT metadata_json FROM accounts WHERE id=?`, id); got != `{"payment_method":"legacy","remark":"updated"}` {
+		t.Fatalf("local metadata=%s", got)
 	}
 }
 
@@ -429,7 +472,7 @@ func TestPlatformProfileFinishesAfterClientCancel(t *testing.T) {
 	}
 	cancelled, cancel := context.WithCancel(context.Background())
 	cancel()
-	verified, hint, err := a.completeProfileUpdate(cancelled, client, snapshot, update, id, "admin", []string{"plan_end_time"})
+	verified, hint, err := a.completeProfileUpdate(cancelled, client, snapshot, update, id, "admin", []string{"plan_end_time"}, false)
 	if err != nil || !verified || hint != "" {
 		t.Fatalf("verified=%v hint=%q err=%v", verified, hint, err)
 	}

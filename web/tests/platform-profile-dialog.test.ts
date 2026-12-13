@@ -6,6 +6,10 @@ import type { Account, PlatformInfo } from '../src/types/api'
 
 const fetchMock = vi.fn()
 const wrappers: VueWrapper[] = []
+const agyPlans = [
+  { label: 'agy/pro', value: 'agy/pro' },
+  { label: 'agy/ultra-20x', value: 'agy/ultra-20x' },
+]
 const catalogPlans = [
   { label: 'claude/cc-max-20x', value: 'claude/cc-max-20x' },
   { label: 'claude/cc-max-5x', value: 'claude/cc-max-5x' },
@@ -18,7 +22,8 @@ beforeEach(() => {
   vi.stubGlobal('fetch', fetchMock)
   fetchMock.mockImplementation((url: RequestInfo) => {
     if (String(url).includes('/models')) {
-      return Promise.resolve(new Response(JSON.stringify({ data: catalogPlans }), { status: 200 }))
+      const data = String(url).includes('vendor=agy') ? agyPlans : catalogPlans
+      return Promise.resolve(new Response(JSON.stringify({ data }), { status: 200 }))
     }
     return Promise.resolve(
       new Response(JSON.stringify({ error: { code: 'UNEXPECTED', message: String(url) } }), { status: 500 }),
@@ -147,9 +152,9 @@ function account(): Account {
 const field = (w: VueWrapper, label: string) => w.get(`[data-label="${label}"]`)
 const button = (w: VueWrapper, text: string) => w.findAll('button').find((b) => b.text() === text)!
 
-async function open() {
+async function open(row = account()) {
   const w = mount(PlatformProfileDialog, {
-    props: { modelValue: true, account: account() },
+    props: { modelValue: true, account: row },
     global: { stubs },
   })
   wrappers.push(w)
@@ -175,6 +180,46 @@ test('the platform profile editor sends the changed plan with the current upstre
     base: { plan: 'claude/cc-max-20x' },
   })
   expect(w.emitted('saved')?.[0]?.[0]).toMatchObject({ verified: true, changed: ['plan'] })
+})
+
+test('AGY profile uses AGY plans and leaves Claude fields out of the form and save request', async () => {
+  const upstream = platform()
+  upstream.provider = 'agy'
+  upstream.profile.plan = 'agy/pro'
+  // Legacy platform snapshots can still contain the shared console fields.
+  upstream.profile.payment_method = ' google_pay '
+  const w = await open({ ...account(), plan: 'agy/pro', platform: upstream })
+  expect(fetchMock.mock.calls[0]?.[0]).toBe('/api/v1/platform-connections/conn/models?vendor=agy')
+  expect(
+    field(w, '套餐')
+      .findAll('option')
+      .map((option) => option.text()),
+  ).toEqual(['agy/pro', 'agy/ultra-20x'])
+  for (const label of ['余量', '支付方式', '注册设备', '充值日期', '质保期']) {
+    expect(w.find(`[data-label="${label}"]`).exists()).toBe(false)
+  }
+  await field(w, '套餐').get('select').setValue('agy/ultra-20x')
+  await field(w, '备注').get('input').setValue('AGY profile')
+  await button(w, '下一步').trigger('click')
+  expect(w.findAll('[data-compare]').map((row) => row.attributes('data-compare'))).toEqual(['plan', 'remark'])
+  fetchMock.mockResolvedValueOnce(
+    new Response(JSON.stringify({ data: { verified: true, changed: ['plan', 'remark'], platform: upstream } })),
+  )
+  await button(w, '提交到平台').trigger('click')
+  await flushPromises()
+  const call = fetchMock.mock.calls.find((c) => String(c[0]).includes('/platform-profile'))!
+  expect(JSON.parse(call[1].body)).toEqual({
+    changes: { plan: 'agy/ultra-20x', remark: 'AGY profile' },
+    base: {
+      plan: 'agy/pro',
+      register_time: '2026-11-03',
+      plan_start_time: '2026-11-11',
+      plan_end_time: '2026-12-10',
+      register_location: 'US',
+      remark: '',
+    },
+  })
+  expect(w.emitted('saved')).toBeTruthy()
 })
 
 test('the form starts from the platform values and the local fill only changes what differs', async () => {

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"cc-manager/internal/supplier"
+	"cc-manager/internal/upstreamlog"
 )
 
 type submitJob struct {
@@ -102,6 +103,7 @@ func (a *App) runOne(ctx context.Context) {
 		}
 		return
 	}
+	ctx = upstreamlog.WithJobID(ctx, id)
 	// Preheat applies to both manual and batch imports using saved dispatch
 	// settings. The delay is decided once per job and stored in the existing
 	// payload, and the wait happens while the job is still queued: a restart

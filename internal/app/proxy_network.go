@@ -19,6 +19,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"cc-manager/internal/upstreamlog"
 	xproxy "golang.org/x/net/proxy"
 )
 
@@ -336,7 +337,7 @@ func runProxyProbe(ctx context.Context, raw string, s proxySettings, upstream *u
 		return
 	}
 	req = req.WithContext(httptrace.WithClientTrace(req.Context(), &httptrace.ClientTrace{GotConn: func(httptrace.GotConnInfo) { phase.Store("target_request") }}))
-	resp, err := client.Do(req)
+	resp, err := upstreamlog.Do(client, req, "proxy_probe")
 	if err != nil {
 		failProbe(err)
 		return
@@ -359,7 +360,7 @@ func runProxyProbe(ctx context.Context, raw string, s proxySettings, upstream *u
 	if err != nil {
 		return
 	}
-	ipResp, err := client.Do(ipReq)
+	ipResp, err := upstreamlog.Do(client, ipReq, "proxy_probe")
 	if err != nil {
 		return
 	}

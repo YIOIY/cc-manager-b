@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"cc-manager/internal/upstreamlog"
 )
 
 // WebClient reads the supplier's web console with a console account. Every
@@ -50,11 +52,9 @@ type WebProfile struct {
 	Tags                                                     []string
 }
 
-// WebProfileUpdate is the whole record PUT /supplier/accounts/{id} expects
-// for a Claude (CPA) account. Every field is sent, so the caller fills it
-// from the current snapshot and overlays the changes. AuthJSON is the
-// Claude credential object as JSON text; empty keeps the platform's current
-// credential (cpa_auth_json "").
+// WebProfileUpdate contains the editable console profile. The caller fills
+// it from the current snapshot and overlays the changes. AuthJSON is the
+// credential object as JSON text. An empty string keeps the current credentials.
 type WebProfileUpdate struct {
 	Provider, Model, Email, Remark                                    string
 	Plan, RegisterTime, PlanStart, PlanEnd, RegisterLocation, Balance string
@@ -300,7 +300,7 @@ func (c *WebClient) send(ctx context.Context, method, path string, query url.Val
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := c.http.Do(req)
+	resp, err := upstreamlog.Do(c.http, req, "supplier_web")
 	if err != nil {
 		return nil, 0, err
 	}
@@ -676,16 +676,24 @@ func floatOf(v any) float64 {
 	return 0
 }
 
-// UpdateAccountProfile overwrites the console record of one Claude account
-// with p. The password and credential fields are sent as "unchanged" (an
-// encrypted empty string and an empty cpa_auth_json), tags and proxies are
-// not sent at all. A 200 whose msg is not exactly "修改成功" (the console's
-// success text) is reported as PLATFORM_RESPONSE_INVALID.
+// UpdateAccountProfile writes the console profile and any supplied credentials
+// with the fields supported by the provider. The console confirms success with
+// msg "修改成功".
 func (c *WebClient) UpdateAccountProfile(ctx context.Context, id int64, p WebProfileUpdate) error {
 	if id <= 0 {
 		return errors.New("invalid account id")
 	}
 	bodyFn := func() (any, error) {
+		body := map[string]any{
+			"provider": p.Provider, "model": p.Model, "adc_config": "", "api_key": "", "region": "",
+			"aws_region": "", "aws_project_id": "", "aws_auth_type": "arn", "account_id": p.Email,
+			"proxy_type": "", "proxy_region": "", "account_type": 2, "remark": p.Remark,
+			"cpa_plan": p.Plan, "cpa_register_time": p.RegisterTime, "cpa_plan_start_time": p.PlanStart,
+			"cpa_plan_end_time": p.PlanEnd, "cpa_register_location": p.RegisterLocation, "cpa_auth_json": p.AuthJSON,
+		}
+		if strings.EqualFold(strings.TrimSpace(p.Provider), "agy") {
+			return body, nil
+		}
 		c.mu.Lock()
 		key := c.publicKey
 		c.mu.Unlock()
@@ -696,16 +704,13 @@ func (c *WebClient) UpdateAccountProfile(ctx context.Context, id int64, p WebPro
 		if err != nil {
 			return nil, err
 		}
-		return map[string]any{
-			"provider": p.Provider, "model": p.Model, "adc_config": "", "api_key": "", "region": "",
-			"aws_region": "", "aws_project_id": "", "aws_auth_type": "arn", "account_id": p.Email,
-			"proxy_type": "", "proxy_region": "", "account_type": 2, "remark": p.Remark,
-			"cpa_plan": p.Plan, "cpa_register_time": p.RegisterTime, "cpa_plan_start_time": p.PlanStart,
-			"cpa_plan_end_time": p.PlanEnd, "cpa_register_location": p.RegisterLocation, "cpa_balance": p.Balance,
-			"cpa_payment_method": p.PaymentMethod, "cpa_register_device": p.RegisterDevice,
-			"cpa_recharge_time": p.RechargeTime, "cpa_warranty_period": p.WarrantyPeriod,
-			"cpa_auth_json": p.AuthJSON, "enc_adc_config": enc,
-		}, nil
+		body["cpa_balance"] = p.Balance
+		body["cpa_payment_method"] = p.PaymentMethod
+		body["cpa_register_device"] = p.RegisterDevice
+		body["cpa_recharge_time"] = p.RechargeTime
+		body["cpa_warranty_period"] = p.WarrantyPeriod
+		body["enc_adc_config"] = enc
+		return body, nil
 	}
 	data, err := c.call(ctx, http.MethodPut, fmt.Sprintf("/supplier-account/api/supplier/accounts/%d", id), nil, bodyFn)
 	if err != nil {

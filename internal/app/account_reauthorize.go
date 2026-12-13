@@ -250,6 +250,9 @@ func (a *App) accountReauthorize(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	update := buildProfileUpdate(snapshot, map[string]string{})
+	if vendor == "agy" {
+		update.Provider = vendor
+	}
 	update.AuthJSON = string(authBytes)
 	upstreamID, _ := strconv.ParseInt(snapshot.UpstreamID, 10, 64)
 	callCtx, cancel := context.WithTimeout(ctx, supplierRequestTimeout)

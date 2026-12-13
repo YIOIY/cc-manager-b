@@ -18,6 +18,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"cc-manager/internal/upstreamlog"
 )
 
 var (
@@ -193,7 +195,7 @@ func (c *Client) requestDetails(ctx context.Context, method, path string, body a
 	}
 	req.Header.Set("Authorization", "Bearer "+c.token)
 	req.Header.Set("Content-Type", "application/json")
-	resp, e := c.http.Do(req)
+	resp, e := upstreamlog.Do(c.http, req, "supplier_openapi")
 	if e != nil {
 		return nil, 0, nil, e
 	}

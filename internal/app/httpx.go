@@ -2,7 +2,6 @@ package app
 
 import (
 	"cc-manager/internal/errs"
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -17,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"cc-manager/internal/upstreamlog"
 	sqlite "modernc.org/sqlite"
 )
 
@@ -27,11 +27,8 @@ const (
 
 type ctxKey int
 
-const requestIDKey ctxKey = 1
-
 func requestID(r *http.Request) string {
-	id, _ := r.Context().Value(requestIDKey).(string)
-	return id
+	return upstreamlog.RequestID(r.Context())
 }
 
 // write emits the success envelope. Error responses must go through fail so
@@ -307,7 +304,7 @@ func (a *App) observe(next http.Handler) http.Handler {
 		rec := &statusRecorder{ResponseWriter: w}
 		started := time.Now()
 		a.http.inflight.Add(1)
-		next.ServeHTTP(rec, r.WithContext(context.WithValue(r.Context(), requestIDKey, id)))
+		next.ServeHTTP(rec, r.WithContext(upstreamlog.WithRequestID(r.Context(), id)))
 		a.http.inflight.Add(-1)
 		if rec.status == 0 {
 			rec.status = http.StatusOK
