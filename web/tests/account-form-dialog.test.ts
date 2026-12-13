@@ -73,6 +73,12 @@ const input = {
   template: '<input :value="modelValue" @input="$emit(\'update:modelValue\', $event.target.value)" />',
   props: ['modelValue'],
 }
+const radioGroup = {
+  name: 'TestVendorRadioGroup',
+  props: { modelValue: String },
+  emits: ['update:modelValue'],
+  template: '<div><slot /></div>',
+}
 const stubs = {
   'el-dialog': { template: '<div><slot name="header" /><slot /><slot name="footer" /></div>' },
   'el-form': { template: '<form @submit.prevent><slot /></form>' },
@@ -93,6 +99,8 @@ const stubs = {
     template: '<option :value="value" :disabled="disabled">{{ label }}</option>',
     props: ['value', 'label', 'disabled'],
   },
+  'el-radio-group': radioGroup,
+  'el-radio': { template: '<label><slot /></label>' },
   'el-alert': { template: '<div class="alert">{{ title }}</div>', props: ['title'] },
   'el-button': {
     template: '<button type="button" :disabled="disabled || loading" @click="$emit(\'click\')"><slot /></button>',
@@ -1006,6 +1014,91 @@ test('onboard submits the retained OAuth session and does not cancel a committed
   await w.get('[data-finish]').trigger('click')
   await flushPromises()
   expect(fetchMock).toHaveBeenCalledTimes(1)
+})
+
+async function authorizeAgy(w: VueWrapper, sessionId: string) {
+  fetchMock.mockResolvedValueOnce(
+    response(
+      {
+        id: sessionId,
+        authorization_url: 'https://example.test/authorize',
+        expires_at: '2099-01-01T00:00:00Z',
+      },
+      201,
+    ),
+  )
+  await w.get('.agy-oauth-panel button').trigger('click')
+  await flushPromises()
+  fetchMock.mockResolvedValueOnce(
+    response({
+      vendor: 'agy',
+      oauth_session_id: sessionId,
+      account: 'agy@example.test',
+      credential_status: 'verified',
+    }),
+  )
+  await w.get('#agy-authorization-result').setValue('fixture-authorization-code')
+  await w.get('.oauth-exchange').trigger('click')
+  await flushPromises()
+}
+
+test('AGY keeps credentials through review and renews an expired session without losing the profile', async () => {
+  const w = setup()
+  w.getComponent({ name: radioGroup.name }).vm.$emit('update:modelValue', 'agy')
+  await flushPromises()
+  expect(w.find('.wizard-import').exists()).toBe(false)
+  expect(w.text()).toContain('请选择用于 AGY 授权和上号的代理池条目')
+  await w.get('#field-proxy select').setValue('px')
+  await authorizeAgy(w, 'agy-session')
+  expect(w.text()).toContain('AGY 账号已授权')
+  fetchMock.mockResolvedValueOnce(response([{ label: 'AGY Pro', value: 'agy/pro' }]))
+  await next(w, false)
+  expect(w.find('#field-password').exists()).toBe(false)
+  expect(w.find('#field-device-ids').exists()).toBe(false)
+  expect(w.find('.credential-manual').exists()).toBe(false)
+  expect(w.find('.account-optional-section').exists()).toBe(false)
+  await w.get('#field-plan select').setValue('agy/pro')
+  await w.get('#field-register-time input').setValue('2026-01-01')
+  await w.get('#field-plan-start input').setValue('2026-01-02')
+  await w.get('#field-plan-end input').setValue('2026-02-01')
+  expect(w.get('.wizard-identity').text()).toContain('注册于 2026-01-01')
+  await next(w, false)
+  await w.get('[data-back]').trigger('click')
+  await next(w, false)
+  expect(w.get('[data-review]').text()).toContain('AGY 已授权，凭证由服务端保管')
+  expect(w.get('[data-review]').text()).not.toMatch(/密码|设备资料/)
+  expect(fetchMock.mock.calls.some(([, init]) => init.method === 'DELETE')).toBe(false)
+  fetchMock.mockResolvedValueOnce(
+    new Response(JSON.stringify({ error: { code: 'OAUTH_SESSION_EXPIRED', message: '授权会话已失效' } }), {
+      status: 404,
+    }),
+  )
+  fetchMock.mockResolvedValueOnce(response({ cancelled: true }))
+  await w.get('[data-submit]').trigger('click')
+  await flushPromises()
+  expect(w.find('[data-review]').exists()).toBe(false)
+  expect(w.get('[data-next]').attributes('disabled')).toBeDefined()
+  expect(fetchMock.mock.calls.filter(([, init]) => init.method === 'DELETE').map(([url]) => url)).toEqual([
+    '/api/v1/agy-oauth/sessions/agy-session',
+  ])
+  await authorizeAgy(w, 'agy-renewed')
+  await next(w, false)
+  await next(w, false)
+  expect(w.get('[data-review]').text()).toContain('2026-01-02')
+  fetchMock.mockResolvedValueOnce(response({ account_id: 'agy-account', job_id: 'job', state: 'queued' }, 202))
+  await w.get('[data-submit]').trigger('click')
+  await flushPromises()
+  const body = JSON.parse(fetchCalls('/accounts/onboard')[1]![1].body)
+  expect(body).toMatchObject({
+    vendor: 'agy',
+    account: 'agy@example.test',
+    oauth_session_id: 'agy-renewed',
+    proxy_id: 'px',
+  })
+  expect(body).not.toHaveProperty('auth_json')
+  expect(body).not.toHaveProperty('password')
+  expect(w.emitted('submitted')).toHaveLength(1)
+  expect(fetchMock.mock.calls.filter(([, init]) => init.method === 'DELETE')).toHaveLength(1)
 })
 
 test('an unknown platform outcome is not offered as a blind retry', async () => {

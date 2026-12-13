@@ -350,6 +350,7 @@ func (a *App) guardOAuthSubmission(w http.ResponseWriter, r *http.Request, input
 		if completed || partial {
 			current.completed = &oauthSubmission{status: buffer.status, body: append([]byte(nil), buffer.body.Bytes()...), hash: digest, path: r.URL.Path}
 			current.tokens = nil
+			current.agyTokens = nil
 			current.ready = false
 			if current.lease != nil {
 				current.lease.release()

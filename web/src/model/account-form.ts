@@ -135,6 +135,10 @@ export function keepsSavedCredential(edit: AccountForm): boolean {
   return !!edit.id && !!edit.credentials_configured && !edit.replace_credentials
 }
 
+export function hasAgyCredential(edit: AccountForm): boolean {
+  return hasValue(edit.oauth_session_id) || keepsSavedCredential(edit)
+}
+
 function credentialMissing(edit: AccountForm, key: CredentialKey): boolean {
   if (key === 'credential_proxy_url') {
     if (hasValue(edit.proxy_id)) return false
@@ -200,14 +204,17 @@ function firstAccountDateError(errors: Partial<Record<AccountDateKey, string>>):
 export function missingAccountFields(edit: AccountForm): string[] {
   const missing: string[] = []
   for (const [key] of accountRequiredFields) {
-    if (key === 'password' && edit.password_configured) continue
+    if (key === 'password' && (edit.password_configured || edit.vendor === 'agy')) continue
     if (accountDateKeys.includes(key as AccountDateKey)) continue
     if (!hasValue(edit[key])) missing.push(accountFieldLabel(key))
   }
   for (const message of Object.values(accountDateErrors(edit))) {
     if (message) missing.push(message)
   }
-  if (!keepsSavedCredential(edit)) {
+  if (edit.vendor === 'agy') {
+    if (!hasAgyCredential(edit)) missing.push(t('onboard.agyAuthorizationRequired'))
+    if (!hasValue(edit.proxy_id)) missing.push(accountFieldLabel('proxy_id'))
+  } else if (!keepsSavedCredential(edit)) {
     for (const [key] of credentialFields) if (credentialMissing(edit, key)) missing.push(credentialLabels[key]!)
   }
   return missing
@@ -296,10 +303,8 @@ export function buildOnboardPayload(edit: AccountForm): Record<string, unknown> 
   if (vendor !== 'agy' && !credential && !edit.credentials_configured && !edit.oauth_session_id) {
     throw new Error(t('model.accountForm.credRequired'))
   }
-  // Fresh AGY OAuth must send the session; re-onboard of a sealed AGY row may
-  // omit it (backend fillOnboardDefaults loads the stored auth_json).
-  if (vendor === 'agy' && !edit.oauth_session_id && !edit.credentials_configured) {
-    throw new Error(t('model.accountForm.finishOAuth'))
+  if (vendor === 'agy' && !hasAgyCredential(edit)) {
+    throw new Error(t('onboard.agyAuthorizationRequired'))
   }
   if (vendor === 'agy' && !edit.proxy_id)
     throw new Error(t('model.accountForm.fieldRequired', { field: accountFieldLabel('proxy_id') }))
@@ -325,7 +330,6 @@ export function applyAgyOAuthSummary(
   edit.vendor = 'agy'
   edit.oauth_session_id = result.oauth_session_id
   if (result.account) edit.account = result.account
-  edit.credentials_configured = true
   edit.replace_credentials = true
 }
 
@@ -348,7 +352,7 @@ export function buildReauthorizePayload(edit: AccountForm): {
     return ids.length ? { proxy_id, claude_device_ids: ids } : { proxy_id }
   }
   if (edit.vendor === 'agy') {
-    if (!edit.oauth_session_id) throw new Error(t('model.accountForm.finishOAuth'))
+    if (!edit.oauth_session_id) throw new Error(t('onboard.agyAuthorizationRequired'))
     return { proxy_id, oauth_session_id: edit.oauth_session_id }
   }
   const credential = buildCredential(edit, { reuseSavedFields: !!edit.id && !!edit.credentials_configured })
@@ -597,7 +601,7 @@ export function completionChecklist(
           ? t('model.accountForm.checklist.proxyPicked', { name: names.proxy })
           : !hasValue(edit.proxy_id) && hasValue(edit.credential_proxy_url)
             ? t('model.accountForm.checklist.proxyUrlFilled')
-            : !registerLocationNeedsCustomProxy(edit.register_location)
+            : !isAgy && !registerLocationNeedsCustomProxy(edit.register_location)
               ? t('model.accountForm.checklist.proxyOptionalUS')
               : t('model.accountForm.checklist.proxyPick'),
       done: isAgy
@@ -611,7 +615,15 @@ export function completionChecklist(
   )
   // Credential fields OAuth normally supplies; listed only while some are
   // missing (a thin paste, or a profile call that failed upstream).
-  if (!saved && !isAgy) {
+  if (isAgy && !hasAgyCredential(edit)) {
+    items.push({
+      key: 'credentials',
+      label: t('model.accountForm.checklist.credentials'),
+      hint: t('onboard.agyAuthorizationRequired'),
+      done: false,
+      anchor: fieldAnchors.credentials,
+    })
+  } else if (!saved && !isAgy) {
     const gaps = credentialFields
       .filter(([key]) => key !== 'credential_proxy_url' && credentialMissing(edit, key))
       .map(([, field]) => field as string)

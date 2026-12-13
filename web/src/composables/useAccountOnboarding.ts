@@ -8,6 +8,7 @@ import {
   buildReauthorizePayload,
   missingAccountFields,
   keepsSavedCredential,
+  hasAgyCredential,
   type AccountForm,
   type AccountDateKey,
   applyCredentialJson,
@@ -76,9 +77,10 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
   }
   async function releaseOAuthSession() {
     const id = oauthSessionId.value || edit.value.oauth_session_id
+    const endpoint = edit.value.vendor === 'agy' ? '/agy-oauth/sessions/' : '/claude-oauth/sessions/'
     oauthSessionId.value = ''
     delete edit.value.oauth_session_id
-    if (id) await api('/claude-oauth/sessions/' + id, { method: 'DELETE' }).catch(() => {})
+    if (id) await api(endpoint + id, { method: 'DELETE' }).catch(() => {})
   }
   function committedOAuthSession() {
     oauthSessionId.value = ''
@@ -117,12 +119,12 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
   ])
   const savedCredentials = computed(() => keepsSavedCredential(edit.value))
   const connected = computed(() => {
-    if (savedCredentials.value || source.value === 'manual') return true
     if (edit.value.vendor === 'agy') {
       // Only edit.oauth_session_id is set after a successful exchange summary.
       // oauthSessionId alone is set when the auth link is created — not enough.
-      return !!edit.value.oauth_session_id
+      return hasAgyCredential(edit.value)
     }
+    if (savedCredentials.value || source.value === 'manual') return true
     return !!(edit.value.access_token && edit.value.refresh_token)
   })
   const connectionReady = computed(() =>
@@ -130,6 +132,7 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
   )
   const poolProxyReady = computed(() => availableProxies.value.some((p) => p.id === edit.value.proxy_id && p.enabled))
   const locationNeedsCustomProxy = computed(() => registerLocationNeedsCustomProxy(edit.value.register_location))
+  const proxyRequired = computed(() => edit.value.vendor === 'agy' || locationNeedsCustomProxy.value)
   const canReuseCredentialFields = computed(() => linkedReauth.value && !!edit.value.credentials_configured)
   const savedProxyAccountId = computed(() =>
     canReuseCredentialFields.value && !edit.value.proxy_id ? edit.value.id : undefined,
@@ -137,6 +140,7 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
   const proxyReady = computed(() => {
     if (proxyPending.value) return false
     if (poolProxyReady.value) return true
+    if (edit.value.vendor === 'agy') return false
     if (
       !edit.value.proxy_id &&
       (savedCredentials.value || canReuseCredentialFields.value || !!edit.value.credential_proxy_url)
@@ -569,6 +573,7 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
     resetNotices()
   }
   async function fillFromPaste() {
+    if (edit.value.vendor === 'agy') return
     try {
       let value: unknown = JSON.parse(credentialPaste.value)
       if (Array.isArray(value)) value = value[0]
@@ -633,6 +638,7 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
     }
   }
   async function startManual() {
+    if (edit.value.vendor === 'agy') return
     await releaseOAuthSession()
     source.value = 'manual'
     await advance()
@@ -643,7 +649,10 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
     )
   }
   async function jumpTo(anchor: string) {
-    if ([fieldAnchors.proxy, fieldAnchors.connection].includes(anchor as typeof fieldAnchors.proxy)) {
+    if (
+      [fieldAnchors.proxy, fieldAnchors.connection].includes(anchor as typeof fieldAnchors.proxy) ||
+      (edit.value.vendor === 'agy' && isReauthCredentialAnchor(anchor))
+    ) {
       step.value = 1
     } else if (linkedReauth.value) {
       // Saved-credential retry keeps devices on step 1; replace-credential path uses step 2.
@@ -677,7 +686,7 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
     // Replacing credentials: review → step 2 so device/credential fields stay editable.
     // Saved-credential sync has no step-2 form; review → step 1.
     if (linkedReauth.value && step.value === 3) {
-      step.value = savedCredentials.value ? 1 : 2
+      step.value = savedCredentials.value || edit.value.vendor === 'agy' ? 1 : 2
     } else step.value = Math.max(1, step.value - 1)
     notice.value = null
     scrollTop()
@@ -699,9 +708,12 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
       return false
     }
     if (!proxyReady.value) {
-      fieldErrors.value.proxy_id = locationNeedsCustomProxy.value
-        ? t('onboard.errors.selectProxyRequired')
-        : t('onboard.errors.selectProxy')
+      fieldErrors.value.proxy_id =
+        edit.value.vendor === 'agy'
+          ? t('onboard.agyProxyRequired')
+          : proxyRequired.value
+            ? t('onboard.errors.selectProxyRequired')
+            : t('onboard.errors.selectProxy')
       void jumpTo(fieldAnchors.proxy)
       return false
     }
@@ -779,17 +791,24 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
     if (!checkConnectionAndProxy()) return
     if (step.value === 1) {
       if (!connected.value) {
-        notice.value = new Error(t('onboard.errors.authorizeFirst'))
+        notice.value = new Error(
+          t(edit.value.vendor === 'agy' ? 'onboard.agyAuthorizationRequired' : 'onboard.errors.authorizeFirst'),
+        )
         return
       }
       if (linkedReauth.value) {
         // Profile fields are not part of reauth; credentials live on step 1,
         // device ids on step 2. Skip straight to review only when both are ready.
         if (await validateReauth()) step.value = 3
-        else if (connected.value && !parseDeviceIds(edit.value.claude_device_ids_text).length) step.value = 2
+        else if (
+          edit.value.vendor !== 'agy' &&
+          connected.value &&
+          !parseDeviceIds(edit.value.claude_device_ids_text).length
+        )
+          step.value = 2
       } else {
         step.value = 2
-        if (!missingFields.value.length && (await validateDetails())) step.value = 3
+        if (edit.value.vendor !== 'agy' && !missingFields.value.length && (await validateDetails())) step.value = 3
       }
     } else if (await validateDetails()) step.value = 3
     scrollTop()
@@ -878,6 +897,11 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
       emit('submitted', result.data)
     } catch (e) {
       notice.value = e
+      if (edit.value.vendor === 'agy' && e instanceof ApiError && e.code === 'OAUTH_SESSION_EXPIRED') {
+        await startReauthorize()
+        notice.value = e
+        return
+      }
       if (e instanceof ApiError && e.action === 'wait') {
         waitToSubmit(e.details.retry_after_seconds)
         pushFailed.value = false
@@ -1041,7 +1065,11 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
   }
   /** Why 「登录 Claude」 is disabled right now, with the field that fixes it. */
   const oauthBlocker = computed(() => {
-    if (savedCredentials.value || source.value === 'import' || source.value === 'manual') return null
+    if (
+      savedCredentials.value ||
+      (edit.value.vendor !== 'agy' && (source.value === 'import' || source.value === 'manual'))
+    )
+      return null
     if (!connectionReady.value)
       return { text: t('onboard.oauthBlocker.selectPlatform'), anchor: fieldAnchors.connection }
     // Onboard only: reauth keeps the existing region and does not require it here.
@@ -1049,8 +1077,11 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
       return { text: t('onboard.oauthBlocker.selectRegion'), anchor: fieldAnchors.registerLocation }
     if (proxyPending.value) return { text: t('onboard.oauthBlocker.proxyPending'), anchor: fieldAnchors.proxy }
     // US may proceed without a pool proxy; non-US must pick one (or reuse saved binding).
-    if (locationNeedsCustomProxy.value && !poolProxyReady.value && !savedProxyAccountId.value)
-      return { text: t('onboard.oauthBlocker.selectProxy'), anchor: fieldAnchors.proxy }
+    if (proxyRequired.value && !poolProxyReady.value && (edit.value.vendor === 'agy' || !savedProxyAccountId.value))
+      return {
+        text: t(edit.value.vendor === 'agy' ? 'onboard.agyProxyRequired' : 'onboard.oauthBlocker.selectProxy'),
+        anchor: fieldAnchors.proxy,
+      }
     return null
   })
   function stopTimers() {
@@ -1163,12 +1194,13 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
   const stepLabels = computed(() => {
     if (!linkedReauth.value) return [t('onboard.step.connect'), t('onboard.step.profile'), t('onboard.step.review')]
     if (savedCredentials.value) return [t('onboard.step.syncCred'), t('onboard.step.confirmUpdate')]
+    if (edit.value.vendor === 'agy') return [t('onboard.step.reauth'), t('onboard.step.confirmUpdate')]
     return [t('onboard.step.reauth'), t('onboard.step.devices'), t('onboard.step.confirmUpdate')]
   })
   const displayStep = computed(() => {
     if (submitted.value) return stepLabels.value.length + 1
     if (!linkedReauth.value) return step.value
-    if (savedCredentials.value) return step.value >= 3 ? 2 : 1
+    if (stepLabels.value.length === 2) return step.value >= 3 ? 2 : 1
     return step.value
   })
   const submitLabel = computed(() => {

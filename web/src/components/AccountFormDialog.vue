@@ -19,7 +19,15 @@
         >
       </div>
       <p v-if="forceReauth" class="account-dialog-sub">
-        {{ savedCredentials ? t('onboard.reauthSubSaved') : t('onboard.reauthSubFresh') }}
+        {{
+          t(
+            savedCredentials
+              ? 'onboard.reauthSubSaved'
+              : edit.vendor === 'agy'
+                ? 'onboard.agyReauthSub'
+                : 'onboard.reauthSubFresh',
+          )
+        }}
       </p>
       <ol class="wizard-steps" :aria-label="t('onboard.stepsAria')">
         <li
@@ -87,14 +95,14 @@
               :value="code"
             />
           </el-select>
-          <div class="field-hint">
+          <div v-if="edit.vendor !== 'agy'" class="field-hint">
             {{ locationNeedsCustomProxy ? t('onboard.hintRegionCustomProxy') : t('onboard.hintRegionUS') }}
           </div>
         </el-form-item>
         <el-form-item
           :id="fieldAnchors.proxy"
           :label="t('onboard.proxyLabel')"
-          :required="locationNeedsCustomProxy"
+          :required="edit.vendor === 'agy' || locationNeedsCustomProxy"
           :error="fieldErrors.proxy_id"
         >
           <OnboardingProxyPicker
@@ -108,9 +116,19 @@
             @dirty="proxyDirty = $event"
             @pending="proxyPending = $event"
           />
-          <div v-if="savedCredentials && !edit.proxy_id" class="field-hint">{{ t('onboard.hintProxySaved') }}</div>
+          <div v-if="edit.vendor !== 'agy' && savedCredentials && !edit.proxy_id" class="field-hint">
+            {{ t('onboard.hintProxySaved') }}
+          </div>
           <div v-else-if="!edit.proxy_id" class="field-hint">
-            {{ locationNeedsCustomProxy ? t('onboard.hintProxyRequiredOther') : t('onboard.hintProxyOptionalUS') }}
+            {{
+              t(
+                edit.vendor === 'agy'
+                  ? 'onboard.agyProxyRequired'
+                  : locationNeedsCustomProxy
+                    ? 'onboard.hintProxyRequiredOther'
+                    : 'onboard.hintProxyOptionalUS',
+              )
+            }}
           </div>
           <div v-if="edit.proxy_id && connected && !(linkedReauth && savedCredentials)" class="field-hint">
             {{ t('onboard.hintProxyChange') }}
@@ -135,7 +153,7 @@
             <el-button text data-reauthorize @click="startReauthorize">{{ t('onboard.reauthorize') }}</el-button>
           </div>
           <el-form-item
-            v-if="linkedReauth"
+            v-if="linkedReauth && edit.vendor !== 'agy'"
             :id="fieldAnchors.deviceIds"
             data-saved-devices
             :label="t('onboard.devices')"
@@ -176,12 +194,13 @@
             </el-radio-group>
           </el-form-item>
           <AgyOAuthPanel
-            v-if="modelValue && edit.vendor === 'agy' && source !== 'import' && source !== 'manual'"
+            v-if="modelValue && edit.vendor === 'agy'"
+            :id="fieldAnchors.credentials"
             :key="'agy-' + oauthGeneration"
             :proxy-id="edit.proxy_id"
             :account-id="edit.id"
             :email="edit.account"
-            :disabled="busy || !proxyReady"
+            :disabled="saving || proxyBusy || !connectionReady || !proxyReady"
             @busy="oauthBusy = $event"
             @session="setOAuthSession"
             @started="onAuthorizationStarted"
@@ -205,7 +224,7 @@
             @authorized="fillFromOAuth"
             @change-proxy="jumpTo(fieldAnchors.proxy)"
           />
-          <div v-if="source === 'import' || source === 'manual'" class="wizard-connected">
+          <div v-if="edit.vendor !== 'agy' && (source === 'import' || source === 'manual')" class="wizard-connected">
             <CheckCircle2 :size="22" />
             <div>
               <strong>{{ edit.account || edit.credential_email || t('onboard.imported') }}</strong>
@@ -236,7 +255,7 @@
               >{{ t('onboard.changeAccount') }}</el-button
             >
           </div>
-          <details class="wizard-import">
+          <details v-if="edit.vendor !== 'agy'" class="wizard-import">
             <summary>{{ t('onboard.importSummary') }}</summary>
             <div class="credential-paste">
               <el-input
@@ -261,7 +280,7 @@
         </template>
       </section>
       <section
-        v-if="step === 2 && linkedReauth"
+        v-if="step === 2 && linkedReauth && edit.vendor !== 'agy'"
         class="wizard-page"
         :aria-label="t('onboard.reauthDevicesAria')"
         data-reauth-devices
@@ -355,7 +374,7 @@
             <p>
               {{ planLabel || t('onboard.planPending')
               }}<template v-if="edit.register_time">
-                · ' + t('onboard.registeredAt') + ' {{ edit.register_time }}</template
+                · {{ t('onboard.registeredAt') }} {{ edit.register_time }}</template
               >
             </p>
           </div>
@@ -443,7 +462,7 @@
         </div>
         <p class="field-hint wizard-date-hint">{{ t('onboard.subscriptionDateHint') }}</p>
         <el-form-item
-          v-if="!savedCredentials"
+          v-if="edit.vendor !== 'agy' && !savedCredentials"
           :id="fieldAnchors.deviceIds"
           :label="t('onboard.devices')"
           :class="fieldClass(fieldAnchors.deviceIds)"
@@ -502,7 +521,7 @@
           ><el-button text @click="backToConnection">{{ t('onboard.changePlatformProxy') }}</el-button>
         </details>
         <details
-          v-if="!savedCredentials"
+          v-if="edit.vendor !== 'agy' && !savedCredentials"
           :id="fieldAnchors.credentials"
           class="credential-manual"
           :open="credentialDetailsOpen"
@@ -532,7 +551,19 @@
             /></el-form-item>
           </div>
         </details>
-        <AccountOptionalFields v-model="edit" />
+        <el-form-item
+          v-if="edit.vendor === 'agy'"
+          :label="t('components.accountOptional.remark')"
+          :error="fieldErrors.remark"
+        >
+          <el-input
+            v-model="edit.remark"
+            type="textarea"
+            :rows="2"
+            :placeholder="t('components.accountOptional.remarkPlaceholder')"
+          />
+        </el-form-item>
+        <AccountOptionalFields v-else v-model="edit" />
       </section>
       <section
         v-if="submitted"
@@ -597,20 +628,32 @@
           <dd>{{ linkedReauth ? linkedConnectionName : selectedConnectionName }}</dd>
           <dt>{{ t('onboard.selectedProxy') }}</dt>
           <dd>{{ selectedProxyName }}</dd>
-          <dt>{{ linkedReauth ? t('onboard.credOnly') : t('onboard.credAndPassword') }}</dt>
-          <dd>{{ savedCredentials ? t('onboard.keepSavedCred') : t('onboard.filledHidden') }}</dd>
-          <dt>{{ t('onboard.devices') }}</dt>
+          <dt>{{ t(linkedReauth || edit.vendor === 'agy' ? 'onboard.credOnly' : 'onboard.credAndPassword') }}</dt>
           <dd>
             {{
-              edit.claude_device_ids_text?.trim()
-                ? savedCredentials
-                  ? t('onboard.deviceFilledNow')
-                  : t('onboard.deviceFilled')
-                : savedCredentials || canReuseCredentialFields
-                  ? t('onboard.deviceAuto')
-                  : t('onboard.deviceAutoOnSubmit')
+              t(
+                savedCredentials
+                  ? 'onboard.keepSavedCred'
+                  : edit.vendor === 'agy'
+                    ? 'onboard.agyCredentialsReady'
+                    : 'onboard.filledHidden',
+              )
             }}
           </dd>
+          <template v-if="edit.vendor !== 'agy'">
+            <dt>{{ t('onboard.devices') }}</dt>
+            <dd>
+              {{
+                edit.claude_device_ids_text?.trim()
+                  ? savedCredentials
+                    ? t('onboard.deviceFilledNow')
+                    : t('onboard.deviceFilled')
+                  : savedCredentials || canReuseCredentialFields
+                    ? t('onboard.deviceAuto')
+                    : t('onboard.deviceAutoOnSubmit')
+              }}
+            </dd>
+          </template>
         </dl>
         <p class="field-hint">
           {{ linkedReauth ? t('onboard.reauthSuccessHint') : t('onboard.submitSuccessHint') }}
@@ -642,7 +685,7 @@
           :disabled="busy || (step === 1 && !connected)"
           @click="advance"
           >{{
-            linkedReauth || (step === 1 && connected && !missingFields.length) || step > 1
+            linkedReauth || (step === 1 && edit.vendor !== 'agy' && connected && !missingFields.length) || step > 1
               ? t('onboard.continueReview')
               : t('onboard.continueProfile')
           }}</el-button

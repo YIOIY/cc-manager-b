@@ -281,16 +281,18 @@ func (a *App) runOne(ctx context.Context) {
 		a.setDelivery(accountID, spec.ConnectionID, "failed", "")
 		return
 	}
-	var passwordSecret string
-	_ = a.DB.QueryRowContext(ctx, `SELECT password_secret FROM account_secrets WHERE account_id=?`, accountID).Scan(&passwordSecret)
 	password := ""
-	if passwordSecret != "" {
-		p, e := decode(passwordSecret, accountID)
-		if e != nil {
-			failed("PASSWORD_UNREADABLE")
-			return
+	if vendor != "agy" {
+		var passwordSecret string
+		_ = a.DB.QueryRowContext(ctx, `SELECT password_secret FROM account_secrets WHERE account_id=?`, accountID).Scan(&passwordSecret)
+		if passwordSecret != "" {
+			p, e := decode(passwordSecret, accountID)
+			if e != nil {
+				failed("PASSWORD_UNREADABLE")
+				return
+			}
+			password = string(p)
 		}
-		password = string(p)
 	}
 	client, err := supplier.New(base, string(tokenBytes))
 	if err != nil {
@@ -316,7 +318,11 @@ func (a *App) runOne(ctx context.Context) {
 	}
 	var metadata map[string]any
 	if json.Unmarshal([]byte(metadataJSON), &metadata) == nil {
-		for _, key := range optionalMetadataKeys {
+		keys := optionalMetadataKeys
+		if vendor == "agy" {
+			keys = []string{"remark"}
+		}
+		for _, key := range keys {
 			if value, ok := metadata[key]; ok {
 				if key == "tags" {
 					upstreamPayload[key] = tagsForUpstream(value)

@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -124,8 +126,27 @@ func TestAgyExchangeRejectsClaudeSession(t *testing.T) {
 	}
 }
 
-func TestAgyOnboardWriteGuardAcceptsAgyTokens(t *testing.T) {
+func TestAgyOnboardUsesServerTokensAndSubmitsSupplierPayload(t *testing.T) {
 	a, _, admin := routesFixture(t)
+	requests := make(chan map[string]any, 1)
+	remote := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/supplier-account/api/openapi/agy/accounts" {
+			http.NotFound(w, r)
+			return
+		}
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		requests <- body
+		_, _ = io.WriteString(w, `{"id":12345,"alias":"agy-fixture","msg":"ok"}`)
+	}))
+	t.Cleanup(remote.Close)
+	if _, err := a.DB.Exec(`UPDATE platform_connections SET base_url=? WHERE id='conn'`, remote.URL); err != nil {
+		t.Fatal(err)
+	}
 	a.probeOAuthReach = func(context.Context, *http.Client) error { return nil }
 	proxyID := "agy-guard-px"
 	if _, err := a.DB.Exec(`INSERT INTO proxies(id,name,scheme,host,port,enabled,version,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)`,
@@ -149,22 +170,28 @@ func TestAgyOnboardWriteGuardAcceptsAgyTokens(t *testing.T) {
 	a.oauth.mu.Lock()
 	p := a.oauth.items[started.Data.ID]
 	p.ready = true
-	expiry := "2099-01-01T00:00:00Z"
+	expiry := "2099-01-01T08:00:00.123456789+08:00"
+	auth := map[string]any{
+		"auth_method": "consumer", "unified": true, "id_token_email": "agy-guard@example.test",
+		"token": map[string]any{
+			"access_token": "fixture-access", "refresh_token": "fixture-refresh", "token_type": "Bearer",
+			"expiry": expiry, "expires_in": float64(3599), "writer_id": "fixture-writer",
+		},
+	}
 	p.agyTokens = &agyoauth.Result{
 		Email:  "agy-guard@example.test",
 		Expiry: expiry,
-		Auth: map[string]any{
-			"auth_method": "consumer", "unified": true, "id_token_email": "agy-guard@example.test",
-			"token": map[string]any{
-				"access_token": "at", "refresh_token": "rt", "token_type": "Bearer",
-				"expiry": expiry,
-			},
-		},
+		Auth:   auth,
 	}
 	a.oauth.items[started.Data.ID] = p
 	a.oauth.mu.Unlock()
 
-	connID := queryString(t, a, `SELECT id FROM platform_connections LIMIT 1`)
+	cancel := admin.do(http.MethodDelete, "/api/v1/claude-oauth/sessions/"+started.Data.ID, "")
+	cancel.Body.Close()
+	if cancel.StatusCode != http.StatusOK {
+		t.Fatalf("cancel status=%d", cancel.StatusCode)
+	}
+
 	payload := map[string]any{
 		"vendor":                 "agy",
 		"account":                "agy-guard@example.test",
@@ -173,9 +200,11 @@ func TestAgyOnboardWriteGuardAcceptsAgyTokens(t *testing.T) {
 		"register_time":          "2026-01-01",
 		"plan_start_time":        "2026-01-01",
 		"plan_end_time":          "2026-02-01",
-		"platform_connection_id": connID,
+		"platform_connection_id": "conn",
 		"proxy_id":               proxyID,
 		"oauth_session_id":       started.Data.ID,
+		"remark":                 "fixture remark",
+		"balance":                42,
 	}
 	raw, _ := json.Marshal(payload)
 	on := admin.do(http.MethodPost, "/api/v1/accounts/onboard", string(raw))
@@ -186,6 +215,21 @@ func TestAgyOnboardWriteGuardAcceptsAgyTokens(t *testing.T) {
 	}
 	if on.StatusCode != 202 {
 		t.Fatalf("onboard status=%d body=%s", on.StatusCode, onBody)
+	}
+	a.runOne(context.Background())
+	want := map[string]any{
+		"account": payload["account"], "plan": payload["plan"], "auth_json": auth,
+		"register_location": payload["register_location"], "register_time": payload["register_time"],
+		"plan_start_time": payload["plan_start_time"], "plan_end_time": payload["plan_end_time"],
+		"proxy_url": "socks5h://127.0.0.1:1083", "remark": "fixture remark",
+	}
+	select {
+	case got := <-requests:
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("supplier payload=%v want %v", got, want)
+		}
+	default:
+		t.Fatal("AGY supplier request was not sent")
 	}
 }
 

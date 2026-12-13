@@ -481,7 +481,7 @@ func oauthPendingResponse(id string, p oauthPending) map[string]any {
 func (a *App) claudeOAuthCancel(w http.ResponseWriter, r *http.Request) {
 	a.oauth.mu.Lock()
 	id := r.PathValue("id")
-	if p, ok := a.oauth.items[id]; ok && p.owner == oauthOwner(r) {
+	if p, ok := a.oauth.items[id]; ok && p.owner == oauthOwner(r) && oauthProviderKey(p.provider) == "claude" {
 		a.oauth.dropLocked(id)
 	}
 	a.oauth.mu.Unlock()

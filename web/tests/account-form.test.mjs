@@ -8,6 +8,7 @@ import {
   buildReauthorizePayload,
   parseDeviceIds,
   applyOAuthResult,
+  applyAgyOAuthSummary,
   completionChecklist,
   firstMissingAnchor,
   fieldAnchors,
@@ -133,6 +134,23 @@ test('agy onboard may reuse sealed credentials without a fresh oauth session', (
   assert.equal(payload.proxy_id, 'pool-proxy')
   assert.equal('oauth_session_id' in payload, false)
   assert.equal('auth_json' in payload, false)
+  assert.throws(() => buildOnboardPayload({ ...payload, credentials_configured: true }), /AGY 授权/)
+  assert.throws(
+    () =>
+      buildOnboardPayload({
+        ...payload,
+        id: 'agy-1',
+        credentials_configured: true,
+        replace_credentials: true,
+      }),
+    /AGY 授权/,
+  )
+  const fresh = { ...payload }
+  applyAgyOAuthSummary(fresh, { oauth_session_id: 'agy-session', account: 'agy@example.test' })
+  assert.equal(fresh.credentials_configured, undefined)
+  assert.deepEqual(missingAccountFields(fresh), [])
+  delete fresh.oauth_session_id
+  assert.throws(() => buildOnboardPayload(fresh), /AGY 授权/)
 })
 
 test('a selected pool proxy satisfies the form without disclosing its password', () => {
