@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 import { ADMIN_PASSWORD, api, login } from './helpers'
 import type { Account, PlatformInfo } from '../src/types/api'
 
-test('管理员通过修改平台资料修改他人账号套餐，核对提交后刷新卡片', async ({ page }) => {
+test('管理员通过修改平台资料修改他人账号套餐，核对提交后刷新卡片', async ({ page }, testInfo) => {
   await login(page, 'admin', ADMIN_PASSWORD)
   const connection = await api<{ id: string }>(page, 'POST', '/platform-connections', {
     name: '套餐编辑测试平台',
@@ -10,8 +10,10 @@ test('管理员通过修改平台资料修改他人账号套餐，核对提交�
     token: 'fixture-token',
     timezone: 'UTC',
   })
+  // Retries reuse the same e2e DB; keep the email unique across attempts.
+  const email = `plan-edit-r${testInfo.retry}-${Date.now()}@example.test`
   const account = await api<{ id: string }>(page, 'POST', '/accounts', {
-    account: 'plan-edit@example.test',
+    account: email,
     plan: 'claude/cc-max-5x',
   })
   let plan = 'claude/cc-max-5x'
@@ -84,11 +86,11 @@ test('管理员通过修改平台资料修改他人账号套餐，核对提交�
     await route.fulfill({ json: { data: { verified: true, changed: ['plan'], platform: platform() } } })
   })
   await page.goto('/accounts')
-  const card = page.locator('article').filter({ hasText: 'plan-edit@example.test' })
+  const card = page.locator('article').filter({ hasText: email })
   await card.getByRole('button', { name: '修改平台资料', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: /修改平台资料/ })
   await expect(dialog.getByText('套餐开始日期', { exact: true })).toBeVisible()
-  await dialog.locator('.el-select').click()
+  await dialog.getByRole('combobox', { name: '套餐', exact: true }).click()
   await page.getByRole('option', { name: 'claude/cc-Team Premium', exact: true }).click()
   await dialog.getByRole('button', { name: '下一步', exact: true }).click()
   await expect(dialog.locator('[data-compare="plan"]')).toContainText('claude/cc-max-5x')

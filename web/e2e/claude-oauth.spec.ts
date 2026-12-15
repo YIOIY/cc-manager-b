@@ -15,6 +15,9 @@ test('新建上号：页内保存代理、PKCE 授权、补充资料、核对与
   await page.goto('/accounts')
   await page.getByRole('button', { name: /新建账号/ }).click()
   const dialog = page.locator('.account-wizard')
+  // US may omit a pool proxy; pick a region that requires one so login stays gated.
+  await dialog.locator('#field-register-location .el-select').click()
+  await page.getByRole('option', { name: '日本 (JP)', exact: true }).click()
   await expect(dialog.getByRole('button', { name: '登录 Claude', exact: true })).toBeDisabled()
   await expect(dialog.locator('#field-password')).toHaveCount(0)
   // This saves a real pool entry through the app API, without probing the example proxy.
