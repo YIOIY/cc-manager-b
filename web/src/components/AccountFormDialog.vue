@@ -551,19 +551,7 @@
             /></el-form-item>
           </div>
         </details>
-        <el-form-item
-          v-if="edit.vendor === 'agy'"
-          :label="t('components.accountOptional.remark')"
-          :error="fieldErrors.remark"
-        >
-          <el-input
-            v-model="edit.remark"
-            type="textarea"
-            :rows="2"
-            :placeholder="t('components.accountOptional.remarkPlaceholder')"
-          />
-        </el-form-item>
-        <AccountOptionalFields v-else v-model="edit" />
+        <AccountOptionalFields v-model="edit" :vendor="edit.vendor === 'agy' ? 'agy' : 'claude'" />
       </section>
       <section
         v-if="submitted"

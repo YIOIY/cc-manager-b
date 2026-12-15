@@ -129,9 +129,13 @@ test('agy onboard may reuse sealed credentials without a fresh oauth session', (
     platform_connection_id: 'conn',
     proxy_id: 'pool-proxy',
     credentials_configured: true,
+    tags: ['coding'],
+    remark: 'agy note',
   })
   assert.equal(payload.vendor, 'agy')
   assert.equal(payload.proxy_id, 'pool-proxy')
+  assert.deepEqual(payload.tags, ['coding'])
+  assert.equal(payload.remark, 'agy note')
   assert.equal('oauth_session_id' in payload, false)
   assert.equal('auth_json' in payload, false)
   assert.throws(() => buildOnboardPayload({ ...payload, credentials_configured: true }), /AGY 授权/)

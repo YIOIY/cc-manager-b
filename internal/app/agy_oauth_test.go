@@ -127,6 +127,23 @@ func TestAgyExchangeRejectsClaudeSession(t *testing.T) {
 }
 
 func TestAgyOnboardUsesServerTokensAndSubmitsSupplierPayload(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		tags         []string
+		upstreamTags []any
+	}{
+		{name: "fast coding", tags: []string{"速刷coding"}, upstreamTags: []any{"速刷"}},
+		{name: "slow coding", tags: []string{"coding"}, upstreamTags: []any{"慢蒸"}},
+		{name: "empty tags", tags: []string{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			checkAgyOnboardSupplierPayload(t, tc.tags, tc.upstreamTags)
+		})
+	}
+}
+
+func checkAgyOnboardSupplierPayload(t *testing.T, tags []string, upstreamTags []any) {
+	t.Helper()
 	a, _, admin := routesFixture(t)
 	requests := make(chan map[string]any, 1)
 	remote := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -204,6 +221,7 @@ func TestAgyOnboardUsesServerTokensAndSubmitsSupplierPayload(t *testing.T) {
 		"proxy_id":               proxyID,
 		"oauth_session_id":       started.Data.ID,
 		"remark":                 "fixture remark",
+		"tags":                   tags,
 		"balance":                42,
 	}
 	raw, _ := json.Marshal(payload)
@@ -222,6 +240,9 @@ func TestAgyOnboardUsesServerTokensAndSubmitsSupplierPayload(t *testing.T) {
 		"register_location": payload["register_location"], "register_time": payload["register_time"],
 		"plan_start_time": payload["plan_start_time"], "plan_end_time": payload["plan_end_time"],
 		"proxy_url": "socks5h://127.0.0.1:1083", "remark": "fixture remark",
+	}
+	if len(upstreamTags) > 0 {
+		want["tags"] = upstreamTags
 	}
 	select {
 	case got := <-requests:

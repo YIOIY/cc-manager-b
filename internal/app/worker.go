@@ -323,6 +323,9 @@ func (a *App) runOne(ctx context.Context) {
 		keys := optionalMetadataKeys
 		if vendor == "agy" {
 			keys = []string{"remark"}
+			if tags, ok := tagsForUpstream(metadata["tags"]).([]string); ok && len(tags) > 0 {
+				upstreamPayload["tags"] = tags
+			}
 		}
 		for _, key := range keys {
 			if value, ok := metadata[key]; ok {

@@ -1618,6 +1618,7 @@ export default {
     accountOptional: {
       title: '补充信息',
       sub: '余额、标签、支付与备注 · 选填',
+      agySub: '标签与备注 · 选填，上号后不可改标签',
       balance: '余额百分比',
       tags: '标签',
       tagsPlaceholder: '快速 coding 或 慢速 coding',

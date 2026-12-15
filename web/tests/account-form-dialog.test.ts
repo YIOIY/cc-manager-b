@@ -1056,11 +1056,19 @@ test('AGY keeps credentials through review and renews an expired session without
   expect(w.find('#field-password').exists()).toBe(false)
   expect(w.find('#field-device-ids').exists()).toBe(false)
   expect(w.find('.credential-manual').exists()).toBe(false)
-  expect(w.find('.account-optional-section').exists()).toBe(false)
+  expect(w.find('.account-optional-section').exists()).toBe(true)
+  expect(w.get('.account-optional-section').text()).toContain('标签')
+  expect(w.get('.account-optional-section').text()).not.toContain('余额百分比')
   await w.get('#field-plan select').setValue('agy/pro')
   await w.get('#field-register-time input').setValue('2026-01-01')
   await w.get('#field-plan-start input').setValue('2026-01-02')
   await w.get('#field-plan-end input').setValue('2026-02-01')
+  const optionalEdit = w.getComponent({ name: 'AccountOptionalFields' }).props('modelValue') as {
+    tags?: string[]
+    remark?: string
+  }
+  optionalEdit.tags = ['速刷coding']
+  optionalEdit.remark = 'agy tag note'
   expect(w.get('.wizard-identity').text()).toContain('注册于 2026-01-01')
   await next(w, false)
   await w.get('[data-back]').trigger('click')
@@ -1094,9 +1102,12 @@ test('AGY keeps credentials through review and renews an expired session without
     account: 'agy@example.test',
     oauth_session_id: 'agy-renewed',
     proxy_id: 'px',
+    tags: ['速刷coding'],
+    remark: 'agy tag note',
   })
   expect(body).not.toHaveProperty('auth_json')
   expect(body).not.toHaveProperty('password')
+  expect(body).not.toHaveProperty('balance')
   expect(w.emitted('submitted')).toHaveLength(1)
   expect(fetchMock.mock.calls.filter(([, init]) => init.method === 'DELETE')).toHaveLength(1)
 })

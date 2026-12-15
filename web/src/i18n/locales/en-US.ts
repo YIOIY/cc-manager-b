@@ -1625,6 +1625,7 @@ export default {
     accountOptional: {
       title: 'Optional details',
       sub: 'Balance, tags, payment, notes · optional',
+      agySub: 'Tags and notes · optional; tags cannot change after onboarding',
       balance: 'Balance %',
       tags: 'Tags',
       tagsPlaceholder: 'Fast or slow coding',
