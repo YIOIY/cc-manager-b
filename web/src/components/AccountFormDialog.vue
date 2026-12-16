@@ -25,7 +25,9 @@
               ? 'onboard.reauthSubSaved'
               : edit.vendor === 'agy'
                 ? 'onboard.agyReauthSub'
-                : 'onboard.reauthSubFresh',
+                : edit.vendor === 'copilot'
+                  ? 'onboard.copilotReauthSub'
+                  : 'onboard.reauthSubFresh',
           )
         }}
       </p>
@@ -95,14 +97,14 @@
               :value="code"
             />
           </el-select>
-          <div v-if="edit.vendor !== 'agy'" class="field-hint">
+          <div v-if="!serverOAuth" class="field-hint">
             {{ locationNeedsCustomProxy ? t('onboard.hintRegionCustomProxy') : t('onboard.hintRegionUS') }}
           </div>
         </el-form-item>
         <el-form-item
           :id="fieldAnchors.proxy"
           :label="t('onboard.proxyLabel')"
-          :required="edit.vendor === 'agy' || locationNeedsCustomProxy"
+          :required="edit.vendor === 'agy' || (!serverOAuth && locationNeedsCustomProxy)"
           :error="fieldErrors.proxy_id"
         >
           <OnboardingProxyPicker
@@ -116,7 +118,7 @@
             @dirty="proxyDirty = $event"
             @pending="proxyPending = $event"
           />
-          <div v-if="edit.vendor !== 'agy' && savedCredentials && !edit.proxy_id" class="field-hint">
+          <div v-if="!serverOAuth && savedCredentials && !edit.proxy_id" class="field-hint">
             {{ t('onboard.hintProxySaved') }}
           </div>
           <div v-else-if="!edit.proxy_id" class="field-hint">
@@ -124,14 +126,16 @@
               t(
                 edit.vendor === 'agy'
                   ? 'onboard.agyProxyRequired'
-                  : locationNeedsCustomProxy
-                    ? 'onboard.hintProxyRequiredOther'
-                    : 'onboard.hintProxyOptionalUS',
+                  : edit.vendor === 'copilot'
+                    ? 'onboard.copilotProxyRequired'
+                    : locationNeedsCustomProxy
+                      ? 'onboard.hintProxyRequiredOther'
+                      : 'onboard.hintProxyOptionalUS',
               )
             }}
           </div>
           <div v-if="edit.proxy_id && connected && !(linkedReauth && savedCredentials)" class="field-hint">
-            {{ t('onboard.hintProxyChange') }}
+            {{ edit.vendor === 'copilot' ? t('onboard.hintProxyChangeCopilot') : t('onboard.hintProxyChange') }}
           </div>
           <div v-if="linkedReauth && savedCredentials" class="field-hint">
             {{ t('onboard.hintProxyKeep') }}
@@ -153,7 +157,7 @@
             <el-button text data-reauthorize @click="startReauthorize">{{ t('onboard.reauthorize') }}</el-button>
           </div>
           <el-form-item
-            v-if="linkedReauth && edit.vendor !== 'agy'"
+            v-if="linkedReauth && !serverOAuth"
             :id="fieldAnchors.deviceIds"
             data-saved-devices
             :label="t('onboard.devices')"
@@ -191,6 +195,7 @@
             <el-radio-group v-model="edit.vendor" :disabled="busy || !!oauthSessionId || source === 'oauth'">
               <el-radio value="claude">{{ t('onboard.vendorClaude') }}</el-radio>
               <el-radio value="agy">{{ t('onboard.vendorAgy') }}</el-radio>
+              <el-radio value="copilot">{{ t('onboard.vendorCopilot') }}</el-radio>
             </el-radio-group>
           </el-form-item>
           <AgyOAuthPanel
@@ -207,8 +212,22 @@
             @authorized="fillFromAgyOAuth"
             @change-proxy="jumpTo(fieldAnchors.proxy)"
           />
+          <CopilotOAuthPanel
+            v-else-if="modelValue && edit.vendor === 'copilot'"
+            :id="fieldAnchors.credentials"
+            :key="'copilot-' + oauthGeneration"
+            :proxy-id="edit.proxy_id"
+            :account-id="edit.id"
+            :login="edit.account"
+            :disabled="saving || proxyBusy || !connectionReady || !poolProxyReady"
+            @busy="oauthBusy = $event"
+            @session="setOAuthSession"
+            @started="onAuthorizationStarted"
+            @authorized="fillFromCopilotOAuth"
+            @change-proxy="jumpTo(fieldAnchors.proxy)"
+          />
           <ClaudeOAuthPanel
-            v-else-if="modelValue && edit.vendor !== 'agy' && source !== 'import' && source !== 'manual'"
+            v-else-if="modelValue && !serverOAuth && source !== 'import' && source !== 'manual'"
             :key="oauthGeneration"
             :proxy-id="edit.proxy_id"
             :reauthorizing="canReuseCredentialFields"
@@ -224,7 +243,7 @@
             @authorized="fillFromOAuth"
             @change-proxy="jumpTo(fieldAnchors.proxy)"
           />
-          <div v-if="edit.vendor !== 'agy' && (source === 'import' || source === 'manual')" class="wizard-connected">
+          <div v-if="!serverOAuth && (source === 'import' || source === 'manual')" class="wizard-connected">
             <CheckCircle2 :size="22" />
             <div>
               <strong>{{ edit.account || edit.credential_email || t('onboard.imported') }}</strong>
@@ -255,7 +274,7 @@
               >{{ t('onboard.changeAccount') }}</el-button
             >
           </div>
-          <details v-if="edit.vendor !== 'agy'" class="wizard-import">
+          <details v-if="!serverOAuth" class="wizard-import">
             <summary>{{ t('onboard.importSummary') }}</summary>
             <div class="credential-paste">
               <el-input
@@ -280,7 +299,7 @@
         </template>
       </section>
       <section
-        v-if="step === 2 && linkedReauth && edit.vendor !== 'agy'"
+        v-if="step === 2 && linkedReauth && !serverOAuth"
         class="wizard-page"
         :aria-label="t('onboard.reauthDevicesAria')"
         data-reauth-devices
@@ -446,7 +465,21 @@
             autocomplete="new-password"
             :placeholder="edit.password_configured ? t('onboard.passwordKeep') : t('onboard.passwordEnter')"
           />
-          <div class="field-hint">{{ t('onboard.passwordHint') }}</div></el-form-item
+          <div class="field-hint">
+            {{ edit.vendor === 'copilot' ? t('onboard.copilotPasswordHint') : t('onboard.passwordHint') }}
+          </div></el-form-item
+        >
+        <el-form-item
+          v-if="edit.vendor === 'copilot'"
+          id="field-expected-plan"
+          :label="t('onboard.copilotExpectedPlan')"
+          :error="fieldErrors.expected_plan"
+          ><el-input
+            v-model="edit.expected_plan"
+            autocomplete="off"
+            :placeholder="t('onboard.copilotExpectedPlanPlaceholder')"
+          />
+          <div class="field-hint">{{ t('onboard.copilotExpectedPlanHint') }}</div></el-form-item
         >
         <div class="form-grid two">
           <el-form-item
@@ -462,7 +495,7 @@
         </div>
         <p class="field-hint wizard-date-hint">{{ t('onboard.subscriptionDateHint') }}</p>
         <el-form-item
-          v-if="edit.vendor !== 'agy' && !savedCredentials"
+          v-if="!serverOAuth && !savedCredentials"
           :id="fieldAnchors.deviceIds"
           :label="t('onboard.devices')"
           :class="fieldClass(fieldAnchors.deviceIds)"
@@ -521,7 +554,7 @@
           ><el-button text @click="backToConnection">{{ t('onboard.changePlatformProxy') }}</el-button>
         </details>
         <details
-          v-if="edit.vendor !== 'agy' && !savedCredentials"
+          v-if="!serverOAuth && !savedCredentials"
           :id="fieldAnchors.credentials"
           class="credential-manual"
           :open="credentialDetailsOpen"
@@ -551,7 +584,10 @@
             /></el-form-item>
           </div>
         </details>
-        <AccountOptionalFields v-model="edit" :vendor="edit.vendor === 'agy' ? 'agy' : 'claude'" />
+        <AccountOptionalFields
+          v-model="edit"
+          :vendor="edit.vendor === 'agy' ? 'agy' : edit.vendor === 'copilot' ? 'copilot' : 'claude'"
+        />
       </section>
       <section
         v-if="submitted"
@@ -624,11 +660,13 @@
                   ? 'onboard.keepSavedCred'
                   : edit.vendor === 'agy'
                     ? 'onboard.agyCredentialsReady'
-                    : 'onboard.filledHidden',
+                    : edit.vendor === 'copilot'
+                      ? 'onboard.copilotCredentialsReady'
+                      : 'onboard.filledHidden',
               )
             }}
           </dd>
-          <template v-if="edit.vendor !== 'agy'">
+          <template v-if="!serverOAuth">
             <dt>{{ t('onboard.devices') }}</dt>
             <dd>
               {{
@@ -673,7 +711,7 @@
           :disabled="busy || (step === 1 && !connected)"
           @click="advance"
           >{{
-            linkedReauth || (step === 1 && edit.vendor !== 'agy' && connected && !missingFields.length) || step > 1
+            linkedReauth || (step === 1 && !serverOAuth && connected && !missingFields.length) || step > 1
               ? t('onboard.continueReview')
               : t('onboard.continueProfile')
           }}</el-button
@@ -700,6 +738,7 @@ import { useAccountOnboarding, type AccountOnboardingProps } from '../composable
 import type { OnboardResult, ReauthorizeResult } from '../types/api'
 import ClaudeOAuthPanel from './ClaudeOAuthPanel.vue'
 import AgyOAuthPanel from './AgyOAuthPanel.vue'
+import CopilotOAuthPanel from './CopilotOAuthPanel.vue'
 import AccountCompletionChecklist from './AccountCompletionChecklist.vue'
 import OnboardingProxyPicker from './OnboardingProxyPicker.vue'
 import AccountOptionalFields from './AccountOptionalFields.vue'
@@ -748,8 +787,10 @@ const {
   submitLabel,
   availableProxies,
   savedCredentials,
+  serverOAuth,
   connected,
   connectionReady,
+  poolProxyReady,
   proxyReady,
   locationNeedsCustomProxy,
   canReuseCredentialFields,
@@ -779,6 +820,7 @@ const {
   fieldClass,
   fillFromOAuth,
   fillFromAgyOAuth,
+  fillFromCopilotOAuth,
   onAuthorizationStarted,
   proxyCreated,
   changeProxy,

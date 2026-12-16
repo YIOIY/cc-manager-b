@@ -121,6 +121,49 @@ func TestPlatformProfileAgyOnlyAllowsAgyFields(t *testing.T) {
 	}
 }
 
+func TestPlatformProfileCopilotOnlyAllowsCopilotFields(t *testing.T) {
+	a, stub, admin := routesFixture(t)
+	remote := remoteAccount(897276, "octocat", "using", "2026-11-11 19:36", nil, map[string]any{"plan": "copilot/business"})
+	remote["provider"], remote["model"] = "copilot", "copilot/business"
+	stub.setAccounts(remote)
+	if err := a.syncWebAccounts(context.Background(), "conn"); err != nil {
+		t.Fatal(err)
+	}
+	id := queryString(t, a, `SELECT id FROM accounts WHERE account='octocat' AND vendor='copilot'`)
+	unsupported := map[string]string{"balance": "90", "payment_method": "other", "register_device": "Windows", "recharge_time": "2026-11-12", "warranty_period": "1"}
+	res, _ := postProfile(t, admin, id, profileRequest(t, unsupported, profileBase(nil)))
+	env := assertEnvelope(t, res, http.StatusUnprocessableEntity, "VALIDATION_FAILED")
+	for _, field := range env.Error.Fields {
+		delete(unsupported, field.Field)
+	}
+	if len(unsupported) != 0 || len(stub.updates) != 0 {
+		t.Fatalf("missing field errors=%v, upstream updates=%d", unsupported, len(stub.updates))
+	}
+
+	// Undocumented Copilot plans must be rejected by platform profile update as well.
+	badPlanRes, _ := postProfile(t, admin, id, profileRequest(t, map[string]string{"plan": "copilot/pro"}, map[string]string{"plan": "copilot/business"}))
+	assertEnvelope(t, badPlanRes, http.StatusUnprocessableEntity, "VALIDATION_FAILED")
+	if len(stub.updates) != 0 {
+		t.Fatalf("undocumented copilot plan reached upstream: %d updates", len(stub.updates))
+	}
+
+	res, out := postProfile(t, admin, id, profileRequest(t, map[string]string{"plan": "copilot/enterprise", "remark": "copilot updated"}, map[string]string{"plan": "copilot/business", "remark": ""}))
+	if res.StatusCode != http.StatusOK || !out.Data.Verified || len(stub.updates) != 1 {
+		t.Fatalf("status=%d result=%+v updates=%d", res.StatusCode, out.Data, len(stub.updates))
+	}
+	got := stub.updates[0]
+	want := map[string]any{
+		"provider": "copilot", "model": "copilot/enterprise", "adc_config": "", "api_key": "", "region": "",
+		"aws_region": "", "aws_project_id": "", "aws_auth_type": "arn", "account_id": "octocat",
+		"proxy_type": "", "proxy_region": "", "account_type": float64(2), "remark": "copilot updated",
+		"cpa_plan": "copilot/enterprise", "cpa_plan_start_time": "2026-11-11", "cpa_plan_end_time": "2026-12-10",
+		"cpa_register_location": "US", "cpa_register_time": "2026-11-03", "cpa_auth_json": "",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("platform update=%+v want %+v", got, want)
+	}
+}
+
 func TestPlatformProfileAdminCanEditOtherOwners(t *testing.T) {
 	a, stub, admin := routesFixture(t)
 	res := admin.do(http.MethodPost, "/api/v1/roles", `{"name":"Platform editors","permissions":["accounts.view","accounts.platform_edit"]}`)

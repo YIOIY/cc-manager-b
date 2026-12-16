@@ -13,6 +13,7 @@ import (
 
 	"cc-manager/internal/agyoauth"
 	"cc-manager/internal/claudeoauth"
+	"cc-manager/internal/copilotoauth"
 	"cc-manager/internal/errs"
 )
 
@@ -22,9 +23,32 @@ func oauthProviderKey(provider string) string {
 	switch strings.ToLower(strings.TrimSpace(provider)) {
 	case "agy":
 		return "agy"
+	case "copilot":
+		return "copilot"
 	default:
 		return "claude"
 	}
+}
+
+// vendorIsServerOAuth reports whether the vendor keeps OAuth credentials
+// strictly on the server (no browser-side tokens, no Claude device IDs,
+// top-level proxy_url instead of auth_json.proxy_url).
+func vendorIsServerOAuth(vendor string) bool {
+	v := oauthProviderKey(vendor)
+	return v == "agy" || v == "copilot"
+}
+
+// vendorRequiresPassword reports whether the vendor requires an account password
+// on onboarding and submission (Claude and Copilot require password; AGY omits it).
+func vendorRequiresPassword(vendor string) bool {
+	return oauthProviderKey(vendor) != "agy"
+}
+
+// vendorRequiresDeliveryProxy reports whether onboarding/delivery strictly requires
+// a bound pool proxy (AGY requires it; Copilot proxy_url is optional on delivery;
+// Claude depends on register_location).
+func vendorRequiresDeliveryProxy(vendor string) bool {
+	return oauthProviderKey(vendor) == "agy"
 }
 
 // oauthReachTimeout bounds the connectivity check made before a link is issued.
@@ -48,12 +72,14 @@ type oauthPending struct {
 	owner                                    [32]byte
 	expires                                  time.Time
 	proxyID, accountID, email                string
-	provider                                 string // "claude" (default) or "agy"
+	provider                                 string // "claude" (default), "agy", or "copilot"
 	flow                                     claudeoauth.Pending
 	agyFlow                                  agyoauth.Pending
+	copilotFlow                              copilotoauth.Pending
 	exchanging, submitting, ready, cancelled bool
 	tokens                                   *claudeoauth.Result
 	agyTokens                                *agyoauth.Result
+	copilotTokens                            *copilotoauth.Result
 	codeHash                                 [32]byte
 	network                                  *oauthNetwork
 	fp                                       *claudeoauth.HeaderProfile

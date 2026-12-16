@@ -26,6 +26,7 @@
       </div>
       <div class="account-card-badges">
         <span v-if="card.vendor === 'agy'" class="mini-badge">AGY</span>
+        <span v-else-if="card.vendor === 'copilot'" class="mini-badge">Copilot</span>
         <span class="mini-badge yellow">{{ planLabel(card.plan) || t('components.accountCards.planUnset') }}</span>
         <span v-if="card.deliveryState === 'linked'" class="mini-badge" :class="card.statusBadge">
           {{ card.statusLabel }}<Lock v-if="card.platform?.locked" :size="10" class="locked-icon" />

@@ -3,11 +3,17 @@
     <summary>
       <span class="account-optional-icon"><Plus :size="15" /></span
       ><strong>{{ t('components.accountOptional.title') }}</strong
-      ><span>{{ isAgy ? t('components.accountOptional.agySub') : t('components.accountOptional.sub') }}</span
+      ><span>{{
+        isCopilot
+          ? t('components.accountOptional.copilotSub')
+          : isAgy
+            ? t('components.accountOptional.agySub')
+            : t('components.accountOptional.sub')
+      }}</span
       ><ChevronDown :size="16" />
     </summary>
     <div class="account-optional-body">
-      <div class="form-grid two">
+      <div v-if="!isCopilot" class="form-grid two">
         <el-form-item v-if="!isAgy" :label="t('components.accountOptional.balance')"
           ><el-input-number v-model="edit.balance" :min="0" :max="100" placeholder="0–100"
         /></el-form-item>
@@ -71,8 +77,9 @@ import { Plus, ChevronDown } from 'lucide-vue-next'
 import type { AccountForm } from '../model/account-form'
 
 const { t } = useI18n()
-const props = withDefaults(defineProps<{ vendor?: 'claude' | 'agy' }>(), { vendor: 'claude' })
+const props = withDefaults(defineProps<{ vendor?: 'claude' | 'agy' | 'copilot' }>(), { vendor: 'claude' })
 const isAgy = computed(() => props.vendor === 'agy')
+const isCopilot = computed(() => props.vendor === 'copilot')
 const edit = defineModel<AccountForm>({ required: true })
 const paymentMethods = computed(() => [
   { label: t('components.accountOptional.paymentPhysical'), value: 'physical_credit_card' },

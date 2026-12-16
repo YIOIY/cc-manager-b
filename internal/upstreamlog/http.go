@@ -195,8 +195,12 @@ func redact(key string, value any, depth int) any {
 			if strings.EqualFold(v, "Bearer") {
 				return v
 			}
+		case "type":
+			if v == "github_oauth" || v == "claude" {
+				return v
+			}
 		case "provider", "vendor":
-			if v == "agy" || v == "claude" {
+			if v == "agy" || v == "claude" || v == "copilot" {
 				return v
 			}
 		case "expiry", "expired":

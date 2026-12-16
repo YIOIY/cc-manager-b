@@ -240,6 +240,50 @@ func isAgyPlan(plan string) bool {
 	}
 }
 
+func expectedCopilotPlan(plan string) string {
+	s := strings.TrimSpace(plan)
+	if len(s) >= len("copilot/") && strings.EqualFold(s[:len("copilot/")], "copilot/") {
+		s = strings.TrimSpace(s[len("copilot/"):])
+	}
+	return s
+}
+
+// validateCopilotAuthFields checks the four required Copilot auth_json fields:
+// type="github_oauth", oauth_token, expected_login, expected_plan. Extra keys
+// are preserved untouched for upstream passthrough.
+func validateCopilotAuthFields(auth map[string]any) []errs.FieldError {
+	var f errs.Fields
+	if auth == nil {
+		f.Required("auth_json")
+		return f.Items()
+	}
+	typ, _ := auth["type"].(string)
+	typ = strings.TrimSpace(typ)
+	if typ == "" {
+		f.Required("auth_json.type")
+	} else if typ != "github_oauth" {
+		f.Add("auth_json.type", errs.FieldUnsupportedValue, "Copilot 凭证类型必须为 github_oauth")
+	}
+	for _, key := range []string{"oauth_token", "expected_login", "expected_plan"} {
+		value, _ := auth[key].(string)
+		if strings.TrimSpace(value) == "" {
+			f.Required("auth_json." + key)
+		}
+	}
+	return f.Items()
+}
+
+func validateVendorAuthFields(vendor string, auth map[string]any) []errs.FieldError {
+	switch oauthProviderKey(vendor) {
+	case "agy":
+		return validateAgyAuthFields(auth)
+	case "copilot":
+		return validateCopilotAuthFields(auth)
+	default:
+		return validateAuthFields(auth)
+	}
+}
+
 func validateAuthFieldsAt(auth map[string]any, now time.Time) []errs.FieldError {
 	var f errs.Fields
 	for _, field := range requiredAuth {
@@ -312,7 +356,27 @@ var supportedRegisterLocations = map[string]struct{}{
 	"ZA": {}, "PH": {}, "CA": {}, "KR": {}, "FR": {}, "JP": {}, "TW": {}, "PT": {},
 	"AU": {}, "IT": {}, "NL": {}, "BR": {}, "NZ": {}, "PK": {}, "IN": {}, "ES": {},
 	"DK": {}, "NP": {}, "IL": {}, "EG": {}, "FI": {}, "AE": {}, "PE": {}, "KH": {},
-	"KE": {}, "GE": {}, "TH": {}, "MX": {}, "LT": {}, "IE": {}, "NG": {},
+	"KE": {}, "GE": {}, "TH": {}, "MX": {}, "LT": {}, "IE": {}, "NG": {}, "AF": {},
+	"AM": {}, "AZ": {}, "BH": {}, "BD": {}, "BT": {}, "BN": {}, "IQ": {}, "IR": {},
+	"JO": {}, "KZ": {}, "KW": {}, "KG": {}, "LA": {}, "LB": {}, "MV": {}, "MN": {},
+	"MM": {}, "KP": {}, "OM": {}, "PS": {}, "QA": {}, "SA": {}, "LK": {}, "SY": {},
+	"TJ": {}, "TL": {}, "TM": {}, "UZ": {}, "YE": {}, "AL": {}, "AD": {}, "AT": {},
+	"BY": {}, "BE": {}, "BA": {}, "BG": {}, "HR": {}, "CY": {}, "CZ": {}, "EE": {},
+	"GR": {}, "HU": {}, "IS": {}, "LV": {}, "LI": {}, "LU": {}, "MT": {}, "MD": {},
+	"MC": {}, "ME": {}, "MK": {}, "NO": {}, "PL": {}, "RO": {}, "RU": {}, "SM": {},
+	"RS": {}, "SK": {}, "SI": {}, "SE": {}, "CH": {}, "UA": {}, "VA": {}, "AG": {},
+	"BS": {}, "BB": {}, "BZ": {}, "CR": {}, "CU": {}, "DM": {}, "DO": {}, "SV": {},
+	"GD": {}, "GT": {}, "HT": {}, "HN": {}, "JM": {}, "NI": {}, "PA": {}, "KN": {},
+	"LC": {}, "VC": {}, "TT": {}, "AR": {}, "BO": {}, "CL": {}, "CO": {}, "EC": {},
+	"GY": {}, "PY": {}, "SR": {}, "UY": {}, "VE": {}, "DZ": {}, "AO": {}, "BJ": {},
+	"BW": {}, "BF": {}, "BI": {}, "CV": {}, "CM": {}, "CF": {}, "TD": {}, "KM": {},
+	"CG": {}, "CD": {}, "CI": {}, "DJ": {}, "GQ": {}, "ER": {}, "SZ": {}, "ET": {},
+	"GA": {}, "GM": {}, "GH": {}, "GN": {}, "GW": {}, "LS": {}, "LR": {}, "LY": {},
+	"MG": {}, "MW": {}, "ML": {}, "MR": {}, "MU": {}, "MA": {}, "MZ": {}, "NA": {},
+	"NE": {}, "RW": {}, "ST": {}, "SN": {}, "SC": {}, "SL": {}, "SO": {}, "SS": {},
+	"SD": {}, "TZ": {}, "TG": {}, "TN": {}, "UG": {}, "ZM": {}, "ZW": {}, "FJ": {},
+	"KI": {}, "MH": {}, "FM": {}, "NR": {}, "PW": {}, "PG": {}, "WS": {}, "SB": {},
+	"TO": {}, "TV": {}, "VU": {}, "TR": {},
 }
 
 func validRegisterLocation(loc string) bool {
@@ -334,7 +398,27 @@ func authProxyURL(auth map[string]any) string {
 	return strings.TrimSpace(s)
 }
 
+var allowedCopilotPlans = map[string]bool{
+	"copilot/business":       true,
+	"copilot/enterprise":     true,
+	"copilot/individual_max": true,
+}
+
+func isSupportedCopilotPlan(plan string) bool {
+	return allowedCopilotPlans[strings.TrimSpace(plan)]
+}
+
 func validPlan(plan string) bool { return strings.TrimSpace(plan) != "" }
+
+func validVendorPlan(vendor, plan string) bool {
+	if !validPlan(plan) {
+		return false
+	}
+	if oauthProviderKey(vendor) == "copilot" {
+		return isSupportedCopilotPlan(plan)
+	}
+	return true
+}
 
 func validProxyScheme(scheme string) bool { return allowedProxySchemes[strings.ToLower(scheme)] }
 
@@ -434,6 +518,8 @@ func validateAccountFields(in map[string]any, requireDates bool) []errs.FieldErr
 	}
 	if plan := str(in, "plan"); !validPlan(plan) {
 		f.Required("plan")
+	} else if !validVendorPlan(vendorOf(in), plan) {
+		f.Add("plan", errs.FieldUnsupportedValue, "Copilot 套餐仅支持 copilot/business、copilot/enterprise、copilot/individual_max")
 	}
 	if loc := str(in, "register_location"); (requireDates || loc != "") && !validRegisterLocation(loc) {
 		f.Add("register_location", errs.FieldUnsupportedValue, "注册地区不在可选范围内")

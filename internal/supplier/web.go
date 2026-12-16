@@ -691,7 +691,7 @@ func (c *WebClient) UpdateAccountProfile(ctx context.Context, id int64, p WebPro
 			"cpa_plan": p.Plan, "cpa_register_time": p.RegisterTime, "cpa_plan_start_time": p.PlanStart,
 			"cpa_plan_end_time": p.PlanEnd, "cpa_register_location": p.RegisterLocation, "cpa_auth_json": p.AuthJSON,
 		}
-		if strings.EqualFold(strings.TrimSpace(p.Provider), "agy") {
+		if provider := strings.ToLower(strings.TrimSpace(p.Provider)); provider == "agy" || provider == "copilot" {
 			return body, nil
 		}
 		c.mu.Lock()

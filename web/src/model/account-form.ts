@@ -43,13 +43,14 @@ export type AccountDateKey = 'register_time' | 'plan_start_time' | 'plan_end_tim
 export interface AccountForm extends Partial<Record<CredentialKey, string>>, Partial<Record<AccountDateKey, string>> {
   id?: string
   oauth_session_id?: string
-  vendor?: 'claude' | 'agy'
+  vendor?: 'claude' | 'agy' | 'copilot'
   account?: string
   password?: string
   password_configured?: boolean
   credentials_configured?: boolean
   replace_credentials?: boolean
   plan?: string
+  expected_plan?: string
   register_location?: string
   proxy_id?: string
   platform_connection_id?: string
@@ -135,8 +136,29 @@ export function keepsSavedCredential(edit: AccountForm): boolean {
   return !!edit.id && !!edit.credentials_configured && !edit.replace_credentials
 }
 
-export function hasAgyCredential(edit: AccountForm): boolean {
+export function normalizeAccountVendor(vendor?: string): 'claude' | 'agy' | 'copilot' {
+  if (vendor === 'agy' || vendor === 'copilot') return vendor
+  return 'claude'
+}
+
+export function isServerOAuthVendor(vendor?: string): boolean {
+  return vendor === 'agy' || vendor === 'copilot'
+}
+
+export function vendorRequiresPassword(vendor?: string): boolean {
+  return normalizeAccountVendor(vendor) !== 'agy'
+}
+
+export function vendorRequiresDeliveryProxy(vendor?: string): boolean {
+  return normalizeAccountVendor(vendor) === 'agy'
+}
+
+export function hasServerOAuthCredential(edit: AccountForm): boolean {
   return hasValue(edit.oauth_session_id) || keepsSavedCredential(edit)
+}
+
+export function hasAgyCredential(edit: AccountForm): boolean {
+  return hasServerOAuthCredential(edit)
 }
 
 function credentialMissing(edit: AccountForm, key: CredentialKey): boolean {
@@ -202,18 +224,23 @@ function firstAccountDateError(errors: Partial<Record<AccountDateKey, string>>):
 
 /** Labels of everything still missing; empty means the form can be submitted. */
 export function missingAccountFields(edit: AccountForm): string[] {
+  const vendor = normalizeAccountVendor(edit.vendor)
+  const serverOAuth = isServerOAuthVendor(vendor)
   const missing: string[] = []
   for (const [key] of accountRequiredFields) {
-    if (key === 'password' && (edit.password_configured || edit.vendor === 'agy')) continue
+    if (key === 'password' && (edit.password_configured || !vendorRequiresPassword(vendor))) continue
     if (accountDateKeys.includes(key as AccountDateKey)) continue
     if (!hasValue(edit[key])) missing.push(accountFieldLabel(key))
   }
   for (const message of Object.values(accountDateErrors(edit))) {
     if (message) missing.push(message)
   }
-  if (edit.vendor === 'agy') {
-    if (!hasAgyCredential(edit)) missing.push(t('onboard.agyAuthorizationRequired'))
-    if (!hasValue(edit.proxy_id)) missing.push(accountFieldLabel('proxy_id'))
+  if (serverOAuth) {
+    if (!hasServerOAuthCredential(edit))
+      missing.push(
+        t(vendor === 'copilot' ? 'onboard.copilotAuthorizationRequired' : 'onboard.agyAuthorizationRequired'),
+      )
+    if (vendorRequiresDeliveryProxy(vendor) && !hasValue(edit.proxy_id)) missing.push(accountFieldLabel('proxy_id'))
   } else if (!keepsSavedCredential(edit)) {
     for (const [key] of credentialFields) if (credentialMissing(edit, key)) missing.push(credentialLabels[key]!)
   }
@@ -288,9 +315,11 @@ export function buildCredential(
 
 /** Validates the whole form and returns the onboarding request body. */
 export function buildOnboardPayload(edit: AccountForm): Record<string, unknown> {
-  const vendor = edit.vendor === 'agy' ? 'agy' : 'claude'
+  const vendor = normalizeAccountVendor(edit.vendor)
+  const serverOAuth = isServerOAuthVendor(vendor)
+  const needsPassword = vendorRequiresPassword(vendor)
   for (const [key] of accountRequiredFields) {
-    if (key === 'password' && (edit.password_configured || vendor === 'agy')) continue
+    if (key === 'password' && (edit.password_configured || !needsPassword)) continue
     if (accountDateKeys.includes(key as AccountDateKey)) continue
     if (!hasValue(edit[key])) throw new Error(t('model.accountForm.fieldRequired', { field: accountFieldLabel(key) }))
   }
@@ -299,23 +328,32 @@ export function buildOnboardPayload(edit: AccountForm): Record<string, unknown> 
   if (dateKey) throw new Error(dateErrors[dateKey]!)
   const account = String(edit.account)
   if (account.includes('@') && !EMAIL_PATTERN.test(account)) throw new Error(t('model.accountForm.accountEmailInvalid'))
-  const credential = vendor === 'agy' ? null : buildCredential(edit)
-  if (vendor !== 'agy' && !credential && !edit.credentials_configured && !edit.oauth_session_id) {
+  const credential = serverOAuth ? null : buildCredential(edit)
+  if (!serverOAuth && !credential && !edit.credentials_configured && !edit.oauth_session_id) {
     throw new Error(t('model.accountForm.credRequired'))
   }
-  if (vendor === 'agy' && !hasAgyCredential(edit)) {
-    throw new Error(t('onboard.agyAuthorizationRequired'))
+  if (serverOAuth && !hasServerOAuthCredential(edit)) {
+    throw new Error(
+      t(vendor === 'copilot' ? 'onboard.copilotAuthorizationRequired' : 'onboard.agyAuthorizationRequired'),
+    )
   }
-  if (vendor === 'agy' && !edit.proxy_id)
+  if (vendorRequiresDeliveryProxy(vendor) && !edit.proxy_id)
     throw new Error(t('model.accountForm.fieldRequired', { field: accountFieldLabel('proxy_id') }))
   const payload: Record<string, unknown> = { platform_connection_id: edit.platform_connection_id, vendor }
   if (credential) payload.auth_json = credential
   if (edit.oauth_session_id) payload.oauth_session_id = edit.oauth_session_id
-  // Claude historically omits empty proxy_id; AGY always sends it (required).
-  if (vendor === 'agy') payload.proxy_id = edit.proxy_id || ''
+  if (vendor === 'copilot' && hasValue(edit.expected_plan)) {
+    payload.expected_plan = String(edit.expected_plan).trim()
+  }
+  // An empty proxy_id explicitly clears a saved Copilot delivery proxy.
+  if (vendorRequiresDeliveryProxy(vendor) || (vendor === 'copilot' && edit.id && edit.proxy_id === ''))
+    payload.proxy_id = edit.proxy_id || ''
   else if (hasValue(edit.proxy_id)) payload.proxy_id = edit.proxy_id
+  const claudeOnlyKeys = new Set(['balance', 'payment_method', 'register_device', 'recharge_time', 'warranty_period'])
   for (const key of accountPayloadKeys) {
-    if (key === 'password' && vendor === 'agy') continue
+    if (key === 'password' && !needsPassword) continue
+    if (key === 'tags' && vendor === 'copilot') continue
+    if (serverOAuth && claudeOnlyKeys.has(key)) continue
     if (key === 'proxy_id') continue
     if (hasValue(edit[key])) payload[key] = edit[key]
   }
@@ -333,6 +371,23 @@ export function applyAgyOAuthSummary(
   edit.replace_credentials = true
 }
 
+/** Apply Copilot OAuth Device Flow summary (no tokens in the browser). */
+export function applyCopilotOAuthSummary(
+  edit: AccountForm,
+  result: { oauth_session_id: string; account?: string; login?: string; plan?: string },
+): void {
+  edit.vendor = 'copilot'
+  edit.oauth_session_id = result.oauth_session_id
+  const identity = result.account || result.login || ''
+  if (identity && !edit.id) edit.account = identity
+  // Keep outer supplier plan independent from GitHub's detected expected_plan,
+  // and always reset stale expected_plan when the new auth did not report one.
+  const detectedPlan = result.plan?.trim() || ''
+  if (detectedPlan) edit.expected_plan = detectedPlan
+  else delete edit.expected_plan
+  edit.replace_credentials = true
+}
+
 /**
  * Credential refresh for an already-linked account: proxy_id always, auth_json
  * only when replacing. Omitting auth_json tells the API to reuse the sealed copy.
@@ -344,16 +399,24 @@ export function buildReauthorizePayload(edit: AccountForm): {
   proxy_id: string
   claude_device_ids?: string[]
   oauth_session_id?: string
+  expected_plan?: string
 } {
+  const vendor = normalizeAccountVendor(edit.vendor)
+  const serverOAuth = isServerOAuthVendor(vendor)
   const proxy_id = String(edit.proxy_id ?? '')
+  const expectedPlan =
+    vendor === 'copilot' && hasValue(edit.expected_plan) ? { expected_plan: String(edit.expected_plan).trim() } : {}
   if (keepsSavedCredential(edit)) {
-    if (edit.vendor === 'agy') return { proxy_id }
+    if (serverOAuth) return { proxy_id, ...expectedPlan }
     const ids = parseDeviceIds(edit.claude_device_ids_text)
     return ids.length ? { proxy_id, claude_device_ids: ids } : { proxy_id }
   }
-  if (edit.vendor === 'agy') {
-    if (!edit.oauth_session_id) throw new Error(t('onboard.agyAuthorizationRequired'))
-    return { proxy_id, oauth_session_id: edit.oauth_session_id }
+  if (serverOAuth) {
+    if (!edit.oauth_session_id)
+      throw new Error(
+        t(vendor === 'copilot' ? 'onboard.copilotAuthorizationRequired' : 'onboard.agyAuthorizationRequired'),
+      )
+    return { proxy_id, oauth_session_id: edit.oauth_session_id, ...expectedPlan }
   }
   const credential = buildCredential(edit, { reuseSavedFields: !!edit.id && !!edit.credentials_configured })
   if (!credential) throw new Error(t('model.accountForm.finishOAuth'))
@@ -543,8 +606,9 @@ export function completionChecklist(
       anchor: fieldAnchors.registerTime,
     })
   const deviceCount = parseDeviceIds(edit.claude_device_ids_text).length
-  const isAgy = edit.vendor === 'agy'
-  if (!isAgy) {
+  const vendor = normalizeAccountVendor(edit.vendor)
+  const serverOAuth = isServerOAuthVendor(vendor)
+  if (vendorRequiresPassword(vendor)) {
     items.push({
       key: 'password',
       label: t('model.accountForm.checklist.password'),
@@ -560,7 +624,7 @@ export function completionChecklist(
     done: hasValue(edit.plan_start_time) && hasValue(edit.plan_end_time),
     anchor: fieldAnchors.planStart,
   })
-  if (!isAgy) {
+  if (!serverOAuth) {
     items.push({
       key: 'device_ids',
       label: t('model.accountForm.checklist.device_ids'),
@@ -601,29 +665,34 @@ export function completionChecklist(
           ? t('model.accountForm.checklist.proxyPicked', { name: names.proxy })
           : !hasValue(edit.proxy_id) && hasValue(edit.credential_proxy_url)
             ? t('model.accountForm.checklist.proxyUrlFilled')
-            : !isAgy && !registerLocationNeedsCustomProxy(edit.register_location)
-              ? t('model.accountForm.checklist.proxyOptionalUS')
-              : t('model.accountForm.checklist.proxyPick'),
-      done: isAgy
-        ? hasValue(edit.proxy_id)
-        : saved ||
-          hasValue(edit.proxy_id) ||
-          hasValue(edit.credential_proxy_url) ||
-          !registerLocationNeedsCustomProxy(edit.register_location),
+            : vendor === 'copilot'
+              ? t('model.accountForm.checklist.proxyOptionalCopilot')
+              : !serverOAuth && !registerLocationNeedsCustomProxy(edit.register_location)
+                ? t('model.accountForm.checklist.proxyOptionalUS')
+                : t('model.accountForm.checklist.proxyPick'),
+      done:
+        vendor === 'agy'
+          ? hasValue(edit.proxy_id)
+          : vendor === 'copilot'
+            ? true
+            : saved ||
+              hasValue(edit.proxy_id) ||
+              hasValue(edit.credential_proxy_url) ||
+              !registerLocationNeedsCustomProxy(edit.register_location),
       anchor: fieldAnchors.proxy,
     },
   )
   // Credential fields OAuth normally supplies; listed only while some are
   // missing (a thin paste, or a profile call that failed upstream).
-  if (isAgy && !hasAgyCredential(edit)) {
+  if (serverOAuth && !hasServerOAuthCredential(edit)) {
     items.push({
       key: 'credentials',
       label: t('model.accountForm.checklist.credentials'),
-      hint: t('onboard.agyAuthorizationRequired'),
+      hint: t(vendor === 'copilot' ? 'onboard.copilotAuthorizationRequired' : 'onboard.agyAuthorizationRequired'),
       done: false,
       anchor: fieldAnchors.credentials,
     })
-  } else if (!saved && !isAgy) {
+  } else if (!saved && !serverOAuth) {
     const gaps = credentialFields
       .filter(([key]) => key !== 'credential_proxy_url' && credentialMissing(edit, key))
       .map(([, field]) => field as string)

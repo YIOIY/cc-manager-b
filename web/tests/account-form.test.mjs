@@ -9,6 +9,7 @@ import {
   parseDeviceIds,
   applyOAuthResult,
   applyAgyOAuthSummary,
+  applyCopilotOAuthSummary,
   completionChecklist,
   firstMissingAnchor,
   fieldAnchors,
@@ -518,4 +519,93 @@ test('OAuth session proof survives form fill and both submission payloads', () =
   assert.equal(edit.oauth_session_id, 'retained-session')
   assert.equal(buildOnboardPayload(edit).oauth_session_id, 'retained-session')
   assert.equal(buildReauthorizePayload(edit).oauth_session_id, 'retained-session')
+})
+
+test('Copilot onboarding requires password, keeps plan and expected_plan independent, omits tags, and allows optional delivery proxy', () => {
+  const edit = {
+    vendor: 'copilot',
+    plan: '',
+    register_location: 'TR',
+    register_time: '2026-11-01',
+    plan_start_time: '2026-11-02',
+    plan_end_time: '2026-12-02',
+    platform_connection_id: 'conn',
+    proxy_id: '',
+    tags: ['速刷coding'],
+    remark: 'copilot note',
+    balance: 80,
+    password: '',
+  }
+  applyCopilotOAuthSummary(edit, {
+    oauth_session_id: 'cop-session',
+    account: 'octocat',
+    plan: 'individual_max',
+  })
+  assert.equal(edit.vendor, 'copilot')
+  assert.equal(edit.account, 'octocat')
+  // GitHub detected plan goes into expected_plan, never overwriting outer supplier plan.
+  assert.equal(edit.plan, '')
+  assert.equal(edit.expected_plan, 'individual_max')
+  assert.equal(edit.oauth_session_id, 'cop-session')
+  // Password and outer plan are required; delivery proxy is optional for Copilot.
+  const missing = missingAccountFields(edit)
+  assert.ok(missing.some((item) => item.includes('密码')))
+  assert.ok(missing.some((item) => item.includes('套餐')))
+  assert.equal(
+    missing.some((item) => item.includes('代理')),
+    false,
+  )
+  edit.plan = 'copilot/business'
+  edit.password = 'gh pass word 123'
+  assert.deepEqual(missingAccountFields(edit), [])
+  const payload = buildOnboardPayload(edit)
+  assert.deepEqual(payload, {
+    vendor: 'copilot',
+    account: 'octocat',
+    password: 'gh pass word 123',
+    plan: 'copilot/business',
+    expected_plan: 'individual_max',
+    register_location: 'TR',
+    register_time: '2026-11-01',
+    plan_start_time: '2026-11-02',
+    plan_end_time: '2026-12-02',
+    platform_connection_id: 'conn',
+    oauth_session_id: 'cop-session',
+    remark: 'copilot note',
+  })
+  assert.equal('auth_json' in payload, false)
+  assert.equal('tags' in payload, false)
+  assert.equal('balance' in payload, false)
+  assert.equal('proxy_id' in payload, false)
+  const reauth = buildReauthorizePayload({ ...edit, proxy_id: 'px' })
+  assert.deepEqual(reauth, { proxy_id: 'px', oauth_session_id: 'cop-session', expected_plan: 'individual_max' })
+
+  // A subsequent authorization that does not report a plan must clear stale expected_plan.
+  applyCopilotOAuthSummary(edit, {
+    oauth_session_id: 'cop-session-2',
+    account: 'octocat-2',
+  })
+  assert.equal(edit.expected_plan, undefined)
+  const payloadWithoutPlan = buildOnboardPayload(edit)
+  assert.equal('expected_plan' in payloadWithoutPlan, false)
+
+  edit.id = 'existing'
+  edit.account = 'octocat@example.com'
+  edit.proxy_id = ''
+  applyCopilotOAuthSummary(edit, { oauth_session_id: 'cop-session-3', login: 'octocat' })
+  const existingPayload = buildOnboardPayload(edit)
+  assert.equal(existingPayload.account, 'octocat@example.com')
+  assert.equal(existingPayload.proxy_id, '')
+})
+
+test('REGISTER_LOCATIONS follows the documented region list', async () => {
+  const { REGISTER_LOCATIONS, isSupportedRegisterLocation } = await import('../src/model/register-location.ts')
+  for (const code of ['US', 'TR', 'AT', 'AF', 'AM', 'AZ', 'EG', 'ET', 'FJ']) {
+    assert.equal(isSupportedRegisterLocation(code), true, `${code} should be supported`)
+    assert.ok(REGISTER_LOCATIONS.includes(code), `${code} should be in REGISTER_LOCATIONS`)
+  }
+  for (const code of ['AI', 'CN', 'MO', 'PR']) {
+    assert.equal(isSupportedRegisterLocation(code), false, `${code} should be rejected`)
+  }
+  assert.equal(REGISTER_LOCATIONS.length, 196)
 })

@@ -7,19 +7,40 @@ import (
 )
 
 func TestValidRegisterLocation(t *testing.T) {
-	for _, code := range []string{"US", "JP", "SG", "HK", "NG"} {
+	for _, code := range []string{"US", "JP", "SG", "HK", "NG", "TR", "AT", "AF", "AM", "AZ", "EG", "ET", "FJ"} {
 		if !validRegisterLocation(code) {
 			t.Fatalf("expected %s supported", code)
 		}
 	}
-	if validRegisterLocation("XX") || validRegisterLocation("") {
-		t.Fatal("unexpected location accepted")
+	for _, code := range []string{"AI", "CN", "MO", "PR", "XX", ""} {
+		if validRegisterLocation(code) {
+			t.Fatalf("unexpected location %q accepted", code)
+		}
+	}
+	if len(supportedRegisterLocations) != 196 {
+		t.Fatalf("got %d supported regions, want 196 from the supplier contract", len(supportedRegisterLocations))
 	}
 	if registerLocationNeedsCustomProxy("US") {
 		t.Fatal("US should not require custom proxy")
 	}
 	if !registerLocationNeedsCustomProxy("JP") {
 		t.Fatal("JP should require custom proxy")
+	}
+}
+
+func TestValidVendorPlan(t *testing.T) {
+	for _, ok := range []string{"copilot/business", "copilot/enterprise", "copilot/individual_max"} {
+		if !validVendorPlan("copilot", ok) {
+			t.Fatalf("expected copilot plan %q supported", ok)
+		}
+	}
+	for _, bad := range []string{"copilot/pro", "copilot/pro-plus", "claude/cc-Pro", ""} {
+		if validVendorPlan("copilot", bad) {
+			t.Fatalf("expected copilot plan %q rejected", bad)
+		}
+	}
+	if !validVendorPlan("claude", "claude/cc-Pro") {
+		t.Fatal("expected claude plan accepted")
 	}
 }
 

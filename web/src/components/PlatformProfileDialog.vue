@@ -41,7 +41,7 @@
             />
           </el-select>
         </el-form-item>
-        <template v-if="!isAgy">
+        <template v-if="!isServerOAuth">
           <el-form-item :label="t('components.platformProfile.balance')"
             ><el-input-number v-model="balance" :min="0" :max="100" :precision="0" controls-position="right"
           /></el-form-item>
@@ -138,10 +138,15 @@ const commonFields = ['plan', 'register_time', 'plan_start_time', 'plan_end_time
 const claudeFields = ['balance', 'payment_method', 'register_device', 'recharge_time', 'warranty_period'] as const
 const fieldOrder = [...commonFields, ...claudeFields, 'remark'] as const
 type ProfileForm = Record<(typeof fieldOrder)[number], string>
-const isAgy = computed(
-  () => props.account?.vendor === 'agy' || props.account?.platform?.provider?.trim().toLowerCase() === 'agy',
-)
-const editableFields = computed(() => (isAgy.value ? ([...commonFields, 'remark'] as const) : fieldOrder))
+const accountVendor = computed<'claude' | 'agy' | 'copilot'>(() => {
+  const v = props.account?.vendor?.trim().toLowerCase()
+  const p = props.account?.platform?.provider?.trim().toLowerCase()
+  if (v === 'agy' || p === 'agy') return 'agy'
+  if (v === 'copilot' || p === 'copilot') return 'copilot'
+  return 'claude'
+})
+const isServerOAuth = computed(() => accountVendor.value === 'agy' || accountVendor.value === 'copilot')
+const editableFields = computed(() => (isServerOAuth.value ? ([...commonFields, 'remark'] as const) : fieldOrder))
 
 function fieldLabel(key: (typeof fieldOrder)[number]): string {
   const map: Record<(typeof fieldOrder)[number], string> = {
@@ -228,7 +233,7 @@ async function loadPlans(connectionId: string) {
   if (!connectionId) return
   plansLoading.value = true
   try {
-    const vendor = isAgy.value ? 'agy' : 'claude'
+    const vendor = accountVendor.value
     const res = await api<Choice[]>(
       '/platform-connections/' + encodeURIComponent(connectionId) + '/models?vendor=' + vendor,
     )

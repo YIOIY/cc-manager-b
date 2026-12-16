@@ -228,7 +228,7 @@ func (a *App) guardOAuthSubmission(w http.ResponseWriter, r *http.Request, input
 		w.Write(done.body)
 		return
 	}
-	hasTokens := p.tokens != nil || p.agyTokens != nil
+	hasTokens := p.tokens != nil || p.agyTokens != nil || p.copilotTokens != nil
 	if !p.ready || !hasTokens || p.exchanging || p.submitting {
 		a.oauth.mu.Unlock()
 		a.oauth.configMu.Unlock()
@@ -243,20 +243,20 @@ func (a *App) guardOAuthSubmission(w http.ResponseWriter, r *http.Request, input
 		fail(w, 409, "OAUTH_PROXY_CHANGED", "授权出口配置已变化，请重新授权")
 		return
 	}
-	if str(input, "proxy_id") != p.proxyID {
+	submittedProxyID := str(input, "proxy_id")
+	if submittedProxyID != p.proxyID && !(oauthProviderKey(p.provider) == "copilot" && submittedProxyID == "") {
 		a.oauth.configMu.Unlock()
 		fail(w, 409, "OAUTH_PROXY_CHANGED", "提交代理与授权代理不一致，请重新授权")
 		return
 	}
-	if oauthProviderKey(p.provider) == "agy" {
+	switch oauthProviderKey(p.provider) {
+	case "agy":
 		if p.agyTokens == nil || p.agyTokens.Auth == nil {
 			a.oauth.configMu.Unlock()
 			fail(w, 409, "OAUTH_SESSION_CONFLICT", "授权未完成或正在提交，请稍后再试")
 			return
 		}
-		raw, _ := json.Marshal(p.agyTokens.Auth)
-		var auth map[string]any
-		_ = json.Unmarshal(raw, &auth)
+		auth := cloneAuthMap(p.agyTokens.Auth)
 		email, _ := auth["id_token_email"].(string)
 		if id == "" && (!strings.EqualFold(str(input, "account"), email) || email == "") {
 			a.oauth.configMu.Unlock()
@@ -269,7 +269,36 @@ func (a *App) guardOAuthSubmission(w http.ResponseWriter, r *http.Request, input
 		if str(input, "account") == "" {
 			input["account"] = email
 		}
-	} else {
+	case "copilot":
+		if p.copilotTokens == nil || p.copilotTokens.Auth == nil {
+			a.oauth.configMu.Unlock()
+			fail(w, 409, "OAUTH_SESSION_CONFLICT", "授权未完成或正在提交，请稍后再试")
+			return
+		}
+		auth := cloneAuthMap(p.copilotTokens.Auth)
+		login, _ := auth["expected_login"].(string)
+		login = strings.TrimSpace(login)
+		if login == "" {
+			a.oauth.configMu.Unlock()
+			fail(w, 409, "OAUTH_SESSION_CONFLICT", "授权未完成或正在提交，请稍后再试")
+			return
+		}
+		// Independent expected_plan priority: explicit form value > GitHub detected > stripped outer plan fallback.
+		if explicit := str(input, "expected_plan"); explicit != "" {
+			auth["expected_plan"] = explicit
+		} else if ep, _ := auth["expected_plan"].(string); strings.TrimSpace(ep) == "" {
+			if plan := strings.TrimSpace(str(input, "plan")); plan != "" {
+				auth["expected_plan"] = expectedCopilotPlan(plan)
+			}
+		}
+		// Copilot keeps proxy_url out of auth_json; worker adds it at payload top-level.
+		delete(auth, "proxy_url")
+		input["auth_json"] = auth
+		input["vendor"] = "copilot"
+		if str(input, "account") == "" {
+			input["account"] = login
+		}
+	default:
 		auth, err := decodeAuthInput(input["auth_json"])
 		if err != nil {
 			a.oauth.configMu.Unlock()
@@ -320,7 +349,7 @@ func (a *App) guardOAuthSubmission(w http.ResponseWriter, r *http.Request, input
 		fail(w, 404, "OAUTH_SESSION_EXPIRED", "授权会话已失效，请重新授权")
 		return
 	}
-	liveHasCreds := live.tokens != nil || live.agyTokens != nil
+	liveHasCreds := live.tokens != nil || live.agyTokens != nil || live.copilotTokens != nil
 	if !live.ready || !liveHasCreds || live.exchanging || live.submitting || live.completed != nil {
 		a.oauth.mu.Unlock()
 		a.oauth.configMu.Unlock()
@@ -351,6 +380,7 @@ func (a *App) guardOAuthSubmission(w http.ResponseWriter, r *http.Request, input
 			current.completed = &oauthSubmission{status: buffer.status, body: append([]byte(nil), buffer.body.Bytes()...), hash: digest, path: r.URL.Path}
 			current.tokens = nil
 			current.agyTokens = nil
+			current.copilotTokens = nil
 			current.ready = false
 			if current.lease != nil {
 				current.lease.release()

@@ -17,6 +17,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"cc-manager/internal/copilotoauth"
 	secretbox "cc-manager/internal/crypto"
 	"cc-manager/internal/supplier"
 
@@ -51,7 +52,10 @@ type App struct {
 	probeCandidateProxy func(ctx context.Context, raw string) (proxyProbeResult, error)
 	// probeOAuthReach, when set, replaces the live connectivity check made
 	// through the selected proxy before an authorization link is issued.
-	probeOAuthReach func(ctx context.Context, client *http.Client) error
+	probeOAuthReach     func(ctx context.Context, client *http.Client) error
+	copilotStartFlow    func(ctx context.Context, client *http.Client) (copilotoauth.Pending, error)
+	copilotPollFlow     func(ctx context.Context, client *http.Client, pending copilotoauth.Pending) (copilotoauth.PollOutcome, error)
+	copilotCompleteUser func(ctx context.Context, client *http.Client, partial copilotoauth.Result) (copilotoauth.Result, error)
 
 	cancel    context.CancelFunc
 	wg        sync.WaitGroup
@@ -204,6 +208,13 @@ func (a *App) Close() error {
 func now() string                             { return time.Now().UTC().Format(time.RFC3339) }
 func newID() string                           { return randomString() }
 func str(m map[string]any, key string) string { v, _ := m[key].(string); return strings.TrimSpace(v) }
+func rawPassword(m map[string]any) string {
+	v, _ := m["password"].(string)
+	if strings.TrimSpace(v) == "" {
+		return ""
+	}
+	return v
+}
 func intValue(v any) int {
 	switch n := v.(type) {
 	case float64:
@@ -892,10 +903,11 @@ func (a *App) accountPatch(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback()
 	var current struct {
+		vendor                 string
 		registered, start, end string
 		version                int
 	}
-	if err = tx.QueryRow(`SELECT register_time,plan_start_time,plan_end_time,version FROM accounts WHERE id=?`, id).Scan(&current.registered, &current.start, &current.end, &current.version); err != nil {
+	if err = tx.QueryRow(`SELECT vendor,register_time,plan_start_time,plan_end_time,version FROM accounts WHERE id=?`, id).Scan(&current.vendor, &current.registered, &current.start, &current.end, &current.version); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			fail(w, http.StatusNotFound, "NOT_FOUND", "账号不存在")
 			return
@@ -906,6 +918,17 @@ func (a *App) accountPatch(w http.ResponseWriter, r *http.Request) {
 	if expected != 0 && expected != current.version {
 		fail(w, http.StatusConflict, "VERSION_CONFLICT", "账号资料已更新，请刷新后重试")
 		return
+	}
+	if rawPlan, ok := in["plan"]; ok {
+		if planVal, ok := rawPlan.(string); ok {
+			planVal = strings.TrimSpace(planVal)
+			if validPlan(planVal) && !validVendorPlan(current.vendor, planVal) {
+				writeError(w, r, errs.New(errs.CodeValidationFailed).WithFields(errs.FieldError{
+					Field: "plan", Code: errs.FieldUnsupportedValue, Message: "Copilot 仅支持 copilot/business、copilot/enterprise 或 copilot/individual_max",
+				}))
+				return
+			}
+		}
 	}
 	merged := map[string]string{"register_time": current.registered, "plan_start_time": current.start, "plan_end_time": current.end}
 	for i, set := range sets {

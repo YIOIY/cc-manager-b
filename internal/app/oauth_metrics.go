@@ -2,6 +2,7 @@ package app
 
 import (
 	"cc-manager/internal/claudeoauth"
+	"cc-manager/internal/copilotoauth"
 	"context"
 	"fmt"
 	"log/slog"
@@ -79,6 +80,10 @@ func (a *App) observeOAuthContext(ctx context.Context, r *http.Request, p oauthP
 	if p.fp != nil {
 		ctx = claudeoauth.WithHeaderProfile(ctx, *p.fp)
 	}
+	ctx = copilotoauth.WithObserver(ctx, func(o copilotoauth.Observation) {
+		a.oauth.stats.observe(o.Stage, o.Status, o.Duration, o.Kind == "success")
+		slog.Info("oauth request", "session", id, "stage", o.Stage, "status", o.Status, "duration_ms", o.Duration.Milliseconds(), "result", o.Kind)
+	})
 	return claudeoauth.WithObserver(ctx, func(o claudeoauth.Observation) {
 		a.oauth.stats.observe(o.Stage, o.Status, o.Duration, o.Kind == "success")
 		slog.Info("oauth request", "session", id, "stage", o.Stage, "status", o.Status, "duration_ms", o.Duration.Milliseconds(), "result", o.Kind)

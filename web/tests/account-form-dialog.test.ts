@@ -1112,6 +1112,196 @@ test('AGY keeps credentials through review and renews an expired session without
   expect(fetchMock.mock.calls.filter(([, init]) => init.method === 'DELETE')).toHaveLength(1)
 })
 
+async function authorizeCopilot(w: VueWrapper, sessionId: string, plan: string | undefined = 'individual_max') {
+  fetchMock.mockResolvedValueOnce(
+    response(
+      {
+        id: sessionId,
+        vendor: 'copilot',
+        user_code: 'ABCD-1234',
+        verification_uri: 'https://github.com/login/device',
+        interval: 60,
+        expires_at: '2099-01-01T00:00:00Z',
+        proxy_id: 'px',
+      },
+      201,
+    ),
+  )
+  await w.get('.copilot-oauth-panel button').trigger('click')
+  await flushPromises()
+  expect((w.get('#copilot-user-code').element as HTMLInputElement).value).toBe('ABCD-1234')
+  fetchMock.mockResolvedValueOnce(
+    response({
+      status: 'pending',
+      interval: 60,
+    }),
+  )
+  await w.get('.copilot-oauth-panel .oauth-poll').trigger('click')
+  await flushPromises()
+  fetchMock.mockResolvedValueOnce(
+    response({
+      status: 'authorized',
+      vendor: 'copilot',
+      oauth_session_id: sessionId,
+      account: 'octocat',
+      login: 'octocat',
+      ...(plan ? { plan } : {}),
+      credential_status: 'verified',
+    }),
+  )
+  await w.get('.copilot-oauth-panel .oauth-poll').trigger('click')
+  await flushPromises()
+}
+
+test('Copilot Device Flow polls authorization, submits password + independent expected_plan without tags, and renews expired session', async () => {
+  const w = setup()
+  w.getComponent({ name: radioGroup.name }).vm.$emit('update:modelValue', 'copilot')
+  await flushPromises()
+  expect(w.find('.wizard-import').exists()).toBe(false)
+  expect(w.text()).toContain('请选择用于 Copilot 设备授权的代理池条目')
+  await w.get('#field-register-location select').setValue('TR')
+  await w.get('#field-proxy select').setValue('px')
+  await authorizeCopilot(w, 'copilot-session')
+  expect(w.text()).toContain('GitHub Copilot 账号已授权')
+  fetchMock.mockResolvedValueOnce(
+    response([
+      { label: 'Copilot Business', value: 'copilot/business' },
+      { label: 'Copilot Enterprise', value: 'copilot/enterprise' },
+      { label: 'Copilot Individual Max', value: 'copilot/individual_max' },
+    ]),
+  )
+  await next(w, false)
+  expect(w.find('#field-password').exists()).toBe(true)
+  expect(w.find('#field-expected-plan').exists()).toBe(true)
+  expect((w.get('#field-expected-plan input').element as HTMLInputElement).value).toBe('individual_max')
+  expect(w.find('#field-device-ids').exists()).toBe(false)
+  expect(w.find('.credential-manual').exists()).toBe(false)
+  expect(w.find('.account-optional-section').exists()).toBe(true)
+  expect(w.get('.account-optional-section').text()).not.toContain('标签')
+  expect(w.get('.account-optional-section').text()).not.toContain('余额百分比')
+  expect(w.get('.account-optional-section').text()).toContain('备注')
+  await w.get('#field-plan select').setValue('copilot/business')
+  await w.get('#field-password input').setValue('gh pass word 42')
+  await w.get('#field-register-time input').setValue('2026-01-01')
+  await w.get('#field-plan-start input').setValue('2026-01-02')
+  await w.get('#field-plan-end input').setValue('2026-02-01')
+  const optionalEdit = w.getComponent({ name: 'AccountOptionalFields' }).props('modelValue') as {
+    remark?: string
+  }
+  optionalEdit.remark = 'copilot note'
+  await next(w, false)
+  expect(w.get('[data-review]').text()).toContain('Copilot 已授权，凭证由服务端保管')
+  expect(w.get('[data-review]').text()).toContain('凭证与密码')
+  expect(w.get('[data-review]').text()).not.toContain('设备资料')
+  fetchMock.mockResolvedValueOnce(
+    new Response(JSON.stringify({ error: { code: 'OAUTH_SESSION_EXPIRED', message: '授权会话已失效' } }), {
+      status: 404,
+    }),
+  )
+  fetchMock.mockResolvedValueOnce(response({ cancelled: true }))
+  await w.get('[data-submit]').trigger('click')
+  await flushPromises()
+  expect(fetchMock.mock.calls.filter(([, init]) => init.method === 'DELETE').map(([url]) => url)).toEqual([
+    '/api/v1/copilot-oauth/sessions/copilot-session',
+  ])
+  await authorizeCopilot(w, 'copilot-renewed')
+  await next(w, false)
+  await next(w, false)
+  fetchMock.mockResolvedValueOnce(response({ account_id: 'copilot-account', job_id: 'job', state: 'queued' }, 202))
+  await w.get('[data-submit]').trigger('click')
+  await flushPromises()
+  const body = JSON.parse(fetchCalls('/accounts/onboard')[1]![1].body)
+  expect(body).toMatchObject({
+    vendor: 'copilot',
+    account: 'octocat',
+    password: 'gh pass word 42',
+    plan: 'copilot/business',
+    expected_plan: 'individual_max',
+    register_location: 'TR',
+    oauth_session_id: 'copilot-renewed',
+    proxy_id: 'px',
+    remark: 'copilot note',
+  })
+  expect(body).not.toHaveProperty('auth_json')
+  expect(body).not.toHaveProperty('tags')
+  expect(body).not.toHaveProperty('balance')
+  expect(w.emitted('submitted')).toHaveLength(1)
+})
+
+test('Copilot web flow allows clearing proxy after authorization for proxy-less delivery and clears stale expected_plan on reauth', async () => {
+  const w = setup()
+  w.getComponent({ name: radioGroup.name }).vm.$emit('update:modelValue', 'copilot')
+  await flushPromises()
+  await w.get('#field-register-location select').setValue('ET')
+  await w.get('#field-proxy select').setValue('px')
+  // First auth detects expected_plan = 'individual_max'.
+  await authorizeCopilot(w, 'copilot-first', 'individual_max')
+  // Switching to another proxy clears credentials (including expected_plan) and requires re-auth.
+  await w.get('#field-proxy select').setValue('px2')
+  await flushPromises()
+  await authorizeCopilot(w, 'copilot-noproxy', '')
+  // Clear proxy after GitHub Device Flow finishes: OAuth session stays intact for proxy-less delivery.
+  await w.get('#field-proxy select').setValue('')
+  await flushPromises()
+  expect(w.find('[data-oauth-blocker]').exists()).toBe(false)
+  expect(w.text()).toContain('GitHub Copilot 账号已授权')
+
+  fetchMock.mockResolvedValueOnce(
+    response([
+      { label: 'Copilot Business', value: 'copilot/business' },
+      { label: 'Copilot Enterprise', value: 'copilot/enterprise' },
+      { label: 'Copilot Individual Max', value: 'copilot/individual_max' },
+    ]),
+  )
+  await next(w, false)
+  expect((w.get('#field-expected-plan input').element as HTMLInputElement).value).toBe('')
+  await w.get('#field-plan select').setValue('copilot/enterprise')
+  await w.get('#field-password input').setValue('pass with space')
+  await w.get('#field-register-time input').setValue('2026-01-01')
+  await w.get('#field-plan-start input').setValue('2026-01-02')
+  await w.get('#field-plan-end input').setValue('2026-02-01')
+  await next(w, false)
+  fetchMock.mockResolvedValueOnce(response({ account_id: 'copilot-direct', job_id: 'job2', state: 'queued' }, 202))
+  await w.get('[data-submit]').trigger('click')
+  await flushPromises()
+
+  const body = JSON.parse(fetchCalls('/accounts/onboard')[0]![1].body)
+  expect(body).toMatchObject({
+    vendor: 'copilot',
+    account: 'octocat',
+    password: 'pass with space',
+    plan: 'copilot/enterprise',
+    register_location: 'ET',
+    oauth_session_id: 'copilot-noproxy',
+  })
+  expect(body).not.toHaveProperty('proxy_id')
+  expect(body).not.toHaveProperty('expected_plan')
+})
+
+test('linked Copilot reauthorization clears the delivery proxy with the OAuth session', async () => {
+  const w = setupReauth(
+    linkedAccount({ vendor: 'copilot', account: 'octocat', plan: 'copilot/business', credentials_configured: false }),
+  )
+  await authorizeCopilot(w, 'copilot-linked', 'individual_max')
+  await w.get('#field-proxy select').setValue('')
+  await flushPromises()
+  expect(fetchMock.mock.calls.some(([, init]) => init.method === 'PATCH')).toBe(false)
+
+  await next(w, false)
+  fetchMock.mockResolvedValueOnce(
+    response({ account_id: 'acc-1', platform_pushed: true, upstream_id: '1', credential: { source: 'replaced' } }),
+  )
+  await w.get('[data-submit]').trigger('click')
+  await flushPromises()
+  expect(JSON.parse(fetchCalls('/reauthorize')[0]![1].body)).toEqual({
+    expected_version: 2,
+    proxy_id: '',
+    oauth_session_id: 'copilot-linked',
+    expected_plan: 'individual_max',
+  })
+  expect(w.emitted('reauthorized')).toHaveLength(1)
+})
+
 test('an unknown platform outcome is not offered as a blind retry', async () => {
   const w = setupReauth()
   await next(w)

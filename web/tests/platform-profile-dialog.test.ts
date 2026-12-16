@@ -10,6 +10,11 @@ const agyPlans = [
   { label: 'agy/pro', value: 'agy/pro' },
   { label: 'agy/ultra-20x', value: 'agy/ultra-20x' },
 ]
+const copilotPlans = [
+  { label: 'copilot/business', value: 'copilot/business' },
+  { label: 'copilot/enterprise', value: 'copilot/enterprise' },
+  { label: 'copilot/individual_max', value: 'copilot/individual_max' },
+]
 const catalogPlans = [
   { label: 'claude/cc-max-20x', value: 'claude/cc-max-20x' },
   { label: 'claude/cc-max-5x', value: 'claude/cc-max-5x' },
@@ -22,7 +27,11 @@ beforeEach(() => {
   vi.stubGlobal('fetch', fetchMock)
   fetchMock.mockImplementation((url: RequestInfo) => {
     if (String(url).includes('/models')) {
-      const data = String(url).includes('vendor=agy') ? agyPlans : catalogPlans
+      const data = String(url).includes('vendor=agy')
+        ? agyPlans
+        : String(url).includes('vendor=copilot')
+          ? copilotPlans
+          : catalogPlans
       return Promise.resolve(new Response(JSON.stringify({ data }), { status: 200 }))
     }
     return Promise.resolve(
@@ -212,6 +221,51 @@ test('AGY profile uses AGY plans and leaves Claude fields out of the form and sa
     changes: { plan: 'agy/ultra-20x', remark: 'AGY profile' },
     base: {
       plan: 'agy/pro',
+      register_time: '2026-11-03',
+      plan_start_time: '2026-11-11',
+      plan_end_time: '2026-12-10',
+      register_location: 'US',
+      remark: '',
+    },
+  })
+  expect(w.emitted('saved')).toBeTruthy()
+})
+
+test('Copilot profile uses Copilot plans and leaves Claude fields out of the form and save request', async () => {
+  const upstream = platform()
+  upstream.provider = 'copilot'
+  upstream.profile.plan = 'copilot/business'
+  upstream.profile.payment_method = ' google_pay '
+  const w = await open({
+    ...account(),
+    vendor: 'copilot',
+    account: 'octocat',
+    plan: 'copilot/business',
+    platform: upstream,
+  })
+  expect(fetchMock.mock.calls[0]?.[0]).toBe('/api/v1/platform-connections/conn/models?vendor=copilot')
+  expect(
+    field(w, '套餐')
+      .findAll('option')
+      .map((option) => option.text()),
+  ).toEqual(['copilot/business', 'copilot/enterprise', 'copilot/individual_max'])
+  for (const label of ['余量', '支付方式', '注册设备', '充值日期', '质保期']) {
+    expect(w.find(`[data-label="${label}"]`).exists()).toBe(false)
+  }
+  await field(w, '套餐').get('select').setValue('copilot/enterprise')
+  await field(w, '备注').get('input').setValue('Copilot profile')
+  await button(w, '下一步').trigger('click')
+  expect(w.findAll('[data-compare]').map((row) => row.attributes('data-compare'))).toEqual(['plan', 'remark'])
+  fetchMock.mockResolvedValueOnce(
+    new Response(JSON.stringify({ data: { verified: true, changed: ['plan', 'remark'], platform: upstream } })),
+  )
+  await button(w, '提交到平台').trigger('click')
+  await flushPromises()
+  const call = fetchMock.mock.calls.find((c) => String(c[0]).includes('/platform-profile'))!
+  expect(JSON.parse(call[1].body)).toEqual({
+    changes: { plan: 'copilot/enterprise', remark: 'Copilot profile' },
+    base: {
+      plan: 'copilot/business',
       register_time: '2026-11-03',
       plan_start_time: '2026-11-11',
       plan_end_time: '2026-12-10',

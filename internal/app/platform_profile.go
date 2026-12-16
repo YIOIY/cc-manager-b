@@ -24,9 +24,9 @@ var (
 	profileDateFields     = map[string]bool{"register_time": true, "plan_start_time": true, "plan_end_time": true, "recharge_time": true}
 )
 
-func profileFieldEditable(key string, isAgy bool) bool {
+func profileFieldEditable(key string, nonClaude bool) bool {
 	return key == "remark" || slices.Contains(profileRequiredFields, key) ||
-		(!isAgy && slices.Contains(profileClaudeFields, key))
+		(!nonClaude && slices.Contains(profileClaudeFields, key))
 }
 
 // snapshotProfile is the editable part of a remote snapshot keyed the way
@@ -58,7 +58,8 @@ func buildProfileUpdate(snapshot remoteRow, changes map[string]string) supplier.
 }
 
 // validateProfileChanges reports every problem with the submitted changes.
-func validateProfileChanges(changes map[string]string, isAgy bool) *errs.Error {
+func validateProfileChanges(changes map[string]string, vendor string) *errs.Error {
+	nonClaude := vendorIsServerOAuth(vendor)
 	var problems errs.Fields
 	keys := make([]string, 0, len(changes))
 	for k := range changes {
@@ -68,10 +69,12 @@ func validateProfileChanges(changes map[string]string, isAgy bool) *errs.Error {
 	for _, k := range keys {
 		val := strings.TrimSpace(changes[k])
 		switch {
-		case !profileFieldEditable(k, isAgy):
+		case !profileFieldEditable(k, nonClaude):
 			problems.Add(k, errs.FieldUnsupportedValue, "不是可修改的平台资料字段")
 		case slices.Contains(profileRequiredFields, k) && val == "":
 			problems.Required(k)
+		case k == "plan" && val != "" && !validVendorPlan(vendor, val):
+			problems.Add(k, errs.FieldUnsupportedValue, "Copilot 套餐仅支持 copilot/business、copilot/enterprise、copilot/individual_max")
 		case profileDateFields[k] && val != "" && !validDate(val):
 			problems.Invalid(k, "日期格式应为 YYYY-MM-DD")
 		case k == "register_location" && val != "" && !validRegisterLocation(val):
@@ -167,8 +170,12 @@ func (a *App) platformProfileUpdate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, storageError(err, "账号厂商读取失败"))
 		return
 	}
-	isAgy := oauthProviderKey(vendor) == "agy" || oauthProviderKey(snapshot.Provider) == "agy"
-	if err := validateProfileChanges(changes, isAgy); err != nil {
+	resolvedVendor := oauthProviderKey(vendor)
+	if resolvedVendor == "claude" && vendorIsServerOAuth(snapshot.Provider) {
+		resolvedVendor = oauthProviderKey(snapshot.Provider)
+	}
+	nonClaude := vendorIsServerOAuth(resolvedVendor)
+	if err := validateProfileChanges(changes, resolvedVendor); err != nil {
 		writeError(w, r, err)
 		return
 	}
@@ -185,7 +192,7 @@ func (a *App) platformProfileUpdate(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	for k, base := range in.Base {
-		if profileFieldEditable(k, isAgy) && strings.TrimSpace(base) != current[k] {
+		if profileFieldEditable(k, nonClaude) && strings.TrimSpace(base) != current[k] {
 			profileConflict(w, "平台记录已变化，请刷新后重试")
 			return
 		}
@@ -208,8 +215,8 @@ func (a *App) platformProfileUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	upstreamID, _ := strconv.ParseInt(snapshot.UpstreamID, 10, 64)
 	update := buildProfileUpdate(snapshot, changes)
-	if isAgy {
-		update.Provider = "agy"
+	if nonClaude {
+		update.Provider = resolvedVendor
 	}
 	callCtx, cancel := context.WithTimeout(ctx, supplierRequestTimeout)
 	err = client.UpdateAccountProfile(callCtx, upstreamID, update)
@@ -224,7 +231,7 @@ func (a *App) platformProfileUpdate(w http.ResponseWriter, r *http.Request) {
 	if actor == "" {
 		actor = "anonymous"
 	}
-	verified, hint, err := a.completeProfileUpdate(ctx, client, snapshot, update, id, actor, changed, isAgy)
+	verified, hint, err := a.completeProfileUpdate(ctx, client, snapshot, update, id, actor, changed, nonClaude)
 	if err != nil {
 		writeError(w, r, storageError(err, "本地账号更新失败"))
 		return
@@ -248,7 +255,7 @@ func (a *App) platformProfileUpdate(w http.ResponseWriter, r *http.Request) {
 // refresh and the local write-back. It runs detached from the request's
 // cancellation with its own deadline, so a client that went away cannot
 // leave the platform changed and the local side silent.
-func (a *App) completeProfileUpdate(ctx context.Context, client *supplier.WebClient, snapshot remoteRow, update supplier.WebProfileUpdate, accountID, actor string, changed []string, isAgy bool) (bool, string, error) {
+func (a *App) completeProfileUpdate(ctx context.Context, client *supplier.WebClient, snapshot remoteRow, update supplier.WebProfileUpdate, accountID, actor string, changed []string, nonClaude bool) (bool, string, error) {
 	a.auditAs(actor, "account.platform_profile_update", "account", accountID, strings.Join(changed, ","))
 	bg, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*supplierRequestTimeout)
 	defer cancel()
@@ -264,7 +271,7 @@ func (a *App) completeProfileUpdate(ctx context.Context, client *supplier.WebCli
 			update.Plan = fresh.Plan
 		}
 	}
-	if err := a.writeBackLocalProfile(bg, accountID, update, isAgy); err != nil {
+	if err := a.writeBackLocalProfile(bg, accountID, update, nonClaude); err != nil {
 		return verified, hint, err
 	}
 	return verified, hint, nil
@@ -299,7 +306,7 @@ func (a *App) refreshSnapshotAfterUpdate(ctx context.Context, client *supplier.W
 // writeBackLocalProfile mirrors the platform record into the local account:
 // the five core fields as columns (any non-empty plan from the console) and
 // the optional ones inside metadata_json.
-func (a *App) writeBackLocalProfile(ctx context.Context, accountID string, update supplier.WebProfileUpdate, isAgy bool) error {
+func (a *App) writeBackLocalProfile(ctx context.Context, accountID string, update supplier.WebProfileUpdate, nonClaude bool) error {
 	var plan, metadataJSON string
 	if err := a.DB.QueryRowContext(ctx, `SELECT plan,metadata_json FROM accounts WHERE id=?`, accountID).Scan(&plan, &metadataJSON); err != nil {
 		return err
@@ -314,7 +321,7 @@ func (a *App) writeBackLocalProfile(ctx context.Context, accountID string, updat
 	}
 	values := map[string]string{"balance": update.Balance, "payment_method": update.PaymentMethod, "register_device": update.RegisterDevice, "recharge_time": update.RechargeTime, "warranty_period": update.WarrantyPeriod, "remark": update.Remark}
 	for k, value := range values {
-		if !profileFieldEditable(k, isAgy) {
+		if !profileFieldEditable(k, nonClaude) {
 			continue
 		}
 		if value == "" {

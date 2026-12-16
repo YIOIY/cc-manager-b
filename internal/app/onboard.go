@@ -75,7 +75,7 @@ func (a *App) onboardAccount(w http.ResponseWriter, r *http.Request, existingIDs
 			return
 		}
 	}
-	if vendorOf(req.in) != "agy" {
+	if !vendorIsServerOAuth(vendorOf(req.in)) {
 		if e := applyCredentialInvariants(req.auth, saved); e != nil {
 			writeError(w, r, e)
 			return
@@ -137,14 +137,18 @@ func (a *App) fillOnboardDefaults(req *onboardInput) *apiError {
 	if in["auth_json"] == nil {
 		auth, e := a.loadCredential(req.existingID)
 		if e != nil {
-			if vendor == "agy" {
+			switch vendor {
+			case "agy":
 				return apiFail(422, "CREDENTIALS_REQUIRED", "请补充 AGY 凭证")
+			case "copilot":
+				return apiFail(422, "CREDENTIALS_REQUIRED", "请补充 Copilot 凭证")
+			default:
+				return apiFail(422, "CREDENTIALS_REQUIRED", "请补充 Claude 凭证")
 			}
-			return apiFail(422, "CREDENTIALS_REQUIRED", "请补充 Claude 凭证")
 		}
 		in["auth_json"] = auth
 	}
-	if vendor != "agy" && str(in, "password") == "" {
+	if vendorRequiresPassword(vendor) && rawPassword(in) == "" {
 		var encoded string
 		if a.DB.QueryRow(`SELECT password_secret FROM account_secrets WHERE account_id=?`, req.existingID).Scan(&encoded) != nil {
 			return apiFail(422, "PASSWORD_REQUIRED", "请补充账号密码")
@@ -171,44 +175,59 @@ func validateOnboardInput(req *onboardInput) *apiError {
 	for _, p := range validateAccountFields(in, true) {
 		f.Add(p.Field, p.Code, p.Message)
 	}
-	req.password = str(in, "password")
-	if vendor != "agy" && req.password == "" {
+	req.password = rawPassword(in)
+	if vendorRequiresPassword(vendor) && req.password == "" {
 		f.Required("password")
 	}
 	auth, err := decodeAuthInput(in["auth_json"])
 	if err != nil {
 		f.Invalid("auth_json", err.Error())
-	} else if vendor == "agy" {
-		for _, p := range validateAgyAuthFields(auth) {
-			f.Add(p.Field, p.Code, p.Message)
-		}
-		if email, _ := auth["id_token_email"].(string); email != "" && req.account != "" && !strings.EqualFold(email, req.account) {
-			f.Add("account", errs.FieldInvalidFormat, "账号须与 auth_json.id_token_email 一致")
-		}
-		// Never keep proxy_url inside AGY auth_json.
-		delete(auth, "proxy_url")
-		req.auth = auth
 	} else {
-		for _, p := range validateAuthFields(auth) {
-			f.Add(p.Field, p.Code, p.Message)
-		}
-		if proxy, ok := auth["proxy_url"].(string); ok {
-			if normalized, err := normalizeProxyURL(proxy); err == nil {
-				auth["proxy_url"] = normalized
+		switch vendor {
+		case "agy":
+			for _, p := range validateAgyAuthFields(auth) {
+				f.Add(p.Field, p.Code, p.Message)
 			}
+			if email, _ := auth["id_token_email"].(string); email != "" && req.account != "" && !strings.EqualFold(email, req.account) {
+				f.Add("account", errs.FieldInvalidFormat, "账号须与 auth_json.id_token_email 一致")
+			}
+			// Never keep proxy_url inside AGY auth_json.
+			delete(auth, "proxy_url")
+			req.auth = auth
+		case "copilot":
+			if explicit := str(in, "expected_plan"); explicit != "" {
+				auth["expected_plan"] = explicit
+			} else if ep, _ := auth["expected_plan"].(string); strings.TrimSpace(ep) == "" && req.plan != "" {
+				auth["expected_plan"] = expectedCopilotPlan(req.plan)
+			}
+			for _, p := range validateCopilotAuthFields(auth) {
+				f.Add(p.Field, p.Code, p.Message)
+			}
+			// Never keep proxy_url inside Copilot auth_json.
+			delete(auth, "proxy_url")
+			req.auth = auth
+		default:
+			for _, p := range validateAuthFields(auth) {
+				f.Add(p.Field, p.Code, p.Message)
+			}
+			if proxy, ok := auth["proxy_url"].(string); ok {
+				if normalized, err := normalizeProxyURL(proxy); err == nil {
+					auth["proxy_url"] = normalized
+				}
+			}
+			req.auth = auth
 		}
-		req.auth = auth
 	}
 	req.connectionID = str(in, "platform_connection_id")
 	req.proxyID = str(in, "proxy_id")
 	if req.connectionID == "" {
 		f.Required("platform_connection_id")
 	}
-	if vendor == "agy" {
+	if vendorRequiresDeliveryProxy(vendor) {
 		if req.proxyID == "" {
 			f.Required("proxy_id")
 		}
-	} else if registerLocationNeedsCustomProxy(str(in, "register_location")) && req.proxyID == "" && authProxyURL(req.auth) == "" {
+	} else if !vendorIsServerOAuth(vendor) && registerLocationNeedsCustomProxy(str(in, "register_location")) && req.proxyID == "" && authProxyURL(req.auth) == "" {
 		f.Required("proxy_id")
 	}
 	if e := f.Err(); e != nil {
@@ -247,8 +266,8 @@ func (a *App) applyPoolProxy(req *onboardInput) *apiError {
 	if err != nil {
 		return apiFail(422, "PROXY_INVALID", err.Error())
 	}
-	if vendorOf(req.in) == "agy" {
-		// AGY supplier takes proxy_url at the request top level, not in auth_json.
+	if vendorIsServerOAuth(vendorOf(req.in)) {
+		// AGY and Copilot suppliers take proxy_url at the request top level, not in auth_json.
 		delete(req.auth, "proxy_url")
 		return nil
 	}
@@ -271,7 +290,7 @@ func (a *App) persistOnboard(r *http.Request, req *onboardInput) (resp map[strin
 		if sealErr != nil {
 			return nil, false, secretError("account_password", "账号密码加密失败", sealErr)
 		}
-	} else if vendorOf(req.in) != "agy" {
+	} else if vendorRequiresPassword(vendorOf(req.in)) {
 		return nil, false, apiFail(422, "VALIDATION_FAILED", "缺少密码")
 	}
 	authJSON, _ := json.Marshal(req.auth)

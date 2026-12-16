@@ -150,6 +150,7 @@ var remoteProfileFields = []struct{ key, local string }{{"plan", "plan"}, {"plan
 // loaded (web channel missing/suspended or upstream /api/models failure).
 var fallbackClaudePlans = []string{"claude/cc-max-20x", "claude/cc-max-5x", "claude/cc-Pro", "claude/cc-Team Premium", "claude/cc-Team Standard"}
 var fallbackAgyPlans = []string{"agy/pro", "agy/ultra-20x", "agy/ultra-5x"}
+var fallbackCopilotPlans = []string{"copilot/business", "copilot/enterprise", "copilot/individual_max"}
 
 func planChoices(names []string) []map[string]string {
 	list := make([]map[string]string, 0, len(names))
@@ -160,8 +161,8 @@ func planChoices(names []string) []map[string]string {
 }
 
 // connectionModels answers GET /api/v1/platform-connections/{id}/models:
-// plan options from the console catalog (or AGY fallbacks), keyed by model_name.
-// Query vendor=agy|claude selects the catalog slice.
+// plan options from the console catalog (or vendor fallbacks), keyed by model_name.
+// Query vendor=agy|copilot|claude selects the catalog slice.
 func (a *App) connectionModels(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	connectionID := r.PathValue("id")
@@ -177,9 +178,13 @@ func (a *App) connectionModels(w http.ResponseWriter, r *http.Request) {
 	}
 	fallback := fallbackClaudePlans
 	providerWant := "claude"
-	if vendor == "agy" {
+	switch vendor {
+	case "agy":
 		fallback = fallbackAgyPlans
 		providerWant = "agy"
+	case "copilot":
+		fallback = fallbackCopilotPlans
+		providerWant = "copilot"
 	}
 	client, _, err := a.webClientFor(ctx, connectionID)
 	if err != nil {
@@ -197,6 +202,9 @@ func (a *App) connectionModels(w http.ResponseWriter, r *http.Request) {
 	list := make([]map[string]string, 0, len(models))
 	for _, m := range models {
 		if !strings.EqualFold(m.Provider, providerWant) || m.ModelName == "" || seen[m.ModelName] {
+			continue
+		}
+		if vendor == "copilot" && !isSupportedCopilotPlan(m.ModelName) {
 			continue
 		}
 		seen[m.ModelName] = true
