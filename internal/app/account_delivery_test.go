@@ -52,7 +52,7 @@ func deliveryFixture(t *testing.T, validators ...func(map[string]any)) (*App, *a
 	if e != nil {
 		t.Fatal(e)
 	}
-	t.Cleanup(func() { a.DB.Close() })
+	t.Cleanup(func() { a.Close() })
 	// The production defaults make every first delivery wait 1–3 s (manual)
 	// or 5–15 s (batch). Worker tests run deliveries synchronously, so the
 	// fixture switches the preheat off; tests about the preheat itself
