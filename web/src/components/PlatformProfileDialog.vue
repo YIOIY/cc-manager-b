@@ -65,6 +65,18 @@
         <el-form-item :label="t('components.platformProfile.remark')"
           ><el-input v-model="form.remark" type="textarea" :rows="2"
         /></el-form-item>
+        <el-form-item v-if="isOffline" :label="t('components.platformProfile.authJson')">
+          <el-input
+            v-model="authJsonText"
+            data-platform-auth-json
+            type="textarea"
+            :rows="4"
+            autocomplete="off"
+            spellcheck="false"
+            :placeholder="t('components.platformProfile.authJsonPlaceholder')"
+          />
+          <div class="profile-dialog-hint">{{ t('components.platformProfile.authJsonHint') }}</div>
+        </el-form-item>
       </el-form>
       <div class="profile-dialog-tools">
         <el-button text type="primary" @click="fillFromLocal">{{
@@ -123,6 +135,7 @@ import type { Choice } from '../list-model'
 import type { Account, PlatformProfileResult } from '../types/api'
 import { locationLabel, shortPlatformAlias } from '../model/platform-card'
 import { REGISTER_LOCATIONS } from '../model/register-location'
+import { parseAgyAuthJson, parseCopilotAuthJson } from '../model/account-form'
 
 const { t } = useI18n()
 const registerLocations = REGISTER_LOCATIONS
@@ -143,6 +156,12 @@ const isAgy = computed(
 )
 const isCopilot = computed(
   () => props.account?.vendor === 'copilot' || props.account?.platform?.provider?.trim().toLowerCase() === 'copilot',
+)
+const isOffline = computed(
+  () =>
+    String(props.account?.platform?.status || props.account?.platform_status || '')
+      .trim()
+      .toLowerCase() === 'offline',
 )
 const editableFields = computed(() =>
   isAgy.value || isCopilot.value ? ([...commonFields, 'remark'] as const) : fieldOrder,
@@ -200,6 +219,8 @@ function snapshotOf(account: Account | null): ProfileForm {
 const step = ref<1 | 2>(1)
 const base = ref<ProfileForm>(blank())
 const form = ref<ProfileForm>(blank())
+const authJsonText = ref('')
+const parsedAuthJson = ref<Record<string, unknown> | null>(null)
 const saving = ref(false)
 const notice = ref<unknown | null>(null)
 const conflict = ref('')
@@ -252,7 +273,7 @@ function displayValue(key: (typeof fieldOrder)[number], value: string): string {
   return value
 }
 
-const changes = computed(() =>
+const profileChanges = computed(() =>
   editableFields.value
     .filter((k) => valueOf(k) !== base.value[k])
     .map((k) => {
@@ -270,6 +291,58 @@ const changes = computed(() =>
     }),
 )
 
+const changes = computed(() => {
+  const list: Array<{
+    key: string
+    label: string
+    before: string
+    after: string
+    beforeLabel: string
+    afterLabel: string
+  }> = [...profileChanges.value]
+  if (isOffline.value && authJsonText.value.trim()) {
+    list.push({
+      key: 'auth_json',
+      label: t('components.platformProfile.authJson'),
+      before: '',
+      after: '[auth_json]',
+      beforeLabel: t('components.platformProfile.authJsonKeep'),
+      afterLabel: t('components.platformProfile.authJsonReplace'),
+    })
+  }
+  return list
+})
+
+function parseOfflineAuthJson(rawText: string): Record<string, unknown> {
+  if (isCopilot.value) {
+    return parseCopilotAuthJson(rawText) as unknown as Record<string, unknown>
+  }
+  if (isAgy.value) {
+    return parseAgyAuthJson(rawText).auth as unknown as Record<string, unknown>
+  }
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(rawText)
+  } catch {
+    throw new Error(t('components.platformProfile.authJsonInvalid'))
+  }
+  if (Array.isArray(parsed)) parsed = parsed[0]
+  if (!parsed || typeof parsed !== 'object') {
+    throw new Error(t('components.platformProfile.authJsonInvalid'))
+  }
+  const rec = parsed as Record<string, unknown>
+  const obj =
+    typeof rec.auth_json === 'string'
+      ? (JSON.parse(rec.auth_json) as unknown)
+      : rec.auth_json && typeof rec.auth_json === 'object' && !Array.isArray(rec.auth_json)
+        ? rec.auth_json
+        : rec
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) {
+    throw new Error(t('components.platformProfile.authJsonInvalid'))
+  }
+  return obj as Record<string, unknown>
+}
+
 watch(
   () => props.modelValue,
   (open) => {
@@ -278,6 +351,8 @@ watch(
     notice.value = null
     conflict.value = ''
     localFilled.value = false
+    authJsonText.value = ''
+    parsedAuthJson.value = null
     base.value = snapshotOf(props.account)
     form.value = { ...base.value }
     void loadPlans(linkedConnectionId(props.account))
@@ -298,6 +373,16 @@ function fillFromLocal() {
 
 function review() {
   notice.value = null
+  parsedAuthJson.value = null
+  const raw = authJsonText.value.trim()
+  if (isOffline.value && raw) {
+    try {
+      parsedAuthJson.value = parseOfflineAuthJson(raw)
+    } catch (e) {
+      notice.value = e
+      return
+    }
+  }
   step.value = 2
 }
 
@@ -306,9 +391,12 @@ async function submit() {
   saving.value = true
   notice.value = null
   conflict.value = ''
-  const body = {
-    changes: Object.fromEntries(changes.value.map((c) => [c.key, c.after])),
+  const body: Record<string, unknown> = {
+    changes: Object.fromEntries(profileChanges.value.map((c) => [c.key, c.after])),
     base: Object.fromEntries(editableFields.value.map((k) => [k, base.value[k]])),
+  }
+  if (isOffline.value && parsedAuthJson.value) {
+    body.auth_json = parsedAuthJson.value
   }
   try {
     const res = await api<PlatformProfileResult>('/accounts/' + props.account.id + '/platform-profile', {

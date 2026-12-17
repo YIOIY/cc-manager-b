@@ -350,3 +350,64 @@ test('a conflict asks the list to reload so the next open sees the fresh snapsho
   await flushPromises()
   expect(w.emitted('conflict')).toBeTruthy()
 })
+
+test('offline account exposes manual auth_json input, masks it in review, and submits it', async () => {
+  const onlineW = await open()
+  expect(onlineW.find('[data-platform-auth-json]').exists()).toBe(false)
+
+  const offlineAcc: Account = {
+    ...account(),
+    vendor: 'copilot',
+    platform_status: 'offline',
+    platform: {
+      ...platform(),
+      status: 'offline',
+      status_raw: 'offline',
+      provider: 'copilot',
+      profile: { ...platform().profile, plan: 'copilot/pro' },
+    },
+  }
+  const w = await open(offlineAcc)
+  const authInput = w.get('[data-platform-auth-json]')
+
+  // Invalid JSON stays on step 1 with a validation notice.
+  await authInput.setValue('not-json')
+  await button(w, '下一步').trigger('click')
+  await flushPromises()
+  expect(w.find('[data-compare="auth_json"]').exists()).toBe(false)
+  expect(w.get('.notice').text()).toBeTruthy()
+
+  // Valid Copilot auth_json advances to step 2 with masked labels and submits top-level auth_json.
+  const token = 'gho_secret_offline_token'
+  await authInput.setValue(
+    JSON.stringify({
+      type: 'github_oauth',
+      oauth_token: token,
+      expected_login: 'octocat',
+      expected_plan: 'pro',
+    }),
+  )
+  await button(w, '下一步').trigger('click')
+  await flushPromises()
+  const row = w.get('[data-compare="auth_json"]').text()
+  expect(row).toContain('沿用平台当前凭证')
+  expect(row).toContain('替换为新 auth_json')
+  expect(row).not.toContain(token)
+
+  fetchMock.mockResolvedValueOnce(
+    new Response(JSON.stringify({ data: { verified: true, changed: ['auth_json'] } }), { status: 200 }),
+  )
+  await button(w, '提交到平台').trigger('click')
+  await flushPromises()
+  const postCall = fetchMock.mock.calls.find(([u]) => String(u).includes('/platform-profile'))
+  expect(postCall).toBeTruthy()
+  const sent = JSON.parse(String(postCall![1].body))
+  expect(sent.changes).toEqual({})
+  expect(sent.auth_json).toEqual({
+    type: 'github_oauth',
+    oauth_token: token,
+    expected_login: 'octocat',
+    expected_plan: 'pro',
+  })
+  expect(w.emitted('saved')?.[0]?.[0]).toMatchObject({ verified: true, changed: ['auth_json'] })
+})

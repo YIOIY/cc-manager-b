@@ -99,10 +99,20 @@ func profileConflict(w http.ResponseWriter, msg string) {
 	fail(w, http.StatusConflict, errs.CodeVersionConflict, msg)
 }
 
+// remoteRowIsOffline reports whether the remote account snapshot is currently offline.
+func remoteRowIsOffline(x remoteRow) bool {
+	status := strings.ToLower(strings.TrimSpace(x.ExtStatus))
+	if status == "" {
+		status = strings.ToLower(strings.TrimSpace(x.A1Status))
+	}
+	return status == "offline"
+}
+
 // platformProfileUpdate answers POST /api/v1/accounts/{id}/platform-profile:
 // the one write the console channel allows. The caller proves it edited the
 // current snapshot (base), the platform gets the whole record, and the
 // snapshot plus the local account are brought in line afterwards.
+// Offline accounts may also supply a replacement auth_json.
 func (a *App) platformProfileUpdate(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	// Platform profile editing is also available to administrators managing
@@ -115,8 +125,9 @@ func (a *App) platformProfileUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
-		Changes map[string]string `json:"changes"`
-		Base    map[string]string `json:"base"`
+		Changes  map[string]string `json:"changes"`
+		Base     map[string]string `json:"base"`
+		AuthJSON any               `json:"auth_json"`
 	}
 	if !decodeJSON(w, r, &in, defaultBodyLimit) {
 		return
@@ -125,9 +136,32 @@ func (a *App) platformProfileUpdate(w http.ResponseWriter, r *http.Request) {
 	for k, v := range in.Changes {
 		changes[k] = strings.TrimSpace(v)
 	}
-	if len(changes) == 0 {
+	authProvided := false
+	switch v := in.AuthJSON.(type) {
+	case nil:
+	case string:
+		authProvided = strings.TrimSpace(v) != ""
+	default:
+		authProvided = true
+	}
+	if len(changes) == 0 && !authProvided {
 		fail(w, http.StatusUnprocessableEntity, errs.CodeValidationFailed, "没有可更新字段")
 		return
+	}
+	var auth map[string]any
+	if authProvided {
+		if a.keys == nil {
+			fail(w, http.StatusServiceUnavailable, "ENCRYPTION_KEY_REQUIRED", "未配置凭证加密密钥")
+			return
+		}
+		decoded, err := decodeAuthInput(in.AuthJSON)
+		if err != nil {
+			writeError(w, r, errs.New(errs.CodeValidationFailed).WithFields(errs.FieldError{
+				Field: "auth_json", Code: errs.FieldInvalidFormat, Message: err.Error(),
+			}))
+			return
+		}
+		auth = decoded
 	}
 	ctx := r.Context()
 	// The first read only tells us which connection to lock. The snapshot
@@ -142,6 +176,15 @@ func (a *App) platformProfileUpdate(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeError(w, r, storageError(err, "平台账号读取失败"))
 		return
+	}
+	// Account writes always lock account before connection to match accountReauthorize.
+	if authProvided {
+		unlock, err := a.lockAccountWrite(ctx, id)
+		if err != nil {
+			writeError(w, r, errs.New(errs.CodePlatformUnavailable).WithCause(err))
+			return
+		}
+		defer unlock()
 	}
 	lock := a.webSyncLock(first.ConnectionID)
 	if err = lockWithContext(ctx, lock); err != nil {
@@ -162,20 +205,22 @@ func (a *App) platformProfileUpdate(w http.ResponseWriter, r *http.Request) {
 		profileConflict(w, "平台记录已变化，请刷新后重试")
 		return
 	}
-	var vendor string
-	if err := a.DB.QueryRowContext(ctx, `SELECT COALESCE(vendor,'claude') FROM accounts WHERE id=?`, id).Scan(&vendor); err != nil {
+	var accountEmail, storedProxyID, vendor string
+	if err := a.DB.QueryRowContext(ctx, `SELECT account,COALESCE(proxy_id,''),COALESCE(vendor,'claude') FROM accounts WHERE id=?`, id).Scan(&accountEmail, &storedProxyID, &vendor); err != nil {
 		writeError(w, r, storageError(err, "账号厂商读取失败"))
 		return
 	}
 	isAgy := oauthProviderKey(vendor) == "agy" || oauthProviderKey(snapshot.Provider) == "agy"
 	isCopilot := oauthProviderKey(vendor) == "copilot" || oauthProviderKey(snapshot.Provider) == "copilot"
 	remarkOnlyOptional := isAgy || isCopilot
-	if err := validateProfileChanges(changes, remarkOnlyOptional); err != nil {
-		writeError(w, r, err)
-		return
+	if len(changes) > 0 {
+		if err := validateProfileChanges(changes, remarkOnlyOptional); err != nil {
+			writeError(w, r, err)
+			return
+		}
 	}
 	current := snapshotProfile(snapshot)
-	changed := make([]string, 0, len(changes))
+	changed := make([]string, 0, len(changes)+1)
 	for k, v := range changes {
 		base, ok := in.Base[k]
 		if !ok || strings.TrimSpace(base) != current[k] {
@@ -192,9 +237,103 @@ func (a *App) platformProfileUpdate(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if len(changed) == 0 {
+	if len(changed) == 0 && !authProvided {
 		fail(w, http.StatusUnprocessableEntity, errs.CodeValidationFailed, "资料没有变化")
 		return
+	}
+
+	var authBytes []byte
+	var sealedAuth string
+	if authProvided {
+		if !remoteRowIsOffline(snapshot) {
+			writeError(w, r, errs.New(errs.CodeValidationFailed).WithFields(errs.FieldError{
+				Field: "auth_json", Code: errs.FieldUnsupportedValue, Message: "仅已下线账号支持在平台资料中修改 auth_json",
+			}))
+			return
+		}
+		saved, loadErr := a.loadCredential(id)
+		effectiveVendor := "claude"
+		if isAgy {
+			effectiveVendor = "agy"
+		} else if isCopilot {
+			effectiveVendor = "copilot"
+		}
+		switch effectiveVendor {
+		case "agy":
+			delete(auth, "proxy_url")
+			email, _ := auth["id_token_email"].(string)
+			if email != "" && !strings.EqualFold(strings.TrimSpace(email), accountEmail) {
+				writeError(w, r, errs.New(errs.CodeValidationFailed).WithFields(errs.FieldError{
+					Field: "auth_json.id_token_email", Code: errs.FieldMismatch, Message: "凭证邮箱必须与账号一致",
+				}))
+				return
+			}
+		case "copilot":
+			delete(auth, "proxy_url")
+			expectedLogin := str(saved, "expected_login")
+			if expectedLogin == "" && !strings.Contains(accountEmail, "@") {
+				expectedLogin = accountEmail
+			}
+			if login := str(auth, "expected_login"); login != "" && expectedLogin != "" && !strings.EqualFold(login, expectedLogin) {
+				writeError(w, r, errs.New(errs.CodeValidationFailed).WithFields(errs.FieldError{
+					Field: "auth_json.expected_login", Code: errs.FieldMismatch, Message: "GitHub 登录名必须与原账号一致",
+				}))
+				return
+			}
+		default:
+			if loadErr == nil {
+				inheritReauthorizeFields(auth, saved, accountEmail)
+			}
+			if email, _ := auth["email"].(string); email != "" && !strings.EqualFold(strings.TrimSpace(email), accountEmail) {
+				writeError(w, r, errs.New(errs.CodeValidationFailed).WithFields(errs.FieldError{
+					Field: "auth_json.email", Code: errs.FieldMismatch, Message: "凭证邮箱必须与账号一致",
+				}))
+				return
+			}
+			if storedProxyID != "" && authProxyURL(auth) == "" {
+				if proxyURL, e := a.resolveProxyURL(storedProxyID, ""); e == nil && proxyURL != "" {
+					auth["proxy_url"] = proxyURL
+				}
+			}
+			if e := a.loadDeviceAnchor(ctx, id, auth, saved); e != nil {
+				writeError(w, r, storageError(e, "设备标识读取失败"))
+				return
+			}
+			if e := applyCredentialInvariants(auth, saved); e != nil {
+				writeError(w, r, e)
+				return
+			}
+		}
+		var problems []errs.FieldError
+		switch effectiveVendor {
+		case "agy":
+			problems = validateAgyAuthFields(auth)
+		case "copilot":
+			problems = validateCopilotAuthFields(auth)
+		default:
+			problems = validateAuthFields(auth)
+		}
+		if len(problems) > 0 {
+			writeError(w, r, errs.New(errs.CodeValidationFailed).WithFields(problems...))
+			return
+		}
+		if effectiveVendor == "claude" {
+			if e := a.persistDeviceAnchor(ctx, id, auth, 0); e != nil {
+				writeError(w, r, storageError(e, "设备标识保存失败"))
+				return
+			}
+		}
+		authBytes, err = json.Marshal(auth)
+		if err != nil {
+			writeError(w, r, storageError(err, "凭证编码失败"))
+			return
+		}
+		sealedAuth, err = a.keys.Seal(authBytes, []byte(id))
+		if err != nil {
+			writeError(w, r, secretError("account_credentials", "凭证加密失败", err))
+			return
+		}
+		changed = append(changed, "auth_json")
 	}
 	sort.Strings(changed)
 
@@ -215,6 +354,9 @@ func (a *App) platformProfileUpdate(w http.ResponseWriter, r *http.Request) {
 	} else if isCopilot {
 		update.Provider = "copilot"
 	}
+	if len(authBytes) > 0 {
+		update.AuthJSON = string(authBytes)
+	}
 	callCtx, cancel := context.WithTimeout(ctx, supplierRequestTimeout)
 	err = client.UpdateAccountProfile(callCtx, upstreamID, update)
 	cancel()
@@ -228,7 +370,7 @@ func (a *App) platformProfileUpdate(w http.ResponseWriter, r *http.Request) {
 	if actor == "" {
 		actor = "anonymous"
 	}
-	verified, hint, err := a.completeProfileUpdate(ctx, client, snapshot, update, id, actor, changed, remarkOnlyOptional)
+	verified, hint, err := a.completeProfileUpdateWithAuth(ctx, client, snapshot, update, id, actor, changed, remarkOnlyOptional, sealedAuth)
 	if err != nil {
 		writeError(w, r, storageError(err, "本地账号更新失败"))
 		return
@@ -253,6 +395,10 @@ func (a *App) platformProfileUpdate(w http.ResponseWriter, r *http.Request) {
 // cancellation with its own deadline, so a client that went away cannot
 // leave the platform changed and the local side silent.
 func (a *App) completeProfileUpdate(ctx context.Context, client *supplier.WebClient, snapshot remoteRow, update supplier.WebProfileUpdate, accountID, actor string, changed []string, isAgy bool) (bool, string, error) {
+	return a.completeProfileUpdateWithAuth(ctx, client, snapshot, update, accountID, actor, changed, isAgy, "")
+}
+
+func (a *App) completeProfileUpdateWithAuth(ctx context.Context, client *supplier.WebClient, snapshot remoteRow, update supplier.WebProfileUpdate, accountID, actor string, changed []string, isAgy bool, sealedAuth string) (bool, string, error) {
 	a.auditAs(actor, "account.platform_profile_update", "account", accountID, strings.Join(changed, ","))
 	bg, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*supplierRequestTimeout)
 	defer cancel()
@@ -268,7 +414,7 @@ func (a *App) completeProfileUpdate(ctx context.Context, client *supplier.WebCli
 			update.Plan = fresh.Plan
 		}
 	}
-	if err := a.writeBackLocalProfile(bg, accountID, update, isAgy); err != nil {
+	if err := a.writeBackLocalProfile(bg, accountID, update, isAgy, sealedAuth); err != nil {
 		return verified, hint, err
 	}
 	return verified, hint, nil
@@ -301,9 +447,9 @@ func (a *App) refreshSnapshotAfterUpdate(ctx context.Context, client *supplier.W
 }
 
 // writeBackLocalProfile mirrors the platform record into the local account:
-// the five core fields as columns (any non-empty plan from the console) and
-// the optional ones inside metadata_json.
-func (a *App) writeBackLocalProfile(ctx context.Context, accountID string, update supplier.WebProfileUpdate, isAgy bool) error {
+// the five core fields as columns (any non-empty plan from the console),
+// the optional ones inside metadata_json, and optionally sealed credentials.
+func (a *App) writeBackLocalProfile(ctx context.Context, accountID string, update supplier.WebProfileUpdate, isAgy bool, sealedAuth string) error {
 	var plan, metadataJSON string
 	if err := a.DB.QueryRowContext(ctx, `SELECT plan,metadata_json FROM accounts WHERE id=?`, accountID).Scan(&plan, &metadataJSON); err != nil {
 		return err
@@ -329,6 +475,11 @@ func (a *App) writeBackLocalProfile(ctx context.Context, accountID string, updat
 	}
 	encoded, err := json.Marshal(meta)
 	if err != nil {
+		return err
+	}
+	if sealedAuth != "" {
+		_, err = a.DB.ExecContext(ctx, `UPDATE accounts SET plan=?,register_time=?,plan_start_time=?,plan_end_time=?,register_location=?,metadata_json=?,credentials_json=?,version=version+1,updated_at=? WHERE id=?`,
+			plan, update.RegisterTime, update.PlanStart, update.PlanEnd, update.RegisterLocation, string(encoded), sealedAuth, now(), accountID)
 		return err
 	}
 	_, err = a.DB.ExecContext(ctx, `UPDATE accounts SET plan=?,register_time=?,plan_start_time=?,plan_end_time=?,register_location=?,metadata_json=?,version=version+1,updated_at=? WHERE id=?`,

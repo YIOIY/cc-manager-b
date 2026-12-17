@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"net/http"
 	"reflect"
+	"slices"
 	"sort"
+	"strings"
 	"testing"
 	"time"
 )
@@ -487,5 +489,107 @@ func TestPlatformProfileFinishesAfterClientCancel(t *testing.T) {
 	}
 	if len(stub.updates) != 1 {
 		t.Fatalf("updates=%d", len(stub.updates))
+	}
+}
+
+func TestPlatformProfileAllowsOfflineAuthJSONUpdate(t *testing.T) {
+	a, stub, admin := routesFixture(t)
+	id := queryString(t, a, `SELECT id FROM accounts WHERE account='one@example.test'`)
+
+	// Switch to Copilot so the 4-field auth_json fixture is compact and explicit.
+	if _, err := a.DB.Exec(`UPDATE accounts SET vendor='copilot', plan='copilot/pro' WHERE id=?`, id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.DB.Exec(`UPDATE platform_remote_accounts SET provider='copilot', model='copilot/pro', plan='copilot/pro' WHERE upstream_id='428802'`); err != nil {
+		t.Fatal(err)
+	}
+	copilotBase := map[string]string{
+		"plan":              "copilot/pro",
+		"register_time":     "2026-11-03",
+		"plan_start_time":   "2026-11-11",
+		"plan_end_time":     "2026-12-10",
+		"register_location": "US",
+		"remark":            "",
+	}
+	newAuth := map[string]any{
+		"type":           "github_oauth",
+		"oauth_token":    "gho_offline_updated_token",
+		"expected_login": "octocat",
+		"expected_plan":  "pro",
+		"proxy_url":      "http://should-strip:8080",
+	}
+	payload, _ := json.Marshal(map[string]any{
+		"changes":   map[string]string{"remark": "re-activated"},
+		"base":      copilotBase,
+		"auth_json": newAuth,
+	})
+
+	// Non-offline account (status=using) must reject auth_json updates.
+	res := admin.do(http.MethodPost, "/api/v1/accounts/"+id+"/platform-profile", string(payload))
+	if res.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("non-offline auth_json status=%d want 422", res.StatusCode)
+	}
+	if len(stub.updates) != 0 {
+		t.Fatalf("non-offline request should not hit platform, got %d updates", len(stub.updates))
+	}
+
+	// Mark remote account offline and retry: should push cpa_auth_json and seal locally.
+	if _, err := a.DB.Exec(`UPDATE platform_remote_accounts SET ext_status='offline', a1_status='offline' WHERE upstream_id='428802'`); err != nil {
+		t.Fatal(err)
+	}
+	res = admin.do(http.MethodPost, "/api/v1/accounts/"+id+"/platform-profile", string(payload))
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("offline auth_json status=%d", res.StatusCode)
+	}
+	var env struct {
+		Data struct {
+			Changed []string `json:"changed"`
+		}
+	}
+	_ = jsonDecode(res, &env)
+	if !slices.Contains(env.Data.Changed, "auth_json") || !slices.Contains(env.Data.Changed, "remark") {
+		t.Fatalf("changed=%v want auth_json and remark", env.Data.Changed)
+	}
+	if len(stub.updates) != 1 {
+		t.Fatalf("updates=%d want 1", len(stub.updates))
+	}
+	pushedAuth, _ := stub.updates[0]["cpa_auth_json"].(string)
+	if !strings.Contains(pushedAuth, "gho_offline_updated_token") || strings.Contains(pushedAuth, "proxy_url") {
+		t.Fatalf("pushed cpa_auth_json=%q", pushedAuth)
+	}
+	saved, err := a.loadCredential(id)
+	if err != nil || saved["oauth_token"] != "gho_offline_updated_token" {
+		t.Fatalf("local credential=%v err=%v", saved, err)
+	}
+
+	// Auth-only update (empty changes map) on offline account also succeeds.
+	// Re-mark offline because the test stub's ListAccounts fixture resets ext_status to using.
+	if _, err := a.DB.Exec(`UPDATE platform_remote_accounts SET ext_status='offline', a1_status='offline' WHERE upstream_id='428802'`); err != nil {
+		t.Fatal(err)
+	}
+	authOnly, _ := json.Marshal(map[string]any{
+		"changes": map[string]string{},
+		"base": map[string]string{
+			"plan":              "copilot/pro",
+			"register_time":     "2026-11-03",
+			"plan_start_time":   "2026-11-11",
+			"plan_end_time":     "2026-12-10",
+			"register_location": "US",
+			"remark":            "re-activated",
+		},
+		"auth_json": map[string]any{
+			"type":           "github_oauth",
+			"oauth_token":    "gho_offline_second_token",
+			"expected_login": "octocat",
+			"expected_plan":  "pro",
+		},
+	})
+	res = admin.do(http.MethodPost, "/api/v1/accounts/"+id+"/platform-profile", string(authOnly))
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("offline auth-only status=%d", res.StatusCode)
+	}
+	saved, err = a.loadCredential(id)
+	if err != nil || saved["oauth_token"] != "gho_offline_second_token" {
+		t.Fatalf("second local credential=%v err=%v", saved, err)
 	}
 }
