@@ -784,3 +784,61 @@ test('REGISTER_LOCATIONS follows the documented region list', async () => {
   }
   assert.equal(REGISTER_LOCATIONS.length, 196)
 })
+
+test('AGY manual import distinguishes malformed JSON from an unknown wrapper and preserves extra fields', () => {
+  const auth = {
+    token: {
+      access_token: 'access',
+      refresh_token: 'refresh',
+      expiry: '2026-12-12T18:51:37.764653897+08:00',
+      token_type: 'Bearer',
+    },
+    auth_method: 'consumer',
+    id_token_email: 'demo@example.com',
+    data: { writer_id: 'test' },
+    unified: true,
+  }
+  assert.deepEqual(parseAgyAuthJson(JSON.stringify(auth)).auth, auth)
+  assert.throws(() => parseAgyAuthJson(JSON.stringify({ auth_json: '{"bad":' })), /合法的 JSON/)
+  assert.throws(() => parseAgyAuthJson(JSON.stringify({ other: auth })), /未识别到 AGY/)
+  assert.throws(() => parseAgyAuthJson(JSON.stringify([auth, auth])), /JSON 对象/)
+})
+
+test('Copilot accepts wrapped credentials without changing extra fields or exposing invalid JSON', () => {
+  const auth = {
+    type: 'github_oauth',
+    oauth_token: 'test-token',
+    expected_login: 'demo-user',
+    expected_plan: 'individual_max',
+    data: { writer_id: 'keep' },
+  }
+  for (const input of [
+    auth,
+    [auth],
+    { auth_json: auth },
+    { data: auth },
+    { data: { auth_json: JSON.stringify(auth) } },
+    JSON.stringify(auth),
+  ]) {
+    assert.deepEqual(parseCopilotAuthJson(JSON.stringify(input)), auth)
+  }
+  assert.throws(() => parseCopilotAuthJson(JSON.stringify({ auth_json: '{"private":' })), /合法的 JSON/)
+  assert.throws(() => parseCopilotAuthJson(JSON.stringify([auth, auth])), /一份/)
+  assert.throws(() => parseCopilotAuthJson(JSON.stringify({ ...auth, oauth_token: {} })), /oauth_token/)
+  assert.throws(() => parseCopilotAuthJson(JSON.stringify({ other: auth })), /未识别到 Copilot/)
+})
+
+test('AGY parses stringified credentials and preserves optional token fields exactly', () => {
+  const auth = {
+    auth_method: 'consumer',
+    id_token_email: 'demo@example.com',
+    token: { access_token: 'access', refresh_token: 'refresh', expiry: '2026-12-03T12:00:00Z', expires_in: 3599 },
+    writer_id: 'writer',
+  }
+  assert.deepEqual(parseAgyAuthJson(JSON.stringify(JSON.stringify(auth))).auth, auth)
+  assert.throws(() => parseAgyAuthJson('{"refresh_token":{}}'), /refresh_token/)
+  assert.throws(
+    () => parseAgyAuthJson(JSON.stringify({ ...auth, token: { ...auth.token, access_token: [] } })),
+    /access_token/,
+  )
+})

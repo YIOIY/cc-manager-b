@@ -14,9 +14,12 @@ export default {
     'One-click proxy auth requires a pool proxy (including US). For US accounts without a proxy, switch to “Manual / Upload auth_json” below.',
   agyProxyOptionalManualUS: 'Optional for US with manual auth_json; the platform auto-assigns a US proxy.',
   agyGuideButton: 'AGY onboarding guide',
+  oneCredential: 'Import one credential JSON object at a time.',
   agyErrors: {
     invalidJson: 'Invalid JSON—paste RT shorthand or full Antigravity CLI auth_json',
     jsonObject: 'auth_json must be a JSON object',
+    unrecognized:
+      'AGY credentials were not recognized. Paste the object containing token, auth_method and id_token_email, or an object with just refresh_token.',
     missingRefreshToken: 'refresh_token cannot be empty',
     missingFields: 'Full auth_json is missing required fields: {fields}',
     invalidEmail: 'id_token_email is not a valid email address',
@@ -35,6 +38,8 @@ export default {
     'One-click proxy auth requires a pool proxy (including US). For US accounts without a proxy, switch to “Manual / Upload auth.json” below.',
   copilotProxyOptionalManualUS: 'Optional for US with manual auth.json; the platform auto-assigns a US proxy.',
   copilotErrors: {
+    unrecognized:
+      'Unrecognized Copilot credentials. Paste the object containing type, oauth_token, expected_login and expected_plan.',
     invalidJson: 'Invalid JSON—paste or upload the complete 4-field auth.json',
     jsonObject: 'auth.json must be a JSON object',
     missingFields: 'auth.json is missing required fields: {fields}',

@@ -18,9 +18,12 @@ export default {
     '请选择用于 AGY 授权和上号的代理池条目（代理一键授权含美国地区必选；美国账号如不想配代理，请切换到下方「手动填 / 上传 auth_json」）。',
   agyProxyOptionalManualUS: '手动 auth_json 且为美国地区可不填，由平台自动分配美国代理。',
   agyGuideButton: 'AGY 上号指引',
+  oneCredential: '请一次只导入一份凭据 JSON 对象。',
   agyErrors: {
     invalidJson: '不是合法的 JSON，请粘贴 RT 简写或完整 Antigravity CLI auth_json',
     jsonObject: 'auth_json 必须是 JSON 对象',
+    unrecognized:
+      '未识别到 AGY 凭据。请粘贴包含 token、auth_method 和 id_token_email 的完整对象，或仅含 refresh_token 的对象。',
     missingRefreshToken: 'refresh_token 不能为空',
     missingFields: '完整 auth_json 缺少必填字段：{fields}',
     invalidEmail: 'id_token_email 邮箱格式不正确',
@@ -39,6 +42,7 @@ export default {
     '代理一键授权模式必须选择代理（含美国地区）；如美国账号不想配置代理，请切换到下方「手动填 / 上传 auth.json」。',
   copilotProxyOptionalManualUS: '手动 auth.json 且为美国地区可不填，由平台自动分配美国代理。',
   copilotErrors: {
+    unrecognized: '未识别到 Copilot 凭据。请粘贴包含 type、oauth_token、expected_login 和 expected_plan 的对象。',
     invalidJson: '不是合法的 JSON，请粘贴或上传完整的 4 字段 auth.json',
     jsonObject: 'auth.json 必须是 JSON 对象',
     missingFields: 'auth.json 缺少必填字段：{fields}',

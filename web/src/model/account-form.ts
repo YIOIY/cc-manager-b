@@ -170,6 +170,43 @@ export function agyAuthModeOf(auth: AgyAuthPayload | null | undefined): 'rt' | '
   return 'token' in auth && auth.token ? 'cli' : 'rt'
 }
 
+// Decode only known wrappers, never search arbitrary fields for credentials.
+function credentialObject(text: string, vendor: 'agy' | 'copilot'): Record<string, unknown> {
+  const errors = vendor === 'agy' ? 'onboard.agyErrors' : 'onboard.copilotErrors'
+  let value: unknown = text
+  // Bound decoding even when each wrapper contains another JSON string.
+  for (let depth = 0; depth < 8; depth++) {
+    if (typeof value === 'string') {
+      try {
+        value = JSON.parse(value.trim())
+      } catch {
+        throw new Error(t(`${errors}.invalidJson`))
+      }
+      continue
+    }
+    if (Array.isArray(value)) {
+      if (value.length !== 1) throw new Error(t('onboard.oneCredential'))
+      value = value[0]
+      continue
+    }
+    if (!value || typeof value !== 'object') throw new Error(t(`${errors}.jsonObject`))
+    const obj = value as Record<string, unknown>
+    const isCredential =
+      vendor === 'agy'
+        ? 'auth_method' in obj || 'refresh_token' in obj || typeof obj.token === 'object'
+        : 'oauth_token' in obj || obj.type === 'github_oauth'
+    if (isCredential) return obj
+    if ('auth_json' in obj) value = obj.auth_json
+    else if ('data' in obj) value = obj.data
+    else return obj
+  }
+  throw new Error(t(`${errors}.unrecognized`))
+}
+
+function credentialString(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : ''
+}
+
 /**
  * Parses and validates an AGY manual auth_json string:
  *   1. RT shorthand: {"refresh_token":"..."}
@@ -177,29 +214,12 @@ export function agyAuthModeOf(auth: AgyAuthPayload | null | undefined): 'rt' | '
  * Never keeps proxy_url inside auth_json.
  */
 export function parseAgyAuthJson(text: string): { auth: AgyAuthPayload; mode: 'rt' | 'cli'; email?: string } {
-  let raw: unknown
-  try {
-    raw = JSON.parse(text)
-  } catch {
-    throw new Error(t('onboard.agyErrors.invalidJson'))
-  }
-  if (Array.isArray(raw)) raw = raw[0]
-  if (!raw || typeof raw !== 'object') throw new Error(t('onboard.agyErrors.jsonObject'))
-  const rec = raw as Record<string, unknown>
-  const obj =
-    typeof rec.auth_json === 'string'
-      ? (JSON.parse(rec.auth_json) as Record<string, unknown>)
-      : rec.auth_json && typeof rec.auth_json === 'object' && !Array.isArray(rec.auth_json)
-        ? (rec.auth_json as Record<string, unknown>)
-        : rec
-  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) {
-    throw new Error(t('onboard.agyErrors.jsonObject'))
-  }
+  const obj = credentialObject(text, 'agy')
   const hasToken = obj.token !== undefined && obj.token !== null
   const hasMethod = typeof obj.auth_method === 'string' && obj.auth_method.trim() !== ''
   // RT shorthand: {"refresh_token":"..."}
   if (!hasToken && !hasMethod && 'refresh_token' in obj) {
-    const rt = String(obj.refresh_token ?? '').trim()
+    const rt = credentialString(obj.refresh_token)
     if (!rt) throw new Error(t('onboard.agyErrors.missingRefreshToken'))
     const email = typeof obj.id_token_email === 'string' ? obj.id_token_email.trim() : ''
     if (email && !EMAIL_PATTERN.test(email)) throw new Error(t('onboard.agyErrors.invalidEmail'))
@@ -207,8 +227,8 @@ export function parseAgyAuthJson(text: string): { auth: AgyAuthPayload; mode: 'r
     return { auth, mode: 'rt', ...(email ? { email } : {}) }
   }
   // Full Antigravity CLI JSON
-  const auth_method = String(obj.auth_method ?? '').trim()
-  const id_token_email = String(obj.id_token_email ?? '').trim()
+  const auth_method = credentialString(obj.auth_method)
+  const id_token_email = credentialString(obj.id_token_email)
   const tokenRaw = obj.token
   const missing: string[] = []
   if (!auth_method) missing.push('auth_method')
@@ -216,6 +236,7 @@ export function parseAgyAuthJson(text: string): { auth: AgyAuthPayload; mode: 'r
   if (!tokenRaw || typeof tokenRaw !== 'object' || Array.isArray(tokenRaw)) {
     missing.push('token')
   }
+  if (missing.length === 3) throw new Error(t('onboard.agyErrors.unrecognized'))
   if (missing.length) {
     throw new Error(t('onboard.agyErrors.missingFields', { fields: missing.join(', ') }))
   }
@@ -223,9 +244,9 @@ export function parseAgyAuthJson(text: string): { auth: AgyAuthPayload; mode: 'r
     throw new Error(t('onboard.agyErrors.invalidEmail'))
   }
   const tokenObj = tokenRaw as Record<string, unknown>
-  const access_token = String(tokenObj.access_token ?? '').trim()
-  const refresh_token = String(tokenObj.refresh_token ?? '').trim()
-  const expiry = String(tokenObj.expiry ?? '').trim()
+  const access_token = credentialString(tokenObj.access_token)
+  const refresh_token = credentialString(tokenObj.refresh_token)
+  const expiry = credentialString(tokenObj.expiry)
   const tokenMissing: string[] = []
   if (!access_token) tokenMissing.push('token.access_token')
   if (!refresh_token) tokenMissing.push('token.refresh_token')
@@ -245,9 +266,6 @@ export function parseAgyAuthJson(text: string): { auth: AgyAuthPayload; mode: 'r
     access_token,
     refresh_token,
     expiry,
-    ...(typeof tokenObj.token_type === 'string' && tokenObj.token_type.trim()
-      ? { token_type: tokenObj.token_type.trim() }
-      : { token_type: 'Bearer' }),
   }
   return { auth: clean as AgyAuthPayload, mode: 'cli', email: id_token_email }
 }
@@ -271,33 +289,17 @@ export function suggestedCopilotPlan(expectedPlan: string): string {
  * preserves any additional keys for downstream passthrough.
  */
 export function parseCopilotAuthJson(text: string): CopilotAuthPayload {
-  let raw: unknown
-  try {
-    raw = JSON.parse(text)
-  } catch {
-    throw new Error(t('onboard.copilotErrors.invalidJson'))
-  }
-  if (Array.isArray(raw)) raw = raw[0]
-  if (!raw || typeof raw !== 'object') throw new Error(t('onboard.copilotErrors.jsonObject'))
-  const rec = raw as Record<string, unknown>
-  const obj =
-    typeof rec.auth_json === 'string'
-      ? (JSON.parse(rec.auth_json) as Record<string, unknown>)
-      : rec.auth_json && typeof rec.auth_json === 'object' && !Array.isArray(rec.auth_json)
-        ? (rec.auth_json as Record<string, unknown>)
-        : rec
-  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) {
-    throw new Error(t('onboard.copilotErrors.jsonObject'))
-  }
-  const type = String(obj.type ?? '').trim()
-  const oauth_token = String(obj.oauth_token ?? '').trim()
-  const expected_login = String(obj.expected_login ?? '').trim()
-  const expected_plan = String(obj.expected_plan ?? '').trim()
+  const obj = credentialObject(text, 'copilot')
+  const type = credentialString(obj.type)
+  const oauth_token = credentialString(obj.oauth_token)
+  const expected_login = credentialString(obj.expected_login)
+  const expected_plan = credentialString(obj.expected_plan)
   const missing: string[] = []
   if (!type) missing.push('type')
   if (!oauth_token) missing.push('oauth_token')
   if (!expected_login) missing.push('expected_login')
   if (!expected_plan) missing.push('expected_plan')
+  if (missing.length === 4) throw new Error(t('onboard.copilotErrors.unrecognized'))
   if (missing.length) {
     throw new Error(t('onboard.copilotErrors.missingFields', { fields: missing.join(', ') }))
   }

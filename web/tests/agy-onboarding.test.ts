@@ -217,3 +217,41 @@ test('AGY one-click requires proxy even for US; manual RT on US submits without 
   expect(submitted.password).toBeUndefined()
   expect(submitted.auth_json).toEqual({ refresh_token: '1//real-rt' })
 })
+
+test.each(['paste', 'file', 'data', 'wrapped string'])('AGY manual full credentials via %s', async (source) => {
+  const wrapper = mountDialog([])
+  await flushPromises()
+  await wrapper.get('[data-vendor-radio="agy"]').trigger('click')
+  await wrapper.get('[data-agy-mode="manual"]').trigger('click')
+  const auth = {
+    token: {
+      access_token: 'test-access',
+      token_type: 'Bearer',
+      refresh_token: 'test_-refresh',
+      expiry: '2026-12-12T18:51:37.764653897+08:00',
+    },
+    auth_method: 'consumer',
+    unified: true,
+    id_token_email: 'demo@example.com',
+  }
+  const text = JSON.stringify(
+    source === 'data'
+      ? { data: auth }
+      : source === 'wrapped string'
+        ? { data: { auth_json: JSON.stringify(auth) } }
+        : auth,
+  )
+  if (source === 'file') {
+    const picker = wrapper.get('[data-agy-file-input]')
+    Object.defineProperty(picker.element, 'files', { value: [new File([text], 'auth.json')] })
+    await picker.trigger('change')
+  } else {
+    await wrapper.get('[data-agy-manual-input]').setValue(text)
+    await wrapper.get('[data-agy-manual-parse]').trigger('click')
+  }
+  await flushPromises()
+  expect(wrapper.find('[data-agy-manual-done]').exists()).toBe(true)
+  await wrapper.get('[data-next]').trigger('click')
+  await flushPromises()
+  expect((wrapper.get('#field-account input').element as HTMLInputElement).value).toBe(auth.id_token_email)
+})

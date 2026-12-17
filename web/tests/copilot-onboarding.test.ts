@@ -416,3 +416,22 @@ test.each(['manual', 'restart'])('Copilot clears the authorization when switchin
   expect(wrapper.find('[data-next]').attributes('disabled')).toBeDefined()
   expect(wrapper.find('[data-copilot-oauth-done]').exists()).toBe(false)
 })
+
+test.each(['paste', 'file'])('Copilot manual import reads nested JSON via %s', async (source) => {
+  const wrapper = mountDialog([])
+  await flushPromises()
+  await wrapper.get('[data-vendor-radio="copilot"]').trigger('click')
+  await wrapper.get('[data-copilot-mode="manual"]').trigger('click')
+  const auth = { type: 'github_oauth', oauth_token: 'test', expected_login: 'demo-hash', expected_plan: 'business' }
+  const text = JSON.stringify({ data: { auth_json: JSON.stringify(auth) } })
+  if (source === 'file') {
+    const picker = wrapper.get('[data-copilot-file-input]')
+    Object.defineProperty(picker.element, 'files', { value: [new File([text], 'auth.json')] })
+    await picker.trigger('change')
+  } else {
+    await wrapper.get('[data-copilot-manual-input]').setValue(text)
+    await wrapper.get('[data-copilot-manual-parse]').trigger('click')
+  }
+  await flushPromises()
+  expect(wrapper.find('[data-copilot-manual-done]').exists()).toBe(true)
+})
