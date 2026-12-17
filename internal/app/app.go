@@ -455,6 +455,15 @@ func accountAbnormalPredicate() string {
 // of accountListBase. Keys match the frontend filter keys one to one.
 func accountListFilter(w http.ResponseWriter, q url.Values) (listFilter, bool) {
 	var f listFilter
+	switch v := strings.ToLower(strings.TrimSpace(q.Get("vendor"))); v {
+	case "":
+	case "claude", "agy", "copilot":
+		f.where = append(f.where, "lower(t.vendor)=?")
+		f.args = append(f.args, v)
+	default:
+		writeError(w, nil, queryInvalid("vendor", "厂商类型筛选值无效"))
+		return f, false
+	}
 	if v := strings.TrimSpace(q.Get("onboarding_state")); v != "" {
 		if !accountOnboardingStates[v] {
 			writeError(w, nil, queryInvalid("onboarding_state", "上号状态筛选值无效"))
@@ -559,7 +568,7 @@ func accountListFilterSansStatus(w http.ResponseWriter, q url.Values) (listFilte
 func (a *App) accountStatusTabCounts(ctx context.Context, f listFilter) (map[string]int, error) {
 	pred := accountAbnormalPredicate()
 	sql := `SELECT
-		COALESCE(SUM(CASE WHEN NOT (` + pred + `) THEN 1 ELSE 0 END),0),
+		COUNT(*),
 		COALESCE(SUM(CASE WHEN NOT (` + pred + `) AND lower(t.platform_status)='using' THEN 1 ELSE 0 END),0),
 		COALESCE(SUM(CASE WHEN NOT (` + pred + `) AND lower(t.platform_status)='offline' THEN 1 ELSE 0 END),0),
 		COALESCE(SUM(CASE WHEN lower(t.platform_status) IN ('ban','banned') THEN 1 ELSE 0 END),0),
@@ -650,13 +659,12 @@ func (a *App) listAccounts(w http.ResponseWriter, r *http.Request) {
 		}
 		limit, offset = size, (page-1)*size
 	}
-	// Default: platform ID high→low (numeric). Empty IDs sink to the end so
-	// paging stays stable across pages for the same sort.
-	order := `(t.platform_account_id='') ASC, CAST(t.platform_account_id AS INTEGER) DESC, t.created_at DESC, t.rid DESC`
+	// Default: newest created first (rid breaks ties within the same timestamp).
+	order := `t.created_at DESC, t.rid DESC`
 	switch strings.TrimSpace(r.URL.Query().Get("sort")) {
-	case "", "platform_id_desc":
-	case "created_desc":
-		order = `t.created_at DESC,t.rid DESC`
+	case "", "created_desc":
+	case "platform_id_desc":
+		order = `(t.platform_account_id='') ASC, CAST(t.platform_account_id AS INTEGER) DESC, t.created_at DESC, t.rid DESC`
 	case "five_hour_desc":
 		order = `t.five_hour_used DESC NULLS LAST,t.created_at DESC,t.rid DESC`
 	default:

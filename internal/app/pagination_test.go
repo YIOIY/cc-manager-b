@@ -145,8 +145,8 @@ func TestAccountsSupportServerSidePagingAndFilters(t *testing.T) {
 	if p.Data.Pagination.Total != normalTotal {
 		t.Fatalf("abnormal=0 total=%d want %d", p.Data.Pagination.Total, normalTotal)
 	}
-	if p.Data.TabCounts["all"] != normalTotal || p.Data.TabCounts["abnormal"] != allTotal-normalTotal {
-		t.Fatalf("tab_counts=%v want all=%d abnormal=%d", p.Data.TabCounts, normalTotal, allTotal-normalTotal)
+	if p.Data.TabCounts["all"] != allTotal || p.Data.TabCounts["abnormal"] != allTotal-normalTotal {
+		t.Fatalf("tab_counts=%v want all=%d abnormal=%d", p.Data.TabCounts, allTotal, allTotal-normalTotal)
 	}
 	for _, item := range p.Data.Items {
 		if id, _ := item["id"].(string); id == "acc-b" || id == "acc-d" {
@@ -236,9 +236,62 @@ func TestAccountsSupportServerSidePagingAndFilters(t *testing.T) {
 			}
 		}
 	}
-	for _, bad := range []string{"archived=maybe", "proxy=x", "onboarding_state=nope", "abnormal=maybe"} {
+	for _, bad := range []string{"archived=maybe", "proxy=x", "onboarding_state=nope", "abnormal=maybe", "vendor=nope"} {
 		if res := c.do(http.MethodGet, "/api/v1/accounts?"+bad, ""); res.StatusCode != http.StatusUnprocessableEntity {
 			t.Fatalf("%s status=%d", bad, res.StatusCode)
+		}
+	}
+}
+
+func TestAccountsFilterByVendor(t *testing.T) {
+	t.Setenv("CC_MANAGER_ADMIN_PASSWORD", "correct-horse-battery")
+	a, err := newApp(t.TempDir()+"/vendor.db", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	seed := []struct {
+		id, email, vendor, plan string
+	}{
+		{"acc-ccmax", "cc@example.com", "claude", "claude/cc-max-5x"},
+		{"acc-agy", "agy@example.com", "agy", "agy/pro"},
+		{"acc-copilot", "cop@example.com", "copilot", "copilot/pro"},
+	}
+	stamp := now()
+	for _, s := range seed {
+		if _, err := a.DB.Exec(`INSERT INTO accounts(id,account,vendor,plan,archived,created_at,updated_at) VALUES(?,?,?,?,0,?,?)`,
+			s.id, s.email, s.vendor, s.plan, stamp, stamp); err != nil {
+			t.Fatalf("seed %s: %v", s.id, err)
+		}
+	}
+	c := newTestClient(t, a)
+	c.login("correct-horse-battery")
+
+	type paged struct {
+		Data struct {
+			Items      []map[string]any `json:"items"`
+			Pagination struct{ Page, PageSize, Total int }
+			TabCounts  map[string]int `json:"tab_counts"`
+		}
+	}
+	var all paged
+	_ = jsonDecode(c.do(http.MethodGet, "/api/v1/accounts?page=1&page_size=20", ""), &all)
+	if all.Data.Pagination.Total != 3 || all.Data.TabCounts["all"] != 3 {
+		t.Fatalf("default all=%+v tab_counts=%v want 3", all.Data.Pagination, all.Data.TabCounts)
+	}
+	for query, wantID := range map[string]string{
+		"vendor=claude":  "acc-ccmax",
+		"vendor=agy":     "acc-agy",
+		"vendor=copilot": "acc-copilot",
+		"vendor=AGY":     "acc-agy",
+	} {
+		var res paged
+		_ = jsonDecode(c.do(http.MethodGet, "/api/v1/accounts?page=1&page_size=20&"+query, ""), &res)
+		if res.Data.Pagination.Total != 1 || len(res.Data.Items) != 1 || res.Data.Items[0]["id"] != wantID {
+			t.Fatalf("%s got items=%v total=%d want %s", query, res.Data.Items, res.Data.Pagination.Total, wantID)
+		}
+		if res.Data.TabCounts["all"] != 1 {
+			t.Fatalf("%s tab_counts=%v want all=1", query, res.Data.TabCounts)
 		}
 	}
 }

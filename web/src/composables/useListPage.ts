@@ -117,10 +117,10 @@ export function useListPage<T extends ListRow = ListRow>(
 
   function statusTabParams(params: URLSearchParams) {
     if (!statusTabs.value) return
-    // 全部 / 使用中 / 已下线 hide abnormal rows; 已封禁 shows every ban/banned row;
-    // 异常 is abnormal-only.
+    // 全部 shows every row (including abnormal); 使用中 / 已下线 hide abnormal rows;
+    // 已封禁 shows every ban/banned row; 异常 is abnormal-only.
     if (statusTab.value === 'abnormal') params.set('abnormal', '1')
-    else if (statusTab.value !== 'ban') params.set('abnormal', '0')
+    else if (statusTab.value === 'using' || statusTab.value === 'offline') params.set('abnormal', '0')
     if (statusTab.value === 'using') params.set('platform_status', 'using')
     else if (statusTab.value === 'offline') params.set('platform_status', 'offline')
     else if (statusTab.value === 'ban') params.set('platform_status', 'ban,banned')

@@ -28,7 +28,7 @@ export interface ListConfig {
   endpoint: string
   /** paginate and filter on the server; filter keys map 1:1 to query params */
   serverPaged?: boolean
-  /** accounts list: status tabs; 全部 excludes abnormal */
+  /** accounts list: status tabs; 全部 includes every row (including abnormal) */
   statusTabs?: boolean
   /** i18n key under list.configs.{listKey}.description */
   description: string
@@ -124,6 +124,17 @@ export const listConfigs: Record<string, ListConfig> = {
         type: 'select',
         adminOnly: true,
         options: [{ label: 'common.unassigned', value: 'unassigned' }],
+      },
+      {
+        key: 'vendor',
+        label: 'list.filters.vendor',
+        field: 'vendor',
+        type: 'select',
+        options: [
+          { label: 'list.filters.vendorClaude', value: 'claude' },
+          { label: 'list.filters.vendorAgy', value: 'agy' },
+          { label: 'list.filters.vendorCopilot', value: 'copilot' },
+        ],
       },
       {
         key: 'onboarding_state',

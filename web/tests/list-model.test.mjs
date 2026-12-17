@@ -70,8 +70,24 @@ test('empty conditions are ignored and missing values never match a set filter',
   assert.deepEqual(filterRows(rows, accounts, '', { platform_status: 'on' }), [])
 })
 
-test('accounts list exposes status tabs and platform status select', () => {
+test('accounts list exposes status tabs, vendor select and platform status select', () => {
   assert.equal(accounts.statusTabs, true)
+  const vendor = accounts.filters.find((f) => f.key === 'vendor')
+  assert.equal(vendor?.type, 'select')
+  assert.deepEqual(
+    vendor?.options?.map((o) => o.value),
+    ['claude', 'agy', 'copilot'],
+  )
+  const vendorRows = [
+    { id: 'c1', vendor: 'claude' },
+    { id: 'a1', vendor: 'agy' },
+    { id: 'p1', vendor: 'copilot' },
+  ]
+  assert.equal(filterRows(vendorRows, accounts, '', {}).length, 3)
+  assert.deepEqual(
+    filterRows(vendorRows, accounts, '', { vendor: 'agy' }).map((r) => r.id),
+    ['a1'],
+  )
   const status = accounts.filters.find((f) => f.key === 'platform_status')
   assert.equal(status?.type, 'select')
   assert.ok(status?.options?.some((o) => o.value === 'login_failed'))

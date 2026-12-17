@@ -483,6 +483,10 @@ export default {
     },
     filters: {
       owner: 'Owner',
+      vendor: 'Vendor',
+      vendorClaude: 'CCMAX',
+      vendorAgy: 'AGY',
+      vendorCopilot: 'Copilot',
       onboardingState: 'Onboard status',
       plan: 'Plan',
       fiveHour: '5-hour window',

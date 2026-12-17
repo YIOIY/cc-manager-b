@@ -480,6 +480,10 @@ export default {
     },
     filters: {
       owner: '所属人',
+      vendor: '厂商类型',
+      vendorClaude: 'CCMAX',
+      vendorAgy: 'AGY',
+      vendorCopilot: 'Copilot',
       onboardingState: '上号状态',
       plan: '账号套餐',
       fiveHour: '5 小时窗口',

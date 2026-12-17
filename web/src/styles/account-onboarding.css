@@ -554,25 +554,31 @@
   padding: 3px;
   margin-bottom: 12px;
   border-radius: 8px;
-  background: var(--surface-soft, #f3f5f8);
-  border: 1px solid var(--line-soft, #e5e9ef);
+  background: #eef2f7;
+  border: 1px solid #d5dde8;
 }
 .copilot-mode-tab {
   border: 0;
   background: transparent;
-  color: var(--muted-strong, #556171);
-  padding: 6px 12px;
+  color: #4b5563;
+  padding: 6px 14px;
   border-radius: 6px;
-  font: 500 12.5px/1.2 inherit;
+  font: 500 13px/1.25 inherit;
   cursor: pointer;
   transition:
     background 0.15s ease,
-    color 0.15s ease;
+    color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+.copilot-mode-tab:hover:not(.is-active):not(:disabled) {
+  background: rgba(15, 23, 42, 0.06);
+  color: #111827;
 }
 .copilot-mode-tab.is-active {
-  background: #fff;
-  color: var(--accent-deep, #004fb3);
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+  background: var(--accent, #0077fa);
+  color: #fff;
+  font-weight: 600;
+  box-shadow: 0 1px 3px rgba(0, 119, 250, 0.28);
 }
 .copilot-mode-tab:disabled {
   opacity: 0.55;

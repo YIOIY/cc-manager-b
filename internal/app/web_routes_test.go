@@ -109,10 +109,15 @@ func TestAccountListExposesPlatformBlock(t *testing.T) {
 	if len(list.Data.Items) != 3 || list.Data.Items[0].Account != "hot@example.test" || list.Data.Items[1].Account != "one@example.test" {
 		t.Fatalf("sort order=%v", []string{list.Data.Items[0].Account, list.Data.Items[1].Account, list.Data.Items[2].Account})
 	}
-	// Default sort is platform ID high→low (aid prefers over upstream id).
-	_ = jsonDecode(admin.do(http.MethodGet, "/api/v1/accounts?page=1&page_size=20", ""), &list)
+	// Explicit platform_id_desc sort is platform ID high→low (aid prefers over upstream id).
+	_ = jsonDecode(admin.do(http.MethodGet, "/api/v1/accounts?page=1&page_size=20&sort=platform_id_desc", ""), &list)
 	if len(list.Data.Items) != 3 || list.Data.Items[0].Account != "one@example.test" || list.Data.Items[1].Account != "hot@example.test" || list.Data.Items[2].Account != "banned@example.test" {
 		t.Fatalf("platform_id_desc order=%v", []string{list.Data.Items[0].Account, list.Data.Items[1].Account, list.Data.Items[2].Account})
+	}
+	// Default sort is newest created_at first (2026-11-11 > 2026-11-10 > 2026-11-05).
+	_ = jsonDecode(admin.do(http.MethodGet, "/api/v1/accounts?page=1&page_size=20", ""), &list)
+	if len(list.Data.Items) != 3 || list.Data.Items[0].Account != "one@example.test" || list.Data.Items[1].Account != "hot@example.test" || list.Data.Items[2].Account != "banned@example.test" {
+		t.Fatalf("default created_desc order=%v", []string{list.Data.Items[0].Account, list.Data.Items[1].Account, list.Data.Items[2].Account})
 	}
 	assertEnvelope(t, admin.do(http.MethodGet, "/api/v1/accounts?page=1&page_size=20&five_hour_min=abc", ""), http.StatusUnprocessableEntity, "QUERY_INVALID")
 	// Detail carries the same block.
@@ -126,11 +131,19 @@ func TestAccountListExposesPlatformBlock(t *testing.T) {
 	if p := decodePlatform(t, detail.Data.Platform); p == nil || p["status"] != "using" || p["upstream_id"] != "428802" {
 		t.Fatalf("detail platform=%v", p)
 	}
-	// An account the platform never saw has no block.
+	// An account the platform never saw has no block, and sorts first by default (newest created_at).
 	insertLocalAccount(t, a, "acc-local", "local@example.test")
 	_ = jsonDecode(admin.do(http.MethodGet, "/api/v1/accounts/acc-local", ""), &detail)
 	if p := decodePlatform(t, detail.Data.Platform); p != nil {
 		t.Fatalf("unlinked account platform=%v", p)
+	}
+	_ = jsonDecode(admin.do(http.MethodGet, "/api/v1/accounts?page=1&page_size=20", ""), &list)
+	if len(list.Data.Items) != 4 || list.Data.Items[0].Account != "local@example.test" {
+		t.Fatalf("newest local account should sort first by default, got %+v", list.Data.Items)
+	}
+	_ = jsonDecode(admin.do(http.MethodGet, "/api/v1/accounts?page=1&page_size=20&sort=platform_id_desc", ""), &list)
+	if len(list.Data.Items) != 4 || list.Data.Items[3].Account != "local@example.test" {
+		t.Fatalf("unlinked account should sort last under platform_id_desc, got %+v", list.Data.Items)
 	}
 }
 
