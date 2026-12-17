@@ -15,7 +15,7 @@ func TestImportPreviewCommit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer a.Close()
+	defer a.DB.Close()
 	s := httptest.NewServer(a.Handler())
 	defer s.Close()
 	client := s.Client()
@@ -44,7 +44,7 @@ func TestImportKeepsOptionalMetadataAndRejectsSecrets(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer a.Close()
+	defer a.DB.Close()
 	content := `[{"account":"draft@example.com","plan":"claude/cc-max-20x","payment_method":"paypal","register_device":"Mac","balance":72,"recharge_time":"2026-11-04","warranty_period":7,"tags":["速刷coding"],"remark":"local draft"},{"account":"secret@example.com","password":"must-not-store"}]`
 	requestBody, _ := json.Marshal(map[string]any{"format": "accounts", "content": content})
 	preview := httptest.NewRecorder()

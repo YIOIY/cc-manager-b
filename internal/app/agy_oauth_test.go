@@ -297,3 +297,101 @@ func TestClaudeExchangeRejectsAgySession(t *testing.T) {
 		t.Fatalf("oauth store stuck after cross-provider reject: %d", again.StatusCode)
 	}
 }
+
+func TestAgyManualAuthUSNoProxyAndNonUSRequiresProxy(t *testing.T) {
+	a, _, admin := routesFixture(t)
+	requests := make(chan map[string]any, 2)
+	remote := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/supplier-account/api/openapi/agy/accounts" {
+			http.NotFound(w, r)
+			return
+		}
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		requests <- body
+		_, _ = io.WriteString(w, `{"id":54321,"alias":"agy-manual","msg":"ok"}`)
+	}))
+	t.Cleanup(remote.Close)
+	if _, err := a.DB.Exec(`UPDATE platform_connections SET base_url=? WHERE id='conn'`, remote.URL); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. One-click OAuth still requires proxy_id even for US.
+	startNoProxy := admin.do(http.MethodPost, "/api/v1/agy-oauth/sessions", `{}`)
+	startNoProxy.Body.Close()
+	if startNoProxy.StatusCode != 422 {
+		t.Fatalf("one-click AGY without proxy should fail 422, got %d", startNoProxy.StatusCode)
+	}
+
+	// 2. Manual RT shorthand on US without proxy_id succeeds and omits top-level proxy_url.
+	rtPayload := map[string]any{
+		"vendor":                 "agy",
+		"account":                "agy-rt-us@example.test",
+		"plan":                   "agy/pro",
+		"register_location":      "US",
+		"register_time":          "2026-01-01",
+		"plan_start_time":        "2026-01-01",
+		"plan_end_time":          "2026-02-01",
+		"platform_connection_id": "conn",
+		"auth_json": map[string]any{
+			"refresh_token": "1//manual-rt",
+			"proxy_url":     "http://must-be-stripped:8080",
+		},
+	}
+	raw, _ := json.Marshal(rtPayload)
+	res := admin.do(http.MethodPost, "/api/v1/accounts/onboard", string(raw))
+	body, _ := io.ReadAll(res.Body)
+	res.Body.Close()
+	if res.StatusCode != 202 {
+		t.Fatalf("US manual AGY RT onboard status=%d body=%s", res.StatusCode, body)
+	}
+	a.runOne(context.Background())
+	select {
+	case got := <-requests:
+		if _, hasProxy := got["proxy_url"]; hasProxy {
+			t.Fatalf("US manual AGY without proxy should omit proxy_url: %+v", got)
+		}
+		auth, _ := got["auth_json"].(map[string]any)
+		if auth["refresh_token"] != "1//manual-rt" {
+			t.Fatalf("unexpected auth_json: %+v", auth)
+		}
+		if _, hasInnerProxy := auth["proxy_url"]; hasInnerProxy {
+			t.Fatalf("proxy_url must be stripped from auth_json: %+v", auth)
+		}
+	default:
+		t.Fatal("expected AGY supplier submission for US manual RT")
+	}
+
+	// 3. Manual full CLI JSON on non-US (JP) without proxy_id is rejected with 422.
+	jpPayload := map[string]any{
+		"vendor":                 "agy",
+		"account":                "agy-jp@example.test",
+		"plan":                   "agy/ultra-5x",
+		"register_location":      "JP",
+		"register_time":          "2026-01-01",
+		"plan_start_time":        "2026-01-01",
+		"plan_end_time":          "2026-02-01",
+		"platform_connection_id": "conn",
+		"auth_json": map[string]any{
+			"auth_method":    "consumer",
+			"id_token_email": "agy-jp@example.test",
+			"token": map[string]any{
+				"access_token":  "at",
+				"token_type":    "Bearer",
+				"refresh_token": "rt",
+				"expiry":        "2026-12-16T09:00:00Z",
+			},
+		},
+	}
+	jpRaw, _ := json.Marshal(jpPayload)
+	jpRes := admin.do(http.MethodPost, "/api/v1/accounts/onboard", string(jpRaw))
+	jpBody, _ := io.ReadAll(jpRes.Body)
+	jpRes.Body.Close()
+	if jpRes.StatusCode != 422 || !strings.Contains(string(jpBody), "proxy_id") {
+		t.Fatalf("non-US manual AGY without proxy should fail 422 proxy_id, got %d %s", jpRes.StatusCode, jpBody)
+	}
+}

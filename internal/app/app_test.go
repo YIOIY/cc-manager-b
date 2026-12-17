@@ -16,7 +16,7 @@ func TestLocalAccountAndProxyFlow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer a.Close()
+	defer a.DB.Close()
 	s := httptest.NewServer(a.Handler())
 	defer s.Close()
 	jar, _ := cookiejar.New(nil)

@@ -527,3 +527,308 @@
     grid-column: auto;
   }
 }
+
+/* Copilot vendor entry, OAuth panel & guide dialog */
+.account-wizard .vendor-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  width: 100%;
+}
+.account-wizard .copilot-guide-entry-row {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 10px;
+}
+.account-wizard .copilot-guide-entry-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 500;
+}
+.copilot-mode-switch {
+  display: inline-flex;
+  gap: 4px;
+  padding: 3px;
+  margin-bottom: 12px;
+  border-radius: 8px;
+  background: var(--surface-soft, #f3f5f8);
+  border: 1px solid var(--line-soft, #e5e9ef);
+}
+.copilot-mode-tab {
+  border: 0;
+  background: transparent;
+  color: var(--muted-strong, #556171);
+  padding: 6px 12px;
+  border-radius: 6px;
+  font: 500 12.5px/1.2 inherit;
+  cursor: pointer;
+  transition:
+    background 0.15s ease,
+    color 0.15s ease;
+}
+.copilot-mode-tab.is-active {
+  background: #fff;
+  color: var(--accent-deep, #004fb3);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+}
+.copilot-mode-tab:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.copilot-proxy-notice {
+  margin: 8px 0 12px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #fff8eb;
+  border: 1px solid #f4ddb2;
+  color: #8a5600;
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+.copilot-proxy-notice p {
+  margin: 0 0 8px;
+}
+.copilot-proxy-notice-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.copilot-start-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.copilot-start-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.copilot-start-row .el-input {
+  flex: 1;
+}
+.copilot-device-card {
+  margin-top: 10px;
+  padding: 14px;
+  border-radius: 10px;
+  border: 1px solid var(--line-soft, #e5e9ef);
+  background: var(--surface-soft, #f8fafc);
+}
+.copilot-device-label {
+  display: block;
+  font-size: 12px;
+  color: var(--muted, #718096);
+  margin-bottom: 6px;
+}
+.copilot-device-code-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.copilot-device-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 22px;
+  letter-spacing: 0.12em;
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: #fff;
+  border: 1px solid #d5e1ef;
+  color: var(--ink, #1c2430);
+}
+.copilot-device-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 12px;
+}
+.copilot-polling-status {
+  margin: 10px 0 0;
+  font-size: 12px;
+  color: var(--muted-strong, #556171);
+}
+.copilot-manual-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.copilot-manual-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.copilot-file-input {
+  display: none;
+}
+.copilot-download-inline,
+.copilot-download-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--accent, #0077fa);
+  text-decoration: none;
+}
+.copilot-download-inline:hover,
+.copilot-download-btn:hover {
+  text-decoration: underline;
+}
+.copilot-download-btn {
+  padding: 6px 12px;
+  border-radius: 6px;
+  background: var(--tint-50, #edf5ff);
+  border: 1px solid #cde2ff;
+}
+.copilot-manual-actions {
+  display: flex;
+  justify-content: flex-start;
+}
+
+.copilot-guide-dialog .copilot-guide-subtitle {
+  margin: 0 0 14px;
+  font-size: 13px;
+  color: var(--muted-strong, #556171);
+  line-height: 1.55;
+}
+.copilot-guide-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-height: 66vh;
+  overflow: auto;
+  padding-right: 4px;
+}
+.copilot-guide-section h3 {
+  margin: 0 0 8px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink, #1c2430);
+}
+.copilot-guide-list {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--ink-soft, #344054);
+}
+.copilot-guide-modes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 12px;
+}
+.copilot-guide-mode-card {
+  padding: 12px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--line-soft, #e5e9ef);
+  background: var(--surface-soft, #f8fafc);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+.copilot-guide-mode-card strong {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 13px;
+  color: var(--ink, #1c2430);
+}
+.copilot-guide-mode-card p {
+  margin: 0 0 8px;
+}
+.copilot-guide-script-actions {
+  margin-bottom: 8px;
+}
+.copilot-guide-cmd {
+  margin-bottom: 8px;
+}
+.copilot-guide-cmd-label {
+  display: block;
+  font-size: 11.5px;
+  color: var(--muted, #718096);
+  margin-bottom: 4px;
+}
+.copilot-guide-cmd-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: #fff;
+  border: 1px solid var(--line-soft, #e5e9ef);
+}
+.copilot-guide-cmd-row code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  word-break: break-all;
+}
+.copilot-guide-code {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #f4f6f9;
+  border: 1px solid #e5e9ef;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  line-height: 1.55;
+  overflow-x: auto;
+  white-space: pre-wrap;
+}
+.copilot-guide-warn {
+  margin: 8px 0 0;
+  padding: 7px 10px;
+  border-radius: 6px;
+  background: #fff7e6;
+  border: 1px solid #f5d89e;
+  color: #8a5600;
+  font-size: 12.5px;
+}
+.copilot-guide-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+.copilot-guide-table th,
+.copilot-guide-table td {
+  padding: 8px 10px;
+  border: 1px solid #e5e9ef;
+  text-align: left;
+  vertical-align: top;
+  line-height: 1.5;
+}
+.copilot-guide-table th {
+  background: #f5f7fa;
+  font-weight: 600;
+  color: var(--ink-soft, #344054);
+}
+.copilot-guide-feedback-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.copilot-guide-feedback-head h3 {
+  margin: 0;
+}
+.agy-guide-mode-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.agy-guide-lead {
+  margin: 0 0 8px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--ink-soft, #344054);
+}
+.agy-guide-json {
+  margin-top: 8px;
+}

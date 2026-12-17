@@ -3,13 +3,7 @@
     <summary>
       <span class="account-optional-icon"><Plus :size="15" /></span
       ><strong>{{ t('components.accountOptional.title') }}</strong
-      ><span>{{
-        isCopilot
-          ? t('components.accountOptional.copilotSub')
-          : isAgy
-            ? t('components.accountOptional.agySub')
-            : t('components.accountOptional.sub')
-      }}</span
+      ><span>{{ isAgy ? t('components.accountOptional.agySub') : t('components.accountOptional.sub') }}</span
       ><ChevronDown :size="16" />
     </summary>
     <div class="account-optional-body">

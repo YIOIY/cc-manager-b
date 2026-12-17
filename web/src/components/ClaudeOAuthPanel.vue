@@ -1,18 +1,5 @@
 <template>
   <div class="claude-oauth-panel">
-    <div v-if="!compact" class="oauth-intro">
-      <span class="oauth-mark"><KeyRound :size="20" /></span>
-      <div>
-        <strong>{{ t('components.claudeOAuth.connectTitle') }}</strong>
-        <p>
-          {{
-            reauthorizing || accountId || savedAccountId
-              ? t('components.claudeOAuth.reauthHint')
-              : t('components.claudeOAuth.freshHint')
-          }}
-        </p>
-      </div>
-    </div>
     <ol v-if="pending" class="oauth-steps">
       <li>{{ t('components.claudeOAuth.stepGenerate') }}</li>
       <li>{{ t('components.claudeOAuth.stepLogin') }}</li>
@@ -125,7 +112,7 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 const { t } = useI18n()
-import { CheckCircle2, Copy, ExternalLink, KeyRound } from 'lucide-vue-next'
+import { CheckCircle2, Copy, ExternalLink } from 'lucide-vue-next'
 import { api, ApiError, errorMessage } from '../api'
 import { useSession } from '../composables/useSession'
 import type { OAuthResult, OAuthSummary } from '../model/account-form'
@@ -234,8 +221,6 @@ function retryWait(e: unknown) {
   return retryAfter.value
 }
 
-/** Authorized and idle: show the compact card instead of the walkthrough. */
-const compact = computed(() => !!props.summary && !pending.value)
 /** The server already holds tokens for this session (profile stage or a
  * finished exchange whose response was lost), so it can be resumed without
  * pasting the one-time code again. */

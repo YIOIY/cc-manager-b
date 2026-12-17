@@ -157,8 +157,6 @@ export interface SubmissionJob {
   updated_at: string
 }
 
-export type AccountVendor = 'claude' | 'agy' | 'copilot'
-
 export interface Account {
   id: string
   account: string
@@ -190,8 +188,8 @@ export interface Account {
   /** Snapshot from the supplier web console; null when the platform never listed the linked delivery. */
   platform?: PlatformInfo | null
   onboarding_state: OnboardingState
-  /** Account vendor (claude, agy, or copilot); defaults to claude for legacy rows. */
-  vendor?: AccountVendor
+  /** Claude vs AGY vs Copilot vendor; defaults to claude for legacy rows. */
+  vendor?: 'claude' | 'agy' | 'copilot'
   credentials_configured?: boolean
   password_configured?: boolean
   submission_job?: SubmissionJob

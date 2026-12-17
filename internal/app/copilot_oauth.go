@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -10,9 +9,13 @@ import (
 	"strings"
 	"time"
 
-	"cc-manager/internal/claudeoauth"
 	"cc-manager/internal/copilotoauth"
 	"cc-manager/internal/errs"
+)
+
+var (
+	copilotStartDeviceFlow = copilotoauth.StartDeviceFlow
+	copilotPollDeviceToken = copilotoauth.PollDeviceToken
 )
 
 func (a *App) copilotOAuthStart(w http.ResponseWriter, r *http.Request) {
@@ -23,16 +26,20 @@ func (a *App) copilotOAuthStart(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		ProxyID   string `json:"proxy_id"`
 		AccountID string `json:"account_id"`
-		Email     string `json:"email"`
+		Account   string `json:"account"`
 		Refresh   bool   `json:"refresh"`
 	}
 	if !decodeJSON(w, r, &in, 8192) {
 		return
 	}
-	if strings.TrimSpace(in.ProxyID) == "" {
-		fail(w, 422, "VALIDATION_FAILED", "Copilot 授权必须选择代理池条目")
+	proxyID := strings.TrimSpace(in.ProxyID)
+	if proxyID == "" {
+		fail(w, 422, "VALIDATION_FAILED", "Copilot 代理一键授权必须选择代理池条目；美区若无需代理请改用手动填写 auth_json")
 		return
 	}
+	accountID := strings.TrimSpace(in.AccountID)
+	account := strings.TrimSpace(in.Account)
+
 	owner := oauthOwner(r)
 	ctx, cancel := context.WithTimeout(r.Context(), oauthGateWait+oauthReachTimeout)
 	defer cancel()
@@ -42,14 +49,41 @@ func (a *App) copilotOAuthStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer unlockOwner()
+
+	if accountID != "" {
+		if !a.requireMutable(w, r, "accounts", accountID, "账号不存在") {
+			return
+		}
+		var storedAccount, vendor string
+		if err = a.DB.QueryRowContext(ctx, `SELECT account,COALESCE(vendor,'claude') FROM accounts WHERE id=?`, accountID).Scan(&storedAccount, &vendor); err != nil {
+			writeError(w, r, storageError(err, "账号读取失败"))
+			return
+		}
+		if oauthProviderKey(vendor) != "copilot" {
+			fail(w, 409, "OAUTH_SESSION_CONFLICT", "该账号不是 Copilot 厂商账号")
+			return
+		}
+		// The delivery account may be an email or differ from the GitHub login.
+		account = strings.TrimSpace(storedAccount)
+		if saved, err := a.loadCredential(accountID); err == nil {
+			if login := str(saved, "expected_login"); copilotoauth.ValidGitHubUsername(login) {
+				account = login
+			}
+		}
+	}
+	if !copilotoauth.ValidGitHubUsername(account) {
+		fail(w, 422, "VALIDATION_FAILED", "请填写正确的 GitHub 用户名（仅支持字母、数字和连字符，不填邮箱或昵称）")
+		return
+	}
+
 	a.oauth.sweep(time.Now())
 	a.oauth.mu.Lock()
-	previousID, previous := selectPreviousPending(a.oauth.items, owner, "copilot", in.ProxyID, in.AccountID, in.Email)
+	previousID, previous := selectPreviousPending(a.oauth.items, owner, "copilot", proxyID, accountID, account)
 	a.oauth.mu.Unlock()
 	if previousID != "" && !in.Refresh {
-		if !oauthSameBinding(previous, in.ProxyID, in.AccountID, in.Email) {
+		if !oauthSameBinding(previous, proxyID, accountID, account) {
 			writeError(w, r, errs.New(errs.CodeOauthSessionConflict).
-				WithMessage("当前浏览器已有另一账号或出口的 Copilot 授权会话，请先作废或显式刷新").
+				WithMessage("当前浏览器已有另一账号或出口的 Copilot 授权任务，请先取消或重新获取").
 				WithDetail("oauth_session_id", previousID).WithDetail("proxy_id", previous.proxyID).
 				WithDetail("account_id", previous.accountID).WithDetail("stage", oauthPendingStage(previous)))
 			return
@@ -67,25 +101,14 @@ func (a *App) copilotOAuthStart(w http.ResponseWriter, r *http.Request) {
 		a.writeOAuthBusy(w, r, oauthBusySessionInFlight)
 		return
 	}
+
 	p := oauthPending{
-		owner: owner, expires: time.Now().Add(oauthSessionTTL), provider: "copilot",
-		proxyID: strings.TrimSpace(in.ProxyID), accountID: strings.TrimSpace(in.AccountID),
-		email: strings.ToLower(strings.TrimSpace(in.Email)),
-	}
-	if p.accountID != "" {
-		if !a.requireMutable(w, r, "accounts", p.accountID, "账号不存在") {
-			return
-		}
-		var vendor string
-		if err = a.DB.QueryRowContext(ctx, `SELECT account,COALESCE(vendor,'claude') FROM accounts WHERE id=?`, p.accountID).Scan(&p.email, &vendor); err != nil {
-			writeError(w, r, storageError(err, "账号读取失败"))
-			return
-		}
-		if oauthProviderKey(vendor) != "copilot" {
-			fail(w, 409, "OAUTH_SESSION_CONFLICT", "该账号不是 Copilot 厂商账号")
-			return
-		}
-		p.email = strings.ToLower(strings.TrimSpace(p.email))
+		owner:     owner,
+		expires:   time.Now().Add(15 * time.Minute),
+		provider:  "copilot",
+		proxyID:   proxyID,
+		accountID: accountID,
+		email:     strings.ToLower(account),
 	}
 	if wait := a.oauthRemaining(p); wait > 0 {
 		a.writeOAuthRateLimited(w, r, wait)
@@ -103,6 +126,7 @@ func (a *App) copilotOAuthStart(w http.ResponseWriter, r *http.Request) {
 	if !a.enforceOAuthProxyBinding(w, r, p) {
 		return
 	}
+
 	a.oauth.configMu.Lock()
 	var unlock func()
 	sameLease := previousID != "" && previous.accountID == p.accountID && previous.lease != nil
@@ -126,13 +150,6 @@ func (a *App) copilotOAuthStart(w http.ResponseWriter, r *http.Request) {
 			p.lease.release()
 		}
 	}
-	_, profileErr := a.ensureOAuthProfile(ctx, &p)
-	if profileErr != nil {
-		a.oauth.configMu.Unlock()
-		cleanup()
-		writeError(w, r, storageError(profileErr, "授权指纹读取失败"))
-		return
-	}
 	p.network, err = a.captureOAuthNetwork(p.proxyID, "")
 	if err != nil {
 		a.oauth.configMu.Unlock()
@@ -140,6 +157,7 @@ func (a *App) copilotOAuthStart(w http.ResponseWriter, r *http.Request) {
 		fail(w, 422, "OAUTH_PROXY_INVALID", "代理配置无效，请检查后重试")
 		return
 	}
+
 	id := randomString()
 	p.exchanging = true
 	a.oauth.mu.Lock()
@@ -175,32 +193,11 @@ func (a *App) copilotOAuthStart(w http.ResponseWriter, r *http.Request) {
 	a.oauth.configMu.Unlock()
 	defer a.releaseOAuthPending(id)
 
-	queueStart := time.Now()
-	release, err := a.oauthGate.Load().acquire(ctx, oauthGateWait)
-	a.oauth.stats.observe("queue", 0, time.Since(queueStart), err == nil)
-	if err != nil {
-		a.dropOAuthPending(id)
-		a.writeOAuthBusy(w, r, oauthQueueBusy(ctx, oauthBusyQueueTimeout))
-		return
-	}
-	defer release()
-	if wait := a.oauthRemaining(p); wait > 0 {
-		a.dropOAuthPending(id)
-		a.writeOAuthRateLimited(w, r, wait)
-		return
-	}
-
-	startCtx, stop := context.WithTimeout(ctx, oauthReachTimeout)
+	flowCtx, stop := context.WithTimeout(ctx, 25*time.Second)
 	defer stop()
-	startCtx = a.observeOAuthContext(startCtx, r, p, id)
-	var flow copilotoauth.Pending
-	if a.copilotStartFlow != nil {
-		flow, err = a.copilotStartFlow(startCtx, p.network.client)
-	} else {
-		flow, err = copilotoauth.StartDeviceFlow(startCtx, p.network.client)
-	}
+	flow, err := copilotStartDeviceFlow(flowCtx, p.network.client, account)
 	if err != nil {
-		a.copilotOAuthFailure(w, r, p, id, err)
+		a.copilotOAuthFailure(w, r, p, id, err, false)
 		a.dropOAuthPending(id)
 		return
 	}
@@ -209,12 +206,9 @@ func (a *App) copilotOAuthStart(w http.ResponseWriter, r *http.Request) {
 	current, ok := a.oauth.items[id]
 	if ok {
 		current.copilotFlow = flow
-		if !flow.ExpiresAt.IsZero() && flow.ExpiresAt.Before(current.expires) {
-			current.expires = flow.ExpiresAt
-		}
+		current.expires = flow.ExpiresAt
 		current.exchanging = false
 		a.oauth.items[id] = current
-		p = current
 	}
 	a.oauth.mu.Unlock()
 	if !ok || current.cancelled {
@@ -224,7 +218,103 @@ func (a *App) copilotOAuthStart(w http.ResponseWriter, r *http.Request) {
 	if p.accountID != "" {
 		a.auditFor(r, "account.copilot_oauth.start", "account", p.accountID, "session="+id)
 	}
-	write(w, 201, oauthPendingResponse(id, p))
+	write(w, 201, oauthPendingResponse(id, current))
+}
+
+func (a *App) copilotOAuthPoll(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	a.oauth.sweep(time.Now())
+	a.oauth.mu.Lock()
+	p, ok := a.oauth.items[id]
+	if !ok || p.cancelled || p.owner != oauthOwner(r) || !time.Now().Before(p.expires) || oauthProviderKey(p.provider) != "copilot" {
+		a.oauth.mu.Unlock()
+		fail(w, 404, "OAUTH_SESSION_EXPIRED", "Copilot 设备授权已失效，请重新获取设备码")
+		return
+	}
+	if p.ready && p.copilotTokens != nil {
+		result := *p.copilotTokens
+		a.oauth.mu.Unlock()
+		a.writeCopilotOAuthSummary(w, id, result)
+		return
+	}
+	if p.exchanging || p.submitting {
+		a.oauth.mu.Unlock()
+		a.writeOAuthBusy(w, r, oauthBusySessionInFlight)
+		return
+	}
+	p.exchanging = true
+	a.oauth.items[id] = p
+	a.oauth.mu.Unlock()
+	defer a.releaseOAuthPending(id)
+
+	if !a.oauthNetworkMatches(p) {
+		a.dropOAuthPending(id)
+		fail(w, 409, "OAUTH_PROXY_CHANGED", "授权出口配置已变化，请重新获取设备码")
+		return
+	}
+	if p.network == nil {
+		var err error
+		p.network, err = a.captureOAuthNetwork(p.proxyID, "")
+		if err != nil {
+			fail(w, 422, "OAUTH_PROXY_INVALID", "代理不可用")
+			return
+		}
+		a.oauth.mu.Lock()
+		if cur, exists := a.oauth.items[id]; exists {
+			cur.network = p.network
+			a.oauth.items[id] = cur
+		}
+		a.oauth.mu.Unlock()
+	}
+
+	pollCtx, stop := context.WithTimeout(r.Context(), 25*time.Second)
+	defer stop()
+	outcome, err := copilotPollDeviceToken(pollCtx, p.network.client, p.copilotFlow)
+	if err != nil {
+		terminal := copilotTerminalError(err)
+		if terminal {
+			a.dropOAuthPending(id)
+		}
+		a.copilotOAuthFailure(w, r, p, id, err, terminal)
+		return
+	}
+	a.oauth.mu.Lock()
+	cur, exists := a.oauth.items[id]
+	if !exists || cur.cancelled || !time.Now().Before(cur.expires) {
+		a.oauth.mu.Unlock()
+		fail(w, 404, "OAUTH_SESSION_EXPIRED", "Copilot 设备授权已失效，请重新获取设备码")
+		return
+	}
+	if outcome.Status == "pending" {
+		cur.copilotFlow.Interval = outcome.Interval
+		a.oauth.items[id] = cur
+		a.oauth.mu.Unlock()
+		write(w, 200, map[string]any{
+			"status":           "pending",
+			"oauth_session_id": id,
+			"vendor":           "copilot",
+			"interval":         outcome.Interval,
+			"expires_at":       p.expires.UTC().Format(time.RFC3339),
+		})
+		return
+	}
+
+	result := *outcome.Result
+	cur.copilotTokens = &result
+	cur.ready = true
+	cur.email = strings.ToLower(strings.TrimSpace(result.Account))
+	// Extend session TTL so the user has ample time to fill step 2 & submit.
+	if nextExpiry := time.Now().Add(oauthSessionTTL); nextExpiry.After(cur.expires) {
+		cur.expires = nextExpiry
+	}
+	a.oauth.items[id] = cur
+	a.oauth.mu.Unlock()
+
+	if err := a.bindAccountProxy(p.accountID, p.proxyID); err != nil {
+		slog.Warn("copilot oauth proxy binding write-back failed", "account", p.accountID, "err", err)
+	}
+	a.auditFor(r, "account.copilot_oauth", "account", p.accountID, "session="+id+" ready")
+	a.writeCopilotOAuthSummary(w, id, result)
 }
 
 func (a *App) copilotOAuthCancel(w http.ResponseWriter, r *http.Request) {
@@ -237,168 +327,40 @@ func (a *App) copilotOAuthCancel(w http.ResponseWriter, r *http.Request) {
 	write(w, 200, map[string]bool{"cancelled": true})
 }
 
-func (a *App) cacheCopilotOAuthResult(id string, result copilotoauth.Result, ready bool) {
-	a.oauth.mu.Lock()
-	defer a.oauth.mu.Unlock()
-	if p, ok := a.oauth.items[id]; ok && !p.cancelled {
-		p.copilotTokens = &result
-		p.ready = ready
-		if strings.TrimSpace(result.Login) != "" && p.email == "" {
-			p.email = strings.ToLower(strings.TrimSpace(result.Login))
-		}
-		a.oauth.items[id] = p
-	}
-}
-
-func (a *App) copilotOAuthPoll(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	a.oauth.sweep(time.Now())
-	a.oauth.mu.Lock()
-	p, ok := a.oauth.items[id]
-	if !ok || p.cancelled || p.owner != oauthOwner(r) || !time.Now().Before(p.expires) || oauthProviderKey(p.provider) != "copilot" {
-		a.oauth.mu.Unlock()
-		fail(w, 404, "OAUTH_SESSION_EXPIRED", "授权会话已失效")
-		return
-	}
-	if p.exchanging || p.submitting {
-		a.oauth.mu.Unlock()
-		a.writeOAuthBusy(w, r, oauthBusySessionInFlight)
-		return
-	}
-	if p.ready && p.copilotTokens != nil {
-		result := *p.copilotTokens
-		a.oauth.mu.Unlock()
-		a.writeCopilotOAuthSummary(w, id, result)
-		return
-	}
-	p.exchanging = true
-	a.oauth.items[id] = p
-	a.oauth.mu.Unlock()
-	defer a.releaseOAuthPending(id)
-
-	if wait := a.oauthRemaining(p); wait > 0 {
-		a.writeOAuthRateLimited(w, r, wait)
-		return
-	}
-	if !a.oauthNetworkMatches(p) {
-		fail(w, 409, "OAUTH_PROXY_CHANGED", "授权出口配置已变化，请显式作废并重新授权")
-		return
-	}
-	if p.network == nil {
-		var err error
-		p.network, err = a.captureOAuthNetwork(p.proxyID, "")
-		if err != nil {
-			fail(w, 422, "OAUTH_PROXY_INVALID", "代理不可用")
-			return
-		}
-		a.oauth.mu.Lock()
-		cur := a.oauth.items[id]
-		cur.network = p.network
-		a.oauth.items[id] = cur
-		a.oauth.mu.Unlock()
-	}
-
-	pollCtx, stop := context.WithTimeout(context.WithoutCancel(r.Context()), oauthExchangeTimeout)
-	defer stop()
-	pollCtx = a.observeOAuthContext(pollCtx, r, p, id)
-
-	var (
-		result copilotoauth.Result
-		err    error
-	)
-	if p.copilotTokens != nil && strings.TrimSpace(p.copilotTokens.Login) == "" {
-		// Token already issued; retry identity lookup without re-polling device_code.
-		if a.copilotCompleteUser != nil {
-			result, err = a.copilotCompleteUser(pollCtx, p.network.client, *p.copilotTokens)
-		} else {
-			result, err = copilotoauth.CompleteUserInfo(pollCtx, p.network.client, *p.copilotTokens)
-		}
-		if err == nil {
-			a.cacheCopilotOAuthResult(id, result, true)
-		}
-	} else {
-		var outcome copilotoauth.PollOutcome
-		if a.copilotPollFlow != nil {
-			outcome, err = a.copilotPollFlow(pollCtx, p.network.client, p.copilotFlow)
-		} else {
-			outcome, err = copilotoauth.PollToken(pollCtx, p.network.client, p.copilotFlow)
-		}
-		if err == nil && outcome.Status == "pending" {
-			a.oauth.mu.Lock()
-			if cur, exists := a.oauth.items[id]; exists && !cur.cancelled {
-				if outcome.Interval > 0 {
-					cur.copilotFlow.Interval = outcome.Interval
-				}
-				a.oauth.items[id] = cur
-				p = cur
-			}
-			a.oauth.mu.Unlock()
-			write(w, 200, map[string]any{
-				"status":     "pending",
-				"interval":   p.copilotFlow.Interval,
-				"expires_at": p.expires.UTC().Format(time.RFC3339),
-			})
-			return
-		}
-		if err == nil && outcome.Result != nil {
-			result = *outcome.Result
-			a.cacheCopilotOAuthResult(id, result, true)
-		} else if inc, ok := copilotoauth.AsIncompleteUserInfo(err); ok {
-			a.cacheCopilotOAuthResult(id, inc.Partial, false)
-			a.copilotOAuthFailure(w, r, p, id, err)
-			return
-		} else if err == nil {
-			err = &copilotoauth.ResponseError{Op: "token"}
-		}
-	}
-	if err != nil {
-		if _, ok := copilotoauth.AsDeviceFlowError(err); ok {
-			a.dropOAuthPending(id)
-		} else if se, ok := copilotoauth.AsStatusError(err); ok && (se.Status == http.StatusBadRequest || se.Status == http.StatusUnauthorized || se.Status == http.StatusForbidden) && !se.Intercepted {
-			a.dropOAuthPending(id)
-		}
-		a.copilotOAuthFailure(w, r, p, id, err)
-		return
-	}
-	for _, key := range oauthIdentityKeys(p) {
-		a.oauthCooldown.extend(key, time.Now(), oauthCooldownDefault)
-	}
-	if err := a.bindAccountProxy(p.accountID, p.proxyID); err != nil {
-		slog.Warn("copilot oauth proxy binding write-back failed", "account", p.accountID, "err", err)
-	}
-	a.auditFor(r, "account.copilot_oauth", "account", p.accountID, "session="+id+" ready")
-	a.writeCopilotOAuthSummary(w, id, result)
-}
-
 func (a *App) writeCopilotOAuthSummary(w http.ResponseWriter, id string, result copilotoauth.Result) {
-	account := strings.TrimSpace(result.Login)
-	if account == "" {
-		account = strings.TrimSpace(result.Email)
-	}
 	write(w, 200, map[string]any{
-		"status":            "authorized",
+		"status":            "ready",
 		"oauth_session_id":  id,
 		"vendor":            "copilot",
-		"account":           account,
-		"login":             result.Login,
-		"email":             result.Email,
-		"plan":              result.Plan,
+		"account":           result.Account,
+		"expected_plan":     result.ExpectedPlan,
+		"suggested_plan":    result.SuggestedPlan,
 		"credential_status": "verified",
 		"warnings":          result.Warnings,
-		// Intentionally omit auth_json / oauth_token — onboard injects them from the session.
+		// Omit raw oauth_token; onboard injects auth_json server-side via write guard.
 	})
 }
 
-func (a *App) copilotOAuthFailure(w http.ResponseWriter, r *http.Request, p oauthPending, id string, err error) {
-	if _, ok := copilotoauth.AsIncompleteUserInfo(err); ok {
-		writeError(w, r, errs.New(errs.CodeOauthRetryable).
-			WithMessage("授权令牌已获取，但 GitHub 用户信息暂不可用；请稍后重新检查（无需重新输入授权码）").
-			WithDetail("oauth_stage", "userinfo").
-			WithDetail("oauth_session_id", id))
+func copilotTerminalError(err error) bool {
+	return errors.Is(err, copilotoauth.ErrDeviceCodeExpired) ||
+		errors.Is(err, copilotoauth.ErrAccessDenied) ||
+		errors.Is(err, copilotoauth.ErrAccountMismatch) ||
+		errors.Is(err, copilotoauth.ErrExpiringToken) ||
+		errors.Is(err, copilotoauth.ErrPlanUnavailable) ||
+		errors.Is(err, copilotoauth.ErrFreePlan)
+}
+
+func (a *App) copilotOAuthFailure(w http.ResponseWriter, r *http.Request, p oauthPending, id string, err error, terminal bool) {
+	if errors.Is(err, copilotoauth.ErrDeviceCodeExpired) {
+		writeError(w, r, errs.New(errs.CodeOauthSessionExpired).
+			WithMessage(err.Error()).
+			WithDetail("oauth_session_expired", true))
 		return
 	}
-	if de, ok := copilotoauth.AsDeviceFlowError(err); ok {
-		writeError(w, r, errs.New(errs.CodeOauthExchangeFailed).WithMessage(de.Error()).WithDetail("oauth_stage", "device_flow"))
+	if terminal {
+		writeError(w, r, errs.New(errs.CodeOauthExchangeFailed).
+			WithMessage(err.Error()).
+			WithDetail("oauth_session_expired", true))
 		return
 	}
 	if se, ok := copilotoauth.AsStatusError(err); ok {
@@ -416,47 +378,18 @@ func (a *App) copilotOAuthFailure(w http.ResponseWriter, r *http.Request, p oaut
 			return
 		}
 		if se.Status == http.StatusUnauthorized || se.Status == http.StatusForbidden {
-			writeError(w, r, errs.New(errs.CodeOauthIdentityRejected).WithDetail("oauth_stage", se.Op))
+			writeError(w, r, errs.New(errs.CodeOauthIdentityRejected).WithDetail("oauth_stage", se.Op).WithMessage(se.Error()))
 			return
 		}
-		if se.Op == "userinfo" {
-			writeError(w, r, errs.New(errs.CodeOauthRetryable).
-				WithMessage("GitHub 用户信息暂不可用；请稍后重试（无需重新授权）").
-				WithDetail("oauth_stage", "userinfo").
-				WithDetail("oauth_session_id", id))
-			return
-		}
-		writeError(w, r, errs.New(errs.CodeOauthExchangeFailed).WithDetail("oauth_stage", se.Op).WithMessage(se.Error()))
+		writeError(w, r, errs.New(errs.CodeOauthRetryable).WithDetail("oauth_stage", se.Op).WithMessage(se.Error()))
 		return
 	}
 	if te, ok := copilotoauth.AsTransportError(err); ok {
-		stage := te.Op
-		if stage == "" {
-			stage = "transport"
-		}
-		if stage == "userinfo" {
-			writeError(w, r, errs.New(errs.CodeOauthRetryable).
-				WithMessage("GitHub 用户信息暂不可用；请稍后重试（无需重新授权）").
-				WithDetail("oauth_stage", "userinfo").
-				WithDetail("oauth_session_id", id))
-			return
-		}
-		writeError(w, r, errs.New(errs.CodeOauthProxyUnreachable).WithDetail("oauth_stage", stage))
+		writeError(w, r, errs.New(errs.CodeOauthProxyUnreachable).WithDetail("oauth_stage", te.Op).WithMessage(te.Error()))
 		return
 	}
 	if re, ok := copilotoauth.AsResponseError(err); ok {
-		if re.Op == "userinfo" {
-			writeError(w, r, errs.New(errs.CodeOauthRetryable).
-				WithMessage("GitHub 用户信息暂不可用；请稍后重试（无需重新授权）").
-				WithDetail("oauth_stage", "userinfo").
-				WithDetail("oauth_session_id", id))
-			return
-		}
-		writeError(w, r, errs.New(errs.CodeOauthExchangeFailed).WithMessage(err.Error()))
-		return
-	}
-	if _, ok := claudeoauth.AsTransportError(err); ok {
-		writeError(w, r, errs.New(errs.CodeOauthProxyUnreachable).WithDetail("oauth_stage", "transport"))
+		writeError(w, r, errs.New(errs.CodeOauthExchangeFailed).WithDetail("oauth_stage", re.Op).WithMessage(re.Error()))
 		return
 	}
 	msg := "Copilot 授权失败"
@@ -464,11 +397,5 @@ func (a *App) copilotOAuthFailure(w http.ResponseWriter, r *http.Request, p oaut
 		msg = err.Error()
 	}
 	writeError(w, r, errs.New(errs.CodeOauthExchangeFailed).WithMessage(msg))
-}
-
-func cloneAuthMap(src map[string]any) map[string]any {
-	raw, _ := json.Marshal(src)
-	out := map[string]any{}
-	_ = json.Unmarshal(raw, &out)
-	return out
+	_ = id
 }

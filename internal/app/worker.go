@@ -196,17 +196,6 @@ func (a *App) runOne(ctx context.Context) {
 		// submit it instead of failing the user with a conflict.
 		slog.Info("submit using newer account snapshot", "account", accountID, "job", id, "queued_version", spec.Version, "current_version", version)
 	}
-	vendor = oauthProviderKey(vendor)
-	if vendor == "copilot" {
-		if !validVendorPlan(vendor, plan) {
-			failed(errs.CodePlanRequired)
-			return
-		}
-		if !validRegisterLocation(location) {
-			failed(errs.CodeRegisterLocationInvalid)
-			return
-		}
-	}
 	var base, tokenSecret string
 	var enabled int
 	if a.DB.QueryRowContext(ctx, `SELECT base_url,token_secret,enabled FROM platform_connections WHERE id=?`, spec.ConnectionID).Scan(&base, &tokenSecret, &enabled) != nil || enabled == 0 {
@@ -229,9 +218,7 @@ func (a *App) runOne(ctx context.Context) {
 		return
 	}
 	beforePreparation, _ := json.Marshal(auth)
-	if vendorIsServerOAuth(vendor) {
-		delete(auth, "proxy_url")
-	}
+	vendor = oauthProviderKey(vendor)
 	var proxyID string
 	_ = a.DB.QueryRowContext(ctx, `SELECT proxy_id FROM accounts WHERE id=?`, accountID).Scan(&proxyID)
 	var topProxyURL string
@@ -241,8 +228,9 @@ func (a *App) runOne(ctx context.Context) {
 			failed("PROXY_INVALID")
 			return
 		}
-		if vendorIsServerOAuth(vendor) {
+		if vendor == "agy" || vendor == "copilot" {
 			topProxyURL = proxyURL
+			delete(auth, "proxy_url")
 		} else {
 			if existing, _ := auth["proxy_url"].(string); strings.TrimSpace(existing) != "" && !sameProxyURL(existing, proxyURL) {
 				failed("PROXY_BINDING_CHANGED")
@@ -251,10 +239,15 @@ func (a *App) runOne(ctx context.Context) {
 			// Only legacy credentials without a proxy may establish a binding here.
 			auth["proxy_url"] = proxyURL
 		}
-	} else if vendorRequiresDeliveryProxy(vendor) {
-		failed("PROXY_REQUIRED")
-		return
-	} else if !vendorIsServerOAuth(vendor) && authProxyURL(auth) == "" {
+	} else if vendor == "agy" || vendor == "copilot" {
+		delete(auth, "proxy_url")
+		// US AGY/Copilot accounts using manual auth_json may omit proxy (platform auto-assigns).
+		// Non-US accounts must bring their own proxy.
+		if registerLocationNeedsCustomProxy(location) {
+			failed("PROXY_REQUIRED")
+			return
+		}
+	} else if authProxyURL(auth) == "" {
 		// US accounts may omit a custom proxy; the platform assigns a US one.
 		// Every other region must bring its own proxy or the bind fails upstream.
 		if registerLocationNeedsCustomProxy(location) {
@@ -262,7 +255,20 @@ func (a *App) runOne(ctx context.Context) {
 			return
 		}
 	}
-	if !vendorIsServerOAuth(vendor) {
+	switch vendor {
+	case "agy":
+		if problems := validateAgyAuthFields(auth); len(problems) > 0 {
+			a.finishJobErr(id, "failed", credentialSubmitError(problems))
+			a.setDelivery(accountID, spec.ConnectionID, "failed", "")
+			return
+		}
+	case "copilot":
+		if problems := validateCopilotAuthFields(auth); len(problems) > 0 {
+			a.finishJobErr(id, "failed", credentialSubmitError(problems))
+			a.setDelivery(accountID, spec.ConnectionID, "failed", "")
+			return
+		}
+	default:
 		if e := a.loadDeviceAnchor(ctx, accountID, auth, nil); e != nil {
 			failed("CREDENTIAL_UNREADABLE")
 			return
@@ -277,10 +283,6 @@ func (a *App) runOne(ctx context.Context) {
 			a.setDelivery(accountID, spec.ConnectionID, "failed", "")
 			return
 		}
-	} else if problems := validateVendorAuthFields(vendor, auth); len(problems) > 0 {
-		a.finishJobErr(id, "failed", credentialSubmitError(problems))
-		a.setDelivery(accountID, spec.ConnectionID, "failed", "")
-		return
 	}
 	afterPreparation, _ := json.Marshal(auth)
 	if string(beforePreparation) != string(afterPreparation) {
@@ -296,7 +298,7 @@ func (a *App) runOne(ctx context.Context) {
 		return
 	}
 	password := ""
-	if vendorRequiresPassword(vendor) {
+	if vendor != "agy" {
 		var passwordSecret string
 		_ = a.DB.QueryRowContext(ctx, `SELECT password_secret FROM account_secrets WHERE account_id=?`, accountID).Scan(&passwordSecret)
 		if passwordSecret != "" {
@@ -318,36 +320,37 @@ func (a *App) runOne(ctx context.Context) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), supplierRequestTimeout)
 	defer cancel()
 	var upstreamPayload map[string]any
-	if vendorIsServerOAuth(vendor) {
+	switch vendor {
+	case "agy":
 		upstreamPayload = map[string]any{
 			"plan": plan, "account": account, "auth_json": auth,
 			"register_location": location, "register_time": registered,
 			"plan_start_time": start, "plan_end_time": end,
 		}
-		if vendorRequiresPassword(vendor) {
-			if strings.TrimSpace(password) == "" {
-				failed("PASSWORD_REQUIRED")
-				return
-			}
-			upstreamPayload["password"] = password
+		if topProxyURL != "" {
+			upstreamPayload["proxy_url"] = topProxyURL
+		}
+	case "copilot":
+		upstreamPayload = map[string]any{
+			"plan": plan, "account": account, "password": password, "auth_json": auth,
+			"register_location": location, "register_time": registered,
+			"plan_start_time": start, "plan_end_time": end,
 		}
 		if topProxyURL != "" {
 			upstreamPayload["proxy_url"] = topProxyURL
 		}
-	} else {
+	default:
 		upstreamPayload = map[string]any{"plan": plan, "account": account, "password": password, "auth_json": auth, "register_location": location, "register_time": registered, "plan_start_time": start, "plan_end_time": end}
 	}
 	var metadata map[string]any
 	if json.Unmarshal([]byte(metadataJSON), &metadata) == nil {
 		keys := optionalMetadataKeys
-		switch vendor {
-		case "agy":
+		if vendor == "agy" {
 			keys = []string{"remark"}
 			if tags, ok := tagsForUpstream(metadata["tags"]).([]string); ok && len(tags) > 0 {
 				upstreamPayload["tags"] = tags
 			}
-		case "copilot":
-			// Copilot OpenAPI accepts remark (and optional top-level proxy_url); do not send tags.
+		} else if vendor == "copilot" {
 			keys = []string{"remark"}
 		}
 		for _, key := range keys {
@@ -771,8 +774,8 @@ func (a *App) preflight(accountID, connectionID string) map[string]any {
 	} else if validAccountIdentity(account) != nil {
 		add("ACCOUNT_EMAIL_INVALID", "error", "account")
 	}
-	if !validVendorPlan(vendor, plan) {
-		add(errs.CodePlanRequired, "error", "plan")
+	if !validPlan(plan) {
+		add("PLAN_REQUIRED", "error", "plan")
 	}
 	if !validRegisterLocation(location) {
 		add("REGISTER_LOCATION_INVALID", "error", "register_location")
@@ -800,7 +803,7 @@ func (a *App) preflight(accountID, connectionID string) map[string]any {
 			add("OPTIONAL_METADATA_INVALID", "error", problems[0].Field)
 		}
 	}
-	if vendorRequiresPassword(vendor) {
+	if vendor != "agy" {
 		var password string
 		_ = a.DB.QueryRow(`SELECT password_secret FROM account_secrets WHERE account_id=?`, accountID).Scan(&password)
 		if password == "" {
@@ -816,7 +819,12 @@ func (a *App) preflight(accountID, connectionID string) map[string]any {
 			add("CREDENTIAL_UNREADABLE", "error", "auth_json")
 		} else {
 			loadedAuth = auth
-			problems := validateVendorAuthFields(vendor, auth)
+			problems := validateAuthFields(auth)
+			if vendor == "agy" {
+				problems = validateAgyAuthFields(auth)
+			} else if vendor == "copilot" {
+				problems = validateCopilotAuthFields(auth)
+			}
 			for _, p := range problems {
 				if p.Field == "auth_json.expired" || p.Field == "auth_json.token.expiry" {
 					// Same registered outcome as the submit worker so the
@@ -832,9 +840,11 @@ func (a *App) preflight(accountID, connectionID string) map[string]any {
 		if _, err := a.resolveProxyURL(proxy, ""); err != nil {
 			add("PROXY_REQUIRED", "error", "proxy_id")
 		}
-	} else if vendorRequiresDeliveryProxy(vendor) {
-		add("PROXY_REQUIRED", "error", "proxy_id")
-	} else if !vendorIsServerOAuth(vendor) && registerLocationNeedsCustomProxy(location) {
+	} else if vendor == "agy" || vendor == "copilot" {
+		if registerLocationNeedsCustomProxy(location) {
+			add("PROXY_REQUIRED", "error", "proxy_id")
+		}
+	} else if registerLocationNeedsCustomProxy(location) {
 		if authProxyURL(loadedAuth) == "" {
 			add("PROXY_REQUIRED", "error", "proxy_id")
 		}

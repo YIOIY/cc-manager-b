@@ -156,13 +156,16 @@ test('a banned account shows the reason and a copy control', async () => {
   expect(w.get('.platform-reason-copy').text()).toContain('已复制')
 })
 
-test('an offline account uses the stronger danger badge', () => {
+test('an offline account uses the stronger danger badge and shows its reason when present', async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined)
+  vi.stubGlobal('navigator', { clipboard: { writeText } })
   const w = render(
     account(
       platform({
         status: 'offline',
         status_raw: 'offline',
-        reason_text: '',
+        reason_kind: 'claude-status',
+        reason_text: '上游已下线：套餐到期',
         usage: null,
       }),
     ),
@@ -170,6 +173,9 @@ test('an offline account uses the stronger danger badge', () => {
   expect(w.text()).toContain('已下线')
   expect(w.get('.mini-badge.danger').text()).toContain('已下线')
   expect(w.find('.mini-badge.teal').exists()).toBe(false)
+  expect(w.text()).toContain('上游已下线：套餐到期')
+  await w.get('.platform-reason-copy').trigger('click')
+  expect(writeText).toHaveBeenCalledWith('上游已下线：套餐到期')
 })
 
 test('an account the platform never listed keeps the old layout', () => {

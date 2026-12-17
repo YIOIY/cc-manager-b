@@ -150,7 +150,7 @@ var remoteProfileFields = []struct{ key, local string }{{"plan", "plan"}, {"plan
 // loaded (web channel missing/suspended or upstream /api/models failure).
 var fallbackClaudePlans = []string{"claude/cc-max-20x", "claude/cc-max-5x", "claude/cc-Pro", "claude/cc-Team Premium", "claude/cc-Team Standard"}
 var fallbackAgyPlans = []string{"agy/pro", "agy/ultra-20x", "agy/ultra-5x"}
-var fallbackCopilotPlans = []string{"copilot/business", "copilot/enterprise", "copilot/individual_max"}
+var fallbackCopilotPlans = []string{"copilot/business", "copilot/enterprise", "copilot/individual_max", "copilot/pro"}
 
 func planChoices(names []string) []map[string]string {
 	list := make([]map[string]string, 0, len(names))
@@ -158,6 +158,21 @@ func planChoices(names []string) []map[string]string {
 		list = append(list, map[string]string{"label": name, "value": name})
 	}
 	return list
+}
+
+func modelMatchesVendor(m supplier.WebModel, vendor string) bool {
+	name := strings.TrimSpace(m.ModelName)
+	if name == "" {
+		return false
+	}
+	switch vendor {
+	case "agy":
+		return strings.EqualFold(m.Provider, "agy") && isAgyPlan(name)
+	case "copilot":
+		return (strings.EqualFold(m.Provider, "copilot") || strings.EqualFold(m.Provider, "github_copilot")) && isCopilotPlan(name)
+	default:
+		return strings.EqualFold(m.Provider, "claude") && !isAgyPlan(name) && !isCopilotPlan(name)
+	}
 }
 
 // connectionModels answers GET /api/v1/platform-connections/{id}/models:
@@ -177,14 +192,11 @@ func (a *App) connectionModels(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	fallback := fallbackClaudePlans
-	providerWant := "claude"
 	switch vendor {
 	case "agy":
 		fallback = fallbackAgyPlans
-		providerWant = "agy"
 	case "copilot":
 		fallback = fallbackCopilotPlans
-		providerWant = "copilot"
 	}
 	client, _, err := a.webClientFor(ctx, connectionID)
 	if err != nil {
@@ -201,10 +213,7 @@ func (a *App) connectionModels(w http.ResponseWriter, r *http.Request) {
 	seen := map[string]bool{}
 	list := make([]map[string]string, 0, len(models))
 	for _, m := range models {
-		if !strings.EqualFold(m.Provider, providerWant) || m.ModelName == "" || seen[m.ModelName] {
-			continue
-		}
-		if vendor == "copilot" && !isSupportedCopilotPlan(m.ModelName) {
+		if !modelMatchesVendor(m, vendor) || seen[m.ModelName] {
 			continue
 		}
 		seen[m.ModelName] = true

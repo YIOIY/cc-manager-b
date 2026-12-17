@@ -255,7 +255,7 @@ OpenAPI 查询接口对当前令牌返回 404 期间，系统用供应商网页�
 | --- | --- | --- |
 | `POST /supplier/pubkey {username}` → `POST /supplier/login {username, enc_password}` | 登录 | `enc_password` 为 base64(JSON{`__enc__:"hybrid-aesgcm"`, `k`=RSA-OAEP-SHA256 包裹的 32 字节 AES 密钥, `iv` 12 字节, `ct`=AES-256-GCM 密文‖tag})；返回 `token`、`name`、`expires_in=18000`；无验证码 |
 | `GET /supplier/accounts?status=all&page&page_size=100` | 账号列表 | `counts` 各状态数量、`total`；每项 `id`（交付 ID）、`a1_id`（平台账号 ID）、`ext_status`、`is_locked`、`project_id`（邮箱）、`auth_config`（JSON 字符串：套餐、注册/套餐日期、注册地、余量、支付方式、设备、质保期、标签；密码已脱敏）、`extra`（JSON 字符串：`cpa_usage.cost` 百万分之一元、`input_tokens`/`output_tokens`、`utilization.five_hour_used_percent`/`week_used_percent`（0–1）与 `*_reset_at`（Unix 秒）） |
-| `GET /supplier/accounts/{id}/check-fail-reason`、`.../claude-status-reason` | 失败/封禁原因 | 响应结构未固定，本地保留原文并取第一个可读文本 |
+| `GET /supplier/accounts/{id}/check-fail-reason`、`.../claude-status-reason` | 失败/封禁/下线原因 | 响应结构未固定，本地保留原文并取第一个可读文本；`offline` 仅调用 `claude-status-reason` |
 | `GET /bill/query?account_ids=&start_ds=YYYYMMDD&end_ds=YYYYMMDD` | 按模型账单 | 一次可查多账号、7 天含当天；`list[{account_id, ds, model_name, bill_model_name, cost}]`，`range` 原样回显；只有金额 |
 | `GET /models` | 套餐/模型目录 | `list[{model_name, provider, value, …}]`；上号套餐选项用 `model_name`（不要用带 `-claude` 后缀的 `value`） |
 

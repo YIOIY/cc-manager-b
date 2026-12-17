@@ -9,7 +9,11 @@ import {
   parseDeviceIds,
   applyOAuthResult,
   applyAgyOAuthSummary,
+  applyAgyAuthJson,
+  parseAgyAuthJson,
   applyCopilotOAuthSummary,
+  applyCopilotAuthJson,
+  parseCopilotAuthJson,
   completionChecklist,
   firstMissingAnchor,
   fieldAnchors,
@@ -521,86 +525,257 @@ test('OAuth session proof survives form fill and both submission payloads', () =
   assert.equal(buildReauthorizePayload(edit).oauth_session_id, 'retained-session')
 })
 
-test('Copilot onboarding requires password, keeps plan and expected_plan independent, omits tags, and allows optional delivery proxy', () => {
-  const edit = {
-    vendor: 'copilot',
-    plan: '',
-    register_location: 'TR',
-    register_time: '2026-11-01',
-    plan_start_time: '2026-11-02',
-    plan_end_time: '2026-12-02',
-    platform_connection_id: 'conn',
-    proxy_id: '',
-    tags: ['速刷coding'],
-    remark: 'copilot note',
-    balance: 80,
-    password: '',
-  }
-  applyCopilotOAuthSummary(edit, {
-    oauth_session_id: 'cop-session',
-    account: 'octocat',
-    plan: 'individual_max',
-  })
-  assert.equal(edit.vendor, 'copilot')
-  assert.equal(edit.account, 'octocat')
-  // GitHub detected plan goes into expected_plan, never overwriting outer supplier plan.
-  assert.equal(edit.plan, '')
-  assert.equal(edit.expected_plan, 'individual_max')
-  assert.equal(edit.oauth_session_id, 'cop-session')
-  // Password and outer plan are required; delivery proxy is optional for Copilot.
-  const missing = missingAccountFields(edit)
-  assert.ok(missing.some((item) => item.includes('密码')))
-  assert.ok(missing.some((item) => item.includes('套餐')))
-  assert.equal(
-    missing.some((item) => item.includes('代理')),
-    false,
+test('parseCopilotAuthJson validates 4 required fields, strips proxy_url, and rejects free plan', () => {
+  const valid = parseCopilotAuthJson(
+    JSON.stringify({
+      type: 'github_oauth',
+      oauth_token: 'ghu_test_token',
+      expected_login: 'demo-hash',
+      expected_plan: 'individual_max',
+      proxy_url: 'http://should-be-stripped:8080',
+    }),
   )
-  edit.plan = 'copilot/business'
-  edit.password = 'gh pass word 123'
-  assert.deepEqual(missingAccountFields(edit), [])
-  const payload = buildOnboardPayload(edit)
-  assert.deepEqual(payload, {
-    vendor: 'copilot',
-    account: 'octocat',
-    password: 'gh pass word 123',
-    plan: 'copilot/business',
+  assert.deepEqual(valid, {
+    type: 'github_oauth',
+    oauth_token: 'ghu_test_token',
+    expected_login: 'demo-hash',
     expected_plan: 'individual_max',
-    register_location: 'TR',
+  })
+  assert.equal('proxy_url' in valid, false)
+
+  assert.throws(
+    () =>
+      parseCopilotAuthJson(
+        JSON.stringify({
+          type: 'github_oauth',
+          oauth_token: 'ghu_x',
+          expected_login: 'demo-hash',
+          expected_plan: 'free',
+        }),
+      ),
+    /free/i,
+  )
+  assert.throws(
+    () =>
+      parseCopilotAuthJson(
+        JSON.stringify({
+          type: 'github_oauth',
+          oauth_token: 'ghu_x',
+          expected_login: 'user@example.com',
+          expected_plan: 'individual_max',
+        }),
+      ),
+    /用户名/,
+  )
+  assert.throws(
+    () =>
+      parseCopilotAuthJson(
+        JSON.stringify({
+          type: 'github_oauth',
+          oauth_token: 'ghu_x',
+        }),
+      ),
+    /expected_login/,
+  )
+})
+
+test('Copilot onboarding payload enforces password, GitHub username, and mode-specific proxy rules', () => {
+  const baseCopilot = {
+    vendor: 'copilot',
+    account: 'demo-hash',
+    password: 'copilot-password',
+    plan: 'copilot/individual_max',
+    register_location: 'US',
     register_time: '2026-11-01',
     plan_start_time: '2026-11-02',
     plan_end_time: '2026-12-02',
     platform_connection_id: 'conn',
-    oauth_session_id: 'cop-session',
-    remark: 'copilot note',
-  })
-  assert.equal('auth_json' in payload, false)
-  assert.equal('tags' in payload, false)
-  assert.equal('balance' in payload, false)
-  assert.equal('proxy_id' in payload, false)
-  const reauth = buildReauthorizePayload({ ...edit, proxy_id: 'px' })
-  assert.deepEqual(reauth, { proxy_id: 'px', oauth_session_id: 'cop-session', expected_plan: 'individual_max' })
+  }
 
-  // A subsequent authorization that does not report a plan must clear stale expected_plan.
-  applyCopilotOAuthSummary(edit, {
-    oauth_session_id: 'cop-session-2',
-    account: 'octocat-2',
+  // Manual auth_json + US allows omitting proxy_id.
+  const usManual = { ...baseCopilot }
+  applyCopilotAuthJson(
+    usManual,
+    JSON.stringify({
+      type: 'github_oauth',
+      oauth_token: 'ghu_manual',
+      expected_login: 'demo-hash',
+      expected_plan: 'individual_max',
+    }),
+  )
+  assert.deepEqual(missingAccountFields(usManual), [])
+  const usManualPayload = buildOnboardPayload(usManual)
+  assert.equal(usManualPayload.vendor, 'copilot')
+  assert.equal(usManualPayload.password, 'copilot-password')
+  assert.equal(usManualPayload.proxy_id, undefined)
+  assert.deepEqual(usManualPayload.auth_json, {
+    type: 'github_oauth',
+    oauth_token: 'ghu_manual',
+    expected_login: 'demo-hash',
+    expected_plan: 'individual_max',
   })
-  assert.equal(edit.expected_plan, undefined)
-  const payloadWithoutPlan = buildOnboardPayload(edit)
-  assert.equal('expected_plan' in payloadWithoutPlan, false)
 
-  edit.id = 'existing'
-  edit.account = 'octocat@example.com'
-  edit.proxy_id = ''
-  applyCopilotOAuthSummary(edit, { oauth_session_id: 'cop-session-3', login: 'octocat' })
-  const existingPayload = buildOnboardPayload(edit)
-  assert.equal(existingPayload.account, 'octocat@example.com')
-  assert.equal(existingPayload.proxy_id, '')
+  // Manual auth_json + non-US requires proxy_id.
+  const jpManual = { ...usManual, register_location: 'JP' }
+  assert.ok(missingAccountFields(jpManual).length > 0)
+  assert.throws(() => buildOnboardPayload(jpManual), /proxy_id/)
+
+  // One-click OAuth + US STILL requires proxy_id.
+  const usOAuth = { ...baseCopilot }
+  applyCopilotOAuthSummary(usOAuth, {
+    oauth_session_id: 'copilot-sess-1',
+    account: 'demo-hash',
+    expected_plan: 'individual_max',
+    suggested_plan: 'copilot/individual_max',
+  })
+  assert.ok(missingAccountFields(usOAuth).length > 0)
+  assert.throws(() => buildOnboardPayload(usOAuth), /proxy_id/)
+
+  const usOAuthWithProxy = { ...usOAuth, proxy_id: 'px-us' }
+  const oauthPayload = buildOnboardPayload(usOAuthWithProxy)
+  assert.equal(oauthPayload.vendor, 'copilot')
+  assert.equal(oauthPayload.oauth_session_id, 'copilot-sess-1')
+  assert.equal(oauthPayload.proxy_id, 'px-us')
+  assert.equal(oauthPayload.auth_json, undefined)
+
+  // Copilot requires password (unlike AGY).
+  assert.throws(() => buildOnboardPayload({ ...usManual, password: '' }), /密码/)
+
+  // Copilot keeps only remark among optional metadata fields and omits Claude/AGY extras.
+  const withExtras = buildOnboardPayload({
+    ...usManual,
+    balance: 50,
+    tags: ['coding'],
+    payment_method: 'paypal',
+    register_device: 'Mac',
+    recharge_time: '2026-11-01',
+    warranty_period: 30,
+    remark: 'keep-me',
+  })
+  assert.equal(withExtras.remark, 'keep-me')
+  assert.equal(withExtras.balance, undefined)
+  assert.equal(withExtras.tags, undefined)
+  assert.equal(withExtras.payment_method, undefined)
+  assert.equal(withExtras.register_device, undefined)
+  assert.equal(withExtras.recharge_time, undefined)
+  assert.equal(withExtras.warranty_period, undefined)
+
+  // Copilot allows email account independent of auth_json.expected_login and preserves extra auth_json keys.
+  const emailCopilot = { ...baseCopilot, account: 'user@example.com', plan: 'copilot/pro' }
+  applyCopilotAuthJson(
+    emailCopilot,
+    JSON.stringify({
+      type: 'github_oauth',
+      oauth_token: 'ghu_extra',
+      expected_login: 'example-user',
+      expected_plan: 'individual_max',
+      extra_flag: 'keep-downstream',
+      proxy_url: 'http://strip-me:8080',
+    }),
+  )
+  const emailPayload = buildOnboardPayload(emailCopilot)
+  assert.equal(emailPayload.account, 'user@example.com')
+  assert.equal(emailPayload.plan, 'copilot/pro')
+  assert.deepEqual(emailPayload.auth_json, {
+    type: 'github_oauth',
+    oauth_token: 'ghu_extra',
+    expected_login: 'example-user',
+    expected_plan: 'individual_max',
+    extra_flag: 'keep-downstream',
+  })
+
+  // Reauthorize payload supports both OAuth session and manual auth_json.
+  assert.deepEqual(buildReauthorizePayload({ ...usOAuthWithProxy }), {
+    proxy_id: 'px-us',
+    oauth_session_id: 'copilot-sess-1',
+  })
+  assert.deepEqual(buildReauthorizePayload({ ...usManual }), {
+    proxy_id: '',
+    auth_json: usManual.copilot_auth_json,
+  })
+})
+
+test('parseAgyAuthJson supports RT shorthand and full Antigravity CLI JSON while stripping proxy_url', () => {
+  const rt = parseAgyAuthJson(JSON.stringify({ refresh_token: '1//example-rt', proxy_url: 'http://strip:8080' }))
+  assert.equal(rt.mode, 'rt')
+  assert.deepEqual(rt.auth, { refresh_token: '1//example-rt' })
+
+  const cli = parseAgyAuthJson(
+    JSON.stringify({
+      auth_method: 'consumer',
+      id_token_email: 'demo@example.com',
+      proxy_url: 'http://strip:8080',
+      token: {
+        access_token: 'at',
+        token_type: 'Bearer',
+        refresh_token: '1//cli-rt',
+        expiry: '2026-12-16T09:00:00Z',
+      },
+    }),
+  )
+  assert.equal(cli.mode, 'cli')
+  assert.equal(cli.email, 'demo@example.com')
+  assert.equal('proxy_url' in cli.auth, false)
+
+  assert.throws(() => parseAgyAuthJson(JSON.stringify({ refresh_token: '  ' })), /refresh_token/)
+  assert.throws(() => parseAgyAuthJson(JSON.stringify({ auth_method: 'consumer' })), /id_token_email/)
+})
+
+test('AGY onboarding payload enforces mode-specific proxy rules (one-click needs proxy; manual US optional)', () => {
+  const baseAgy = {
+    vendor: 'agy',
+    account: 'demo@example.com',
+    plan: 'agy/pro',
+    register_location: 'US',
+    register_time: '2026-11-01',
+    plan_start_time: '2026-11-02',
+    plan_end_time: '2026-12-02',
+    platform_connection_id: 'conn',
+  }
+
+  // Manual RT + US allows omitting proxy_id and password.
+  const usRt = { ...baseAgy }
+  applyAgyAuthJson(usRt, JSON.stringify({ refresh_token: '1//us-rt' }))
+  assert.deepEqual(missingAccountFields(usRt), [])
+  const usRtPayload = buildOnboardPayload(usRt)
+  assert.equal(usRtPayload.vendor, 'agy')
+  assert.equal(usRtPayload.password, undefined)
+  assert.equal(usRtPayload.proxy_id, undefined)
+  assert.deepEqual(usRtPayload.auth_json, { refresh_token: '1//us-rt' })
+
+  // Manual RT + non-US requires proxy_id.
+  const jpRt = { ...usRt, register_location: 'JP' }
+  assert.ok(missingAccountFields(jpRt).length > 0)
+  assert.throws(() => buildOnboardPayload(jpRt), /proxy_id/)
+
+  // One-click OAuth + US STILL requires proxy_id.
+  const usOAuth = { ...baseAgy }
+  applyAgyOAuthSummary(usOAuth, { oauth_session_id: 'agy-sess-1', account: 'demo@example.com' })
+  assert.ok(missingAccountFields(usOAuth).length > 0)
+  assert.throws(() => buildOnboardPayload(usOAuth), /proxy_id/)
+
+  const usOAuthPayload = buildOnboardPayload({ ...usOAuth, proxy_id: 'px-agy' })
+  assert.equal(usOAuthPayload.oauth_session_id, 'agy-sess-1')
+  assert.equal(usOAuthPayload.proxy_id, 'px-agy')
+  assert.equal(usOAuthPayload.auth_json, undefined)
+
+  // Reauthorize payload supports manual AGY auth_json too.
+  assert.deepEqual(buildReauthorizePayload({ ...usRt }), {
+    proxy_id: '',
+    auth_json: { refresh_token: '1//us-rt' },
+  })
+})
+
+test('Copilot reauthorization preserves the delivery email', () => {
+  const edit = { id: 'existing', vendor: 'copilot', account: 'user@example.com' }
+  applyCopilotOAuthSummary(edit, { oauth_session_id: 'renewed', account: 'manual-user' })
+  assert.equal(edit.account, 'user@example.com')
+  assert.equal(edit.oauth_session_id, 'renewed')
 })
 
 test('REGISTER_LOCATIONS follows the documented region list', async () => {
   const { REGISTER_LOCATIONS, isSupportedRegisterLocation } = await import('../src/model/register-location.ts')
-  for (const code of ['US', 'TR', 'AT', 'AF', 'AM', 'AZ', 'EG', 'ET', 'FJ']) {
+  for (const code of ['US', 'TR', 'AT', 'CH', 'SE', 'RU', 'AR', 'AF', 'AM', 'AZ', 'EG', 'ET', 'FJ']) {
     assert.equal(isSupportedRegisterLocation(code), true, `${code} should be supported`)
     assert.ok(REGISTER_LOCATIONS.includes(code), `${code} should be in REGISTER_LOCATIONS`)
   }

@@ -37,6 +37,29 @@ export type CredentialKey =
   | 'id_token'
   | 'claude_device_ids_text'
 
+export interface CopilotAuthPayload {
+  type: 'github_oauth'
+  oauth_token: string
+  expected_login: string
+  expected_plan: string
+  [key: string]: unknown
+}
+
+export type AgyAuthPayload =
+  | { refresh_token: string; id_token_email?: string }
+  | {
+      auth_method: string
+      id_token_email: string
+      token: {
+        access_token: string
+        token_type?: string
+        refresh_token: string
+        expiry: string
+        [key: string]: unknown
+      }
+      [key: string]: unknown
+    }
+
 export type AccountDateKey = 'register_time' | 'plan_start_time' | 'plan_end_time'
 
 /** Editable state of the account form; every input binds to a known key. */
@@ -44,13 +67,14 @@ export interface AccountForm extends Partial<Record<CredentialKey, string>>, Par
   id?: string
   oauth_session_id?: string
   vendor?: 'claude' | 'agy' | 'copilot'
+  agy_auth_json?: AgyAuthPayload | null
+  copilot_auth_json?: CopilotAuthPayload | null
   account?: string
   password?: string
   password_configured?: boolean
   credentials_configured?: boolean
   replace_credentials?: boolean
   plan?: string
-  expected_plan?: string
   register_location?: string
   proxy_id?: string
   platform_connection_id?: string
@@ -68,6 +92,7 @@ export interface AccountForm extends Partial<Record<CredentialKey, string>>, Par
 export const hasValue = (value: unknown): boolean => value !== '' && value !== null && value !== undefined
 
 export const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+export const GITHUB_USERNAME_PATTERN = /^[A-Za-z0-9-]{1,39}$/
 export const RFC3339_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/
 export const PROXY_URL_PATTERN = /^(https?|socks5h?):\/\/[^\s]+$/i
 
@@ -136,29 +161,158 @@ export function keepsSavedCredential(edit: AccountForm): boolean {
   return !!edit.id && !!edit.credentials_configured && !edit.replace_credentials
 }
 
-export function normalizeAccountVendor(vendor?: string): 'claude' | 'agy' | 'copilot' {
-  if (vendor === 'agy' || vendor === 'copilot') return vendor
-  return 'claude'
-}
-
-export function isServerOAuthVendor(vendor?: string): boolean {
-  return vendor === 'agy' || vendor === 'copilot'
-}
-
-export function vendorRequiresPassword(vendor?: string): boolean {
-  return normalizeAccountVendor(vendor) !== 'agy'
-}
-
-export function vendorRequiresDeliveryProxy(vendor?: string): boolean {
-  return normalizeAccountVendor(vendor) === 'agy'
-}
-
-export function hasServerOAuthCredential(edit: AccountForm): boolean {
-  return hasValue(edit.oauth_session_id) || keepsSavedCredential(edit)
-}
-
 export function hasAgyCredential(edit: AccountForm): boolean {
-  return hasServerOAuthCredential(edit)
+  return hasValue(edit.oauth_session_id) || !!edit.agy_auth_json || keepsSavedCredential(edit)
+}
+
+export function agyAuthModeOf(auth: AgyAuthPayload | null | undefined): 'rt' | 'cli' | '' {
+  if (!auth) return ''
+  return 'token' in auth && auth.token ? 'cli' : 'rt'
+}
+
+/**
+ * Parses and validates an AGY manual auth_json string:
+ *   1. RT shorthand: {"refresh_token":"..."}
+ *   2. Antigravity CLI full JSON: {"auth_method":"consumer","id_token_email":"...","token":{...}}
+ * Never keeps proxy_url inside auth_json.
+ */
+export function parseAgyAuthJson(text: string): { auth: AgyAuthPayload; mode: 'rt' | 'cli'; email?: string } {
+  let raw: unknown
+  try {
+    raw = JSON.parse(text)
+  } catch {
+    throw new Error(t('onboard.agyErrors.invalidJson'))
+  }
+  if (Array.isArray(raw)) raw = raw[0]
+  if (!raw || typeof raw !== 'object') throw new Error(t('onboard.agyErrors.jsonObject'))
+  const rec = raw as Record<string, unknown>
+  const obj =
+    typeof rec.auth_json === 'string'
+      ? (JSON.parse(rec.auth_json) as Record<string, unknown>)
+      : rec.auth_json && typeof rec.auth_json === 'object' && !Array.isArray(rec.auth_json)
+        ? (rec.auth_json as Record<string, unknown>)
+        : rec
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) {
+    throw new Error(t('onboard.agyErrors.jsonObject'))
+  }
+  const hasToken = obj.token !== undefined && obj.token !== null
+  const hasMethod = typeof obj.auth_method === 'string' && obj.auth_method.trim() !== ''
+  // RT shorthand: {"refresh_token":"..."}
+  if (!hasToken && !hasMethod && 'refresh_token' in obj) {
+    const rt = String(obj.refresh_token ?? '').trim()
+    if (!rt) throw new Error(t('onboard.agyErrors.missingRefreshToken'))
+    const email = typeof obj.id_token_email === 'string' ? obj.id_token_email.trim() : ''
+    if (email && !EMAIL_PATTERN.test(email)) throw new Error(t('onboard.agyErrors.invalidEmail'))
+    const auth: AgyAuthPayload = email ? { refresh_token: rt, id_token_email: email } : { refresh_token: rt }
+    return { auth, mode: 'rt', ...(email ? { email } : {}) }
+  }
+  // Full Antigravity CLI JSON
+  const auth_method = String(obj.auth_method ?? '').trim()
+  const id_token_email = String(obj.id_token_email ?? '').trim()
+  const tokenRaw = obj.token
+  const missing: string[] = []
+  if (!auth_method) missing.push('auth_method')
+  if (!id_token_email) missing.push('id_token_email')
+  if (!tokenRaw || typeof tokenRaw !== 'object' || Array.isArray(tokenRaw)) {
+    missing.push('token')
+  }
+  if (missing.length) {
+    throw new Error(t('onboard.agyErrors.missingFields', { fields: missing.join(', ') }))
+  }
+  if (!EMAIL_PATTERN.test(id_token_email)) {
+    throw new Error(t('onboard.agyErrors.invalidEmail'))
+  }
+  const tokenObj = tokenRaw as Record<string, unknown>
+  const access_token = String(tokenObj.access_token ?? '').trim()
+  const refresh_token = String(tokenObj.refresh_token ?? '').trim()
+  const expiry = String(tokenObj.expiry ?? '').trim()
+  const tokenMissing: string[] = []
+  if (!access_token) tokenMissing.push('token.access_token')
+  if (!refresh_token) tokenMissing.push('token.refresh_token')
+  if (!expiry) tokenMissing.push('token.expiry')
+  if (tokenMissing.length) {
+    throw new Error(t('onboard.agyErrors.missingFields', { fields: tokenMissing.join(', ') }))
+  }
+  if (!RFC3339_PATTERN.test(expiry)) {
+    throw new Error(t('onboard.agyErrors.invalidExpiry'))
+  }
+  const clean: Record<string, unknown> = { ...obj }
+  delete clean.proxy_url
+  clean.auth_method = auth_method
+  clean.id_token_email = id_token_email
+  clean.token = {
+    ...tokenObj,
+    access_token,
+    refresh_token,
+    expiry,
+    ...(typeof tokenObj.token_type === 'string' && tokenObj.token_type.trim()
+      ? { token_type: tokenObj.token_type.trim() }
+      : { token_type: 'Bearer' }),
+  }
+  return { auth: clean as AgyAuthPayload, mode: 'cli', email: id_token_email }
+}
+
+export function hasCopilotCredential(edit: AccountForm): boolean {
+  return hasValue(edit.oauth_session_id) || !!edit.copilot_auth_json || keepsSavedCredential(edit)
+}
+
+export function suggestedCopilotPlan(expectedPlan: string): string {
+  const p = String(expectedPlan || '').trim()
+  if (!p || p.toLowerCase() === 'free') return ''
+  const lower = p.toLowerCase()
+  if (lower.startsWith('copilot/')) return p
+  if (lower === 'individual' || lower === 'individual_pro' || lower === 'pro') return 'copilot/pro'
+  return `copilot/${p}`
+}
+
+/**
+ * Parses and validates a 4-field GitHub Copilot auth_json string (or an
+ * object wrapping { auth_json }). Rejects free plans, omits proxy_url, and
+ * preserves any additional keys for downstream passthrough.
+ */
+export function parseCopilotAuthJson(text: string): CopilotAuthPayload {
+  let raw: unknown
+  try {
+    raw = JSON.parse(text)
+  } catch {
+    throw new Error(t('onboard.copilotErrors.invalidJson'))
+  }
+  if (Array.isArray(raw)) raw = raw[0]
+  if (!raw || typeof raw !== 'object') throw new Error(t('onboard.copilotErrors.jsonObject'))
+  const rec = raw as Record<string, unknown>
+  const obj =
+    typeof rec.auth_json === 'string'
+      ? (JSON.parse(rec.auth_json) as Record<string, unknown>)
+      : rec.auth_json && typeof rec.auth_json === 'object' && !Array.isArray(rec.auth_json)
+        ? (rec.auth_json as Record<string, unknown>)
+        : rec
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) {
+    throw new Error(t('onboard.copilotErrors.jsonObject'))
+  }
+  const type = String(obj.type ?? '').trim()
+  const oauth_token = String(obj.oauth_token ?? '').trim()
+  const expected_login = String(obj.expected_login ?? '').trim()
+  const expected_plan = String(obj.expected_plan ?? '').trim()
+  const missing: string[] = []
+  if (!type) missing.push('type')
+  if (!oauth_token) missing.push('oauth_token')
+  if (!expected_login) missing.push('expected_login')
+  if (!expected_plan) missing.push('expected_plan')
+  if (missing.length) {
+    throw new Error(t('onboard.copilotErrors.missingFields', { fields: missing.join(', ') }))
+  }
+  if (type !== 'github_oauth') {
+    throw new Error(t('onboard.copilotErrors.invalidType'))
+  }
+  if (!GITHUB_USERNAME_PATTERN.test(expected_login)) {
+    throw new Error(t('onboard.copilotErrors.invalidLogin'))
+  }
+  if (expected_plan.toLowerCase() === 'free') {
+    throw new Error(t('onboard.copilotErrors.freePlan'))
+  }
+  const clean: Record<string, unknown> = { ...obj }
+  delete clean.proxy_url
+  return { ...clean, type: 'github_oauth', oauth_token, expected_login, expected_plan }
 }
 
 function credentialMissing(edit: AccountForm, key: CredentialKey): boolean {
@@ -224,23 +378,24 @@ function firstAccountDateError(errors: Partial<Record<AccountDateKey, string>>):
 
 /** Labels of everything still missing; empty means the form can be submitted. */
 export function missingAccountFields(edit: AccountForm): string[] {
-  const vendor = normalizeAccountVendor(edit.vendor)
-  const serverOAuth = isServerOAuthVendor(vendor)
   const missing: string[] = []
   for (const [key] of accountRequiredFields) {
-    if (key === 'password' && (edit.password_configured || !vendorRequiresPassword(vendor))) continue
+    if (key === 'password' && (edit.password_configured || edit.vendor === 'agy')) continue
     if (accountDateKeys.includes(key as AccountDateKey)) continue
     if (!hasValue(edit[key])) missing.push(accountFieldLabel(key))
   }
   for (const message of Object.values(accountDateErrors(edit))) {
     if (message) missing.push(message)
   }
-  if (serverOAuth) {
-    if (!hasServerOAuthCredential(edit))
-      missing.push(
-        t(vendor === 'copilot' ? 'onboard.copilotAuthorizationRequired' : 'onboard.agyAuthorizationRequired'),
-      )
-    if (vendorRequiresDeliveryProxy(vendor) && !hasValue(edit.proxy_id)) missing.push(accountFieldLabel('proxy_id'))
+  if (edit.vendor === 'agy') {
+    if (!hasAgyCredential(edit)) missing.push(t('onboard.agyAuthorizationRequired'))
+    const agyNeedsProxy = hasValue(edit.oauth_session_id) || registerLocationNeedsCustomProxy(edit.register_location)
+    if (agyNeedsProxy && !hasValue(edit.proxy_id)) missing.push(accountFieldLabel('proxy_id'))
+  } else if (edit.vendor === 'copilot') {
+    if (!hasCopilotCredential(edit)) missing.push(t('onboard.copilotAuthorizationRequired'))
+    const copilotNeedsProxy =
+      hasValue(edit.oauth_session_id) || registerLocationNeedsCustomProxy(edit.register_location)
+    if (copilotNeedsProxy && !hasValue(edit.proxy_id)) missing.push(accountFieldLabel('proxy_id'))
   } else if (!keepsSavedCredential(edit)) {
     for (const [key] of credentialFields) if (credentialMissing(edit, key)) missing.push(credentialLabels[key]!)
   }
@@ -315,46 +470,72 @@ export function buildCredential(
 
 /** Validates the whole form and returns the onboarding request body. */
 export function buildOnboardPayload(edit: AccountForm): Record<string, unknown> {
-  const vendor = normalizeAccountVendor(edit.vendor)
-  const serverOAuth = isServerOAuthVendor(vendor)
-  const needsPassword = vendorRequiresPassword(vendor)
+  const vendor = edit.vendor === 'agy' ? 'agy' : edit.vendor === 'copilot' ? 'copilot' : 'claude'
   for (const [key] of accountRequiredFields) {
-    if (key === 'password' && (edit.password_configured || !needsPassword)) continue
+    if (key === 'password' && (edit.password_configured || vendor === 'agy')) continue
     if (accountDateKeys.includes(key as AccountDateKey)) continue
     if (!hasValue(edit[key])) throw new Error(t('model.accountForm.fieldRequired', { field: accountFieldLabel(key) }))
   }
   const dateErrors = accountDateErrors(edit)
   const dateKey = firstAccountDateError(dateErrors)
   if (dateKey) throw new Error(dateErrors[dateKey]!)
-  const account = String(edit.account)
-  if (account.includes('@') && !EMAIL_PATTERN.test(account)) throw new Error(t('model.accountForm.accountEmailInvalid'))
-  const credential = serverOAuth ? null : buildCredential(edit)
-  if (!serverOAuth && !credential && !edit.credentials_configured && !edit.oauth_session_id) {
+  const account = String(edit.account).trim()
+  if (/\s/.test(account) || (account.includes('@') && !EMAIL_PATTERN.test(account))) {
+    throw new Error(t('model.accountForm.accountEmailInvalid'))
+  }
+  if (vendor === 'copilot') {
+    if (!hasCopilotCredential(edit)) throw new Error(t('onboard.copilotAuthorizationRequired'))
+    const copilotNeedsProxy =
+      hasValue(edit.oauth_session_id) || registerLocationNeedsCustomProxy(edit.register_location)
+    if (copilotNeedsProxy && !hasValue(edit.proxy_id)) {
+      throw new Error(t('model.accountForm.fieldRequired', { field: accountFieldLabel('proxy_id') }))
+    }
+  }
+  const credential = vendor === 'claude' ? buildCredential(edit) : null
+  if (vendor === 'claude' && !credential && !edit.credentials_configured && !edit.oauth_session_id) {
     throw new Error(t('model.accountForm.credRequired'))
   }
-  if (serverOAuth && !hasServerOAuthCredential(edit)) {
-    throw new Error(
-      t(vendor === 'copilot' ? 'onboard.copilotAuthorizationRequired' : 'onboard.agyAuthorizationRequired'),
-    )
+  if (vendor === 'agy') {
+    if (!hasAgyCredential(edit)) throw new Error(t('onboard.agyAuthorizationRequired'))
+    const agyNeedsProxy = hasValue(edit.oauth_session_id) || registerLocationNeedsCustomProxy(edit.register_location)
+    if (agyNeedsProxy && !hasValue(edit.proxy_id)) {
+      throw new Error(t('model.accountForm.fieldRequired', { field: accountFieldLabel('proxy_id') }))
+    }
+    const authEmail =
+      edit.agy_auth_json && typeof edit.agy_auth_json.id_token_email === 'string'
+        ? edit.agy_auth_json.id_token_email.trim()
+        : ''
+    if (authEmail && authEmail.toLowerCase() !== account.toLowerCase()) {
+      throw new Error(t('onboard.agyErrors.emailMismatch'))
+    }
   }
-  if (vendorRequiresDeliveryProxy(vendor) && !edit.proxy_id)
-    throw new Error(t('model.accountForm.fieldRequired', { field: accountFieldLabel('proxy_id') }))
   const payload: Record<string, unknown> = { platform_connection_id: edit.platform_connection_id, vendor }
-  if (credential) payload.auth_json = credential
-  if (edit.oauth_session_id) payload.oauth_session_id = edit.oauth_session_id
-  if (vendor === 'copilot' && hasValue(edit.expected_plan)) {
-    payload.expected_plan = String(edit.expected_plan).trim()
+  if (vendor === 'copilot') {
+    if (edit.oauth_session_id) payload.oauth_session_id = edit.oauth_session_id
+    else if (edit.copilot_auth_json) payload.auth_json = edit.copilot_auth_json
+  } else if (vendor === 'agy') {
+    if (edit.oauth_session_id) payload.oauth_session_id = edit.oauth_session_id
+    else if (edit.agy_auth_json) payload.auth_json = edit.agy_auth_json
+  } else {
+    if (credential) payload.auth_json = credential
+    if (edit.oauth_session_id) payload.oauth_session_id = edit.oauth_session_id
   }
-  // An empty proxy_id explicitly clears a saved Copilot delivery proxy.
-  if (vendorRequiresDeliveryProxy(vendor) || (vendor === 'copilot' && edit.id && edit.proxy_id === ''))
-    payload.proxy_id = edit.proxy_id || ''
-  else if (hasValue(edit.proxy_id)) payload.proxy_id = edit.proxy_id
-  const claudeOnlyKeys = new Set(['balance', 'payment_method', 'register_device', 'recharge_time', 'warranty_period'])
+  // Send proxy_id whenever selected; omit empty proxy_id so US manual AGY/Copilot lets upstream auto-assign.
+  if (hasValue(edit.proxy_id)) payload.proxy_id = edit.proxy_id
   for (const key of accountPayloadKeys) {
-    if (key === 'password' && !needsPassword) continue
-    if (key === 'tags' && vendor === 'copilot') continue
-    if (serverOAuth && claudeOnlyKeys.has(key)) continue
+    if (key === 'password' && vendor === 'agy') continue
     if (key === 'proxy_id') continue
+    if (
+      (vendor === 'copilot' || vendor === 'agy') &&
+      (key === 'balance' ||
+        key === 'payment_method' ||
+        key === 'register_device' ||
+        key === 'recharge_time' ||
+        key === 'warranty_period')
+    ) {
+      continue
+    }
+    if (vendor === 'copilot' && key === 'tags') continue
     if (hasValue(edit[key])) payload[key] = edit[key]
   }
   return payload
@@ -367,25 +548,62 @@ export function applyAgyOAuthSummary(
 ): void {
   edit.vendor = 'agy'
   edit.oauth_session_id = result.oauth_session_id
+  edit.agy_auth_json = null
   if (result.account) edit.account = result.account
   edit.replace_credentials = true
 }
 
-/** Apply Copilot OAuth Device Flow summary (no tokens in the browser). */
+/** Apply a manually uploaded or pasted AGY auth_json (RT shorthand or CLI full JSON). */
+export function applyAgyAuthJson(
+  edit: AccountForm,
+  text: string,
+): { auth: AgyAuthPayload; mode: 'rt' | 'cli'; email?: string } {
+  const parsed = parseAgyAuthJson(text)
+  if (
+    edit.id &&
+    edit.account &&
+    parsed.email &&
+    parsed.email.toLowerCase() !== String(edit.account).trim().toLowerCase()
+  ) {
+    throw new Error(t('onboard.agyErrors.emailMismatch'))
+  }
+  edit.vendor = 'agy'
+  delete edit.oauth_session_id
+  edit.agy_auth_json = parsed.auth
+  if (parsed.email) edit.account = parsed.email
+  if (edit.id) edit.replace_credentials = true
+  return parsed
+}
+
+/** Apply Copilot Device Flow OAuth summary (tokens stay on the server). */
 export function applyCopilotOAuthSummary(
   edit: AccountForm,
-  result: { oauth_session_id: string; account?: string; login?: string; plan?: string },
+  result: { oauth_session_id: string; account: string; expected_plan?: string; suggested_plan?: string },
 ): void {
   edit.vendor = 'copilot'
   edit.oauth_session_id = result.oauth_session_id
-  const identity = result.account || result.login || ''
-  if (identity && !edit.id) edit.account = identity
-  // Keep outer supplier plan independent from GitHub's detected expected_plan,
-  // and always reset stale expected_plan when the new auth did not report one.
-  const detectedPlan = result.plan?.trim() || ''
-  if (detectedPlan) edit.expected_plan = detectedPlan
-  else delete edit.expected_plan
+  edit.copilot_auth_json = null
+  if (result.account && (!edit.id || !hasValue(edit.account))) edit.account = result.account
+  const plan = result.suggested_plan || suggestedCopilotPlan(result.expected_plan || '')
+  if (plan && (!hasValue(edit.plan) || !String(edit.plan).trim().toLowerCase().startsWith('copilot/'))) {
+    edit.plan = plan
+  }
   edit.replace_credentials = true
+}
+
+/** Apply a manually uploaded or pasted Copilot auth_json object. */
+export function applyCopilotAuthJson(edit: AccountForm, text: string): CopilotAuthPayload {
+  const parsed = parseCopilotAuthJson(text)
+  edit.vendor = 'copilot'
+  delete edit.oauth_session_id
+  edit.copilot_auth_json = parsed
+  if (!hasValue(edit.account)) edit.account = parsed.expected_login
+  const plan = suggestedCopilotPlan(parsed.expected_plan)
+  if (plan && (!hasValue(edit.plan) || !String(edit.plan).trim().toLowerCase().startsWith('copilot/'))) {
+    edit.plan = plan
+  }
+  if (edit.id) edit.replace_credentials = true
+  return parsed
 }
 
 /**
@@ -395,28 +613,26 @@ export function applyCopilotOAuthSummary(
  * the sealed credential.
  */
 export function buildReauthorizePayload(edit: AccountForm): {
-  auth_json?: CredentialPayload
+  auth_json?: CredentialPayload | CopilotAuthPayload | AgyAuthPayload
   proxy_id: string
   claude_device_ids?: string[]
   oauth_session_id?: string
-  expected_plan?: string
 } {
-  const vendor = normalizeAccountVendor(edit.vendor)
-  const serverOAuth = isServerOAuthVendor(vendor)
   const proxy_id = String(edit.proxy_id ?? '')
-  const expectedPlan =
-    vendor === 'copilot' && hasValue(edit.expected_plan) ? { expected_plan: String(edit.expected_plan).trim() } : {}
   if (keepsSavedCredential(edit)) {
-    if (serverOAuth) return { proxy_id, ...expectedPlan }
+    if (edit.vendor === 'agy' || edit.vendor === 'copilot') return { proxy_id }
     const ids = parseDeviceIds(edit.claude_device_ids_text)
     return ids.length ? { proxy_id, claude_device_ids: ids } : { proxy_id }
   }
-  if (serverOAuth) {
-    if (!edit.oauth_session_id)
-      throw new Error(
-        t(vendor === 'copilot' ? 'onboard.copilotAuthorizationRequired' : 'onboard.agyAuthorizationRequired'),
-      )
-    return { proxy_id, oauth_session_id: edit.oauth_session_id, ...expectedPlan }
+  if (edit.vendor === 'agy') {
+    if (edit.oauth_session_id) return { proxy_id, oauth_session_id: edit.oauth_session_id }
+    if (edit.agy_auth_json) return { proxy_id, auth_json: edit.agy_auth_json }
+    throw new Error(t('onboard.agyAuthorizationRequired'))
+  }
+  if (edit.vendor === 'copilot') {
+    if (edit.oauth_session_id) return { proxy_id, oauth_session_id: edit.oauth_session_id }
+    if (edit.copilot_auth_json) return { proxy_id, auth_json: edit.copilot_auth_json }
+    throw new Error(t('onboard.copilotAuthorizationRequired'))
   }
   const credential = buildCredential(edit, { reuseSavedFields: !!edit.id && !!edit.credentials_configured })
   if (!credential) throw new Error(t('model.accountForm.finishOAuth'))
@@ -606,9 +822,9 @@ export function completionChecklist(
       anchor: fieldAnchors.registerTime,
     })
   const deviceCount = parseDeviceIds(edit.claude_device_ids_text).length
-  const vendor = normalizeAccountVendor(edit.vendor)
-  const serverOAuth = isServerOAuthVendor(vendor)
-  if (vendorRequiresPassword(vendor)) {
+  const isAgy = edit.vendor === 'agy'
+  const isCopilot = edit.vendor === 'copilot'
+  if (!isAgy) {
     items.push({
       key: 'password',
       label: t('model.accountForm.checklist.password'),
@@ -624,7 +840,7 @@ export function completionChecklist(
     done: hasValue(edit.plan_start_time) && hasValue(edit.plan_end_time),
     anchor: fieldAnchors.planStart,
   })
-  if (!serverOAuth) {
+  if (!isAgy && !isCopilot) {
     items.push({
       key: 'device_ids',
       label: t('model.accountForm.checklist.device_ids'),
@@ -637,6 +853,10 @@ export function completionChecklist(
       anchor: fieldAnchors.deviceIds,
     })
   }
+  const agyRequiresProxy =
+    isAgy && (hasValue(edit.oauth_session_id) || registerLocationNeedsCustomProxy(edit.register_location))
+  const copilotRequiresProxy =
+    isCopilot && (hasValue(edit.oauth_session_id) || registerLocationNeedsCustomProxy(edit.register_location))
   items.push(
     {
       key: 'connection',
@@ -663,36 +883,41 @@ export function completionChecklist(
       hint:
         hasValue(edit.proxy_id) && names.proxy
           ? t('model.accountForm.checklist.proxyPicked', { name: names.proxy })
-          : !hasValue(edit.proxy_id) && hasValue(edit.credential_proxy_url)
+          : !isAgy && !isCopilot && !hasValue(edit.proxy_id) && hasValue(edit.credential_proxy_url)
             ? t('model.accountForm.checklist.proxyUrlFilled')
-            : vendor === 'copilot'
-              ? t('model.accountForm.checklist.proxyOptionalCopilot')
-              : !serverOAuth && !registerLocationNeedsCustomProxy(edit.register_location)
-                ? t('model.accountForm.checklist.proxyOptionalUS')
-                : t('model.accountForm.checklist.proxyPick'),
-      done:
-        vendor === 'agy'
-          ? hasValue(edit.proxy_id)
-          : vendor === 'copilot'
-            ? true
-            : saved ||
-              hasValue(edit.proxy_id) ||
-              hasValue(edit.credential_proxy_url) ||
-              !registerLocationNeedsCustomProxy(edit.register_location),
+            : !agyRequiresProxy && !copilotRequiresProxy && !registerLocationNeedsCustomProxy(edit.register_location)
+              ? t('model.accountForm.checklist.proxyOptionalUS')
+              : t('model.accountForm.checklist.proxyPick'),
+      done: isAgy
+        ? hasValue(edit.proxy_id) || !agyRequiresProxy
+        : isCopilot
+          ? hasValue(edit.proxy_id) || !copilotRequiresProxy
+          : saved ||
+            hasValue(edit.proxy_id) ||
+            hasValue(edit.credential_proxy_url) ||
+            !registerLocationNeedsCustomProxy(edit.register_location),
       anchor: fieldAnchors.proxy,
     },
   )
   // Credential fields OAuth normally supplies; listed only while some are
   // missing (a thin paste, or a profile call that failed upstream).
-  if (serverOAuth && !hasServerOAuthCredential(edit)) {
+  if (isAgy && !hasAgyCredential(edit)) {
     items.push({
       key: 'credentials',
       label: t('model.accountForm.checklist.credentials'),
-      hint: t(vendor === 'copilot' ? 'onboard.copilotAuthorizationRequired' : 'onboard.agyAuthorizationRequired'),
+      hint: t('onboard.agyAuthorizationRequired'),
       done: false,
       anchor: fieldAnchors.credentials,
     })
-  } else if (!saved && !serverOAuth) {
+  } else if (isCopilot && !hasCopilotCredential(edit)) {
+    items.push({
+      key: 'credentials',
+      label: t('model.accountForm.checklist.credentials'),
+      hint: t('onboard.copilotAuthorizationRequired'),
+      done: false,
+      anchor: fieldAnchors.credentials,
+    })
+  } else if (!saved && !isAgy && !isCopilot) {
     const gaps = credentialFields
       .filter(([key]) => key !== 'credential_proxy_url' && credentialMissing(edit, key))
       .map(([, field]) => field as string)

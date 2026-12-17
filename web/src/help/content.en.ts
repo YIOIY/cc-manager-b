@@ -146,6 +146,86 @@ export const helpTopics: HelpTopic[] = [
     ],
   },
   {
+    id: 'copilot-onboard',
+    group: 'manual',
+    title: 'Copilot onboarding guide',
+    summary: 'Proxy device OAuth or manual auth.json, script & error guide.',
+    icon: 'onboard',
+    keywords: [
+      'Copilot',
+      'GitHub',
+      'copilot_auth.py',
+      'github_oauth',
+      'expected_login',
+      'expected_plan',
+      'device flow',
+    ],
+    blocks: [
+      {
+        type: 'p',
+        text: 'Select vendor 「Copilot」 in 「Add account」. Enter the GitHub username (not email or display name; e.g. demo-hash for github.com/demo-hash) and account password.',
+      },
+      {
+        type: 'steps',
+        items: [
+          'One-click proxy authorization: choose a pool proxy first (required for all regions including US), enter the GitHub username, click 「Get device code」, open https://github.com/login/device to enter the user_code, and wait for automatic verification.',
+          'Manual auth.json upload/paste: run copilot_auth.py with Python 3.9+ locally to export auth.json and upload or paste it. For US accounts using manual auth.json, proxy may be omitted (platform auto-assigns a US proxy); non-US accounts must supply a proxy.',
+          'Fill password, plan (copilot/individual_max or copilot/business), registration date, and plan dates before submitting.',
+        ],
+      },
+      {
+        type: 'code',
+        label: 'Run copilot_auth.py locally (Python 3.9+)',
+        text: 'python3 copilot_auth.py demo-hash',
+      },
+      {
+        type: 'code',
+        label: 'auth.json example (4 required fields, no proxy_url)',
+        text: `{
+  "type": "github_oauth",
+  "oauth_token": "ghu_EXAMPLE",
+  "expected_login": "demo-hash",
+  "expected_plan": "individual_max"
+}`,
+      },
+      {
+        type: 'note',
+        tone: 'warn',
+        text: 'If expected_plan is free, verify the signed-in GitHub account and wait for the subscription or org seat to activate—do not edit the plan value manually. Proxy is selected separately and never written into auth.json.',
+      },
+      {
+        type: 'table',
+        head: ['Status', 'Symptom / error', 'Action'],
+        rows: [
+          ['Pending login', 'No error yet', 'Queue backlog on platform; refresh later without resubmitting.'],
+          [
+            'Login failed',
+            'token exchange failed (403/404)',
+            'Check expected_login and subscription/seat, then re-authorize.',
+          ],
+          [
+            'Login failed',
+            'invalid account proxy URL',
+            'Provide scheme, host, and port; remove path/query on SOCKS URLs.',
+          ],
+          ['Bind failed', 'no_available_proxy', 'Attach a proxy for non-US, or attach a custom proxy for US.'],
+          [
+            'Offline',
+            'GitHub authorization expired',
+            'Re-authorize (or rerun script in a fresh folder) and update credentials.',
+          ],
+          [
+            'Offline',
+            'No available Copilot entitlement',
+            'Check personal subscription or confirm Business seat assignment.',
+          ],
+          ['Offline', 'Accept latest GitHub terms', 'Sign in to GitHub to accept updated terms, then re-authorize.'],
+        ],
+      },
+      { type: 'link', text: 'After submit: Onboarding results and retry', topic: 'after-submit' },
+    ],
+  },
+  {
     id: 'after-submit',
     group: 'manual',
     title: 'Onboarding results and retry',

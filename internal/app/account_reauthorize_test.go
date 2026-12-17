@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"cc-manager/internal/agyoauth"
-	"cc-manager/internal/copilotoauth"
 )
 
 func reauthAuth(email string) map[string]any {
@@ -85,71 +84,6 @@ func TestAgyReauthorizeSendsOAuthCredentialsWithAgyFields(t *testing.T) {
 		"aws_region": "", "aws_project_id": "", "aws_auth_type": "arn", "account_id": email,
 		"proxy_type": "", "proxy_region": "", "account_type": float64(2), "remark": "",
 		"cpa_plan": "agy/pro", "cpa_plan_start_time": "2026-11-11", "cpa_plan_end_time": "2026-12-10",
-		"cpa_register_location": "US", "cpa_register_time": "2026-11-03", "cpa_auth_json": string(encoded),
-	}
-	if got := stub.updates[0]; !reflect.DeepEqual(got, want) {
-		t.Fatalf("upstream request=%+v want %+v", got, want)
-	}
-	if saved, err := a.loadCredential(id); err != nil || !reflect.DeepEqual(saved, auth) {
-		t.Fatalf("local credential=%+v err=%v", saved, err)
-	}
-}
-
-func TestCopilotReauthorizeSendsOAuthCredentialsWithCopilotFields(t *testing.T) {
-	a, stub, admin := routesFixture(t)
-	a.copilotStartFlow = func(context.Context, *http.Client) (copilotoauth.Pending, error) {
-		return copilotoauth.Pending{
-			DeviceCode:      "dev-reauth",
-			UserCode:        "REAU-1234",
-			VerificationURI: "https://github.com/login/device",
-			ExpiresAt:       time.Now().Add(15 * time.Minute),
-			Interval:        5,
-		}, nil
-	}
-	const login = "copilot-reauth"
-	remote := remoteAccount(897276, login, "using", "2026-11-11 19:36", nil, map[string]any{"plan": "copilot/business"})
-	remote["provider"], remote["model"] = "copilot", "copilot/business"
-	stub.setAccounts(remote)
-	if err := a.syncWebAccounts(context.Background(), "conn"); err != nil {
-		t.Fatal(err)
-	}
-	id := queryString(t, a, `SELECT id FROM accounts WHERE account=? AND vendor='copilot'`, login)
-	if _, err := a.DB.Exec(`INSERT INTO proxies(id,name,scheme,host,port,enabled,created_at,updated_at) VALUES('copilot-exit','exit','http','127.0.0.1',9091,1,?,?)`, now(), now()); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := a.DB.Exec(`UPDATE accounts SET proxy_id='copilot-exit' WHERE id=?`, id); err != nil {
-		t.Fatal(err)
-	}
-	start := admin.do(http.MethodPost, "/api/v1/copilot-oauth/sessions", fmt.Sprintf(`{"proxy_id":"copilot-exit","account_id":%q}`, id))
-	body := readBody(start)
-	var started struct {
-		Data struct{ ID string } `json:"data"`
-	}
-	if err := json.Unmarshal([]byte(body), &started); err != nil || start.StatusCode != http.StatusCreated || started.Data.ID == "" {
-		t.Fatalf("start status=%d body=%s err=%v", start.StatusCode, body, err)
-	}
-	auth := map[string]any{
-		"type":           "github_oauth",
-		"oauth_token":    "gho_reauth_fresh",
-		"expected_login": login,
-		"expected_plan":  "business",
-	}
-	a.cacheCopilotOAuthResult(started.Data.ID, copilotoauth.Result{Login: login, Plan: "business", Auth: auth}, true)
-
-	res := postReauth(t, admin, id, map[string]any{"proxy_id": "copilot-exit", "oauth_session_id": started.Data.ID})
-	responseBody := readBody(res)
-	if res.StatusCode != http.StatusOK || !strings.Contains(responseBody, `"upstream_id":"897276"`) || len(stub.updates) != 1 {
-		t.Fatalf("status=%d body=%s updates=%d", res.StatusCode, responseBody, len(stub.updates))
-	}
-	encoded, err := json.Marshal(auth)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := map[string]any{
-		"provider": "copilot", "model": "copilot/business", "adc_config": "", "api_key": "", "region": "",
-		"aws_region": "", "aws_project_id": "", "aws_auth_type": "arn", "account_id": login,
-		"proxy_type": "", "proxy_region": "", "account_type": float64(2), "remark": "",
-		"cpa_plan": "copilot/business", "cpa_plan_start_time": "2026-11-11", "cpa_plan_end_time": "2026-12-10",
 		"cpa_register_location": "US", "cpa_register_time": "2026-11-03", "cpa_auth_json": string(encoded),
 	}
 	if got := stub.updates[0]; !reflect.DeepEqual(got, want) {
@@ -685,5 +619,59 @@ func TestReauthorizeReloadsOmittedProxyUnderLock(t *testing.T) {
 	}
 	if len(stub.updates) != 0 {
 		t.Fatal("changed exit was pushed without a new authorization")
+	}
+}
+
+func TestCopilotReauthorizeChecksLoginAndSendsCopilotFields(t *testing.T) {
+	a, stub, admin := routesFixture(t)
+	const login = "copilot-reauth"
+	remote := remoteAccount(897276, login, "using", "2026-11-11 19:36", nil, map[string]any{"plan": "copilot/business"})
+	remote["provider"], remote["model"] = "copilot", "copilot/business"
+	stub.setAccounts(remote)
+	if err := a.syncWebAccounts(context.Background(), "conn"); err != nil {
+		t.Fatal(err)
+	}
+	id := queryString(t, a, `SELECT id FROM accounts WHERE account=? AND vendor='copilot'`, login)
+	auth := map[string]any{
+		"type":           "github_oauth",
+		"oauth_token":    "gho_reauth_fresh",
+		"expected_login": login,
+		"expected_plan":  "business",
+	}
+	auth["expected_login"] = "different-login"
+	assertEnvelope(t, postReauth(t, admin, id, map[string]any{"auth_json": auth}), http.StatusUnprocessableEntity, "VALIDATION_FAILED")
+	if len(stub.updates) != 0 {
+		t.Fatal("mismatched GitHub login reached upstream")
+	}
+	auth["expected_login"] = login
+	res := postReauth(t, admin, id, map[string]any{"auth_json": auth})
+	responseBody := readBody(res)
+	if res.StatusCode != http.StatusOK || !strings.Contains(responseBody, `"upstream_id":"897276"`) || len(stub.updates) != 1 {
+		t.Fatalf("status=%d body=%s updates=%d", res.StatusCode, responseBody, len(stub.updates))
+	}
+	encoded, err := json.Marshal(auth)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]any{
+		"provider": "copilot", "model": "copilot/business", "adc_config": "", "api_key": "", "region": "",
+		"aws_region": "", "aws_project_id": "", "aws_auth_type": "arn", "account_id": login,
+		"proxy_type": "", "proxy_region": "", "account_type": float64(2), "remark": "",
+		"cpa_plan": "copilot/business", "cpa_plan_start_time": "2026-11-11", "cpa_plan_end_time": "2026-12-10",
+		"cpa_register_location": "US", "cpa_register_time": "2026-11-03", "cpa_auth_json": string(encoded),
+	}
+	if got := stub.updates[0]; !reflect.DeepEqual(got, want) {
+		t.Fatalf("upstream request=%+v want %+v", got, want)
+	}
+	if saved, err := a.loadCredential(id); err != nil || !reflect.DeepEqual(saved, auth) {
+		t.Fatalf("local credential=%+v err=%v", saved, err)
+	}
+	if _, err := a.DB.Exec("UPDATE accounts SET account=? WHERE id=?", "delivery@example.com", id); err != nil {
+		t.Fatal(err)
+	}
+	auth["expected_login"] = "different-login"
+	assertEnvelope(t, postReauth(t, admin, id, map[string]any{"auth_json": auth}), http.StatusUnprocessableEntity, "VALIDATION_FAILED")
+	if len(stub.updates) != 1 {
+		t.Fatal("saved GitHub identity was ignored for email account")
 	}
 }

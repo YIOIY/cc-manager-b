@@ -470,19 +470,18 @@ func oauthPendingStage(p oauthPending) string {
 func oauthPendingResponse(id string, p oauthPending) map[string]any {
 	provider := oauthProviderKey(p.provider)
 	if provider == "copilot" {
-		body := map[string]any{
-			"id":                        id,
-			"user_code":                 p.copilotFlow.UserCode,
-			"verification_uri":          p.copilotFlow.VerificationURI,
-			"verification_uri_complete": p.copilotFlow.VerificationURIComplete,
-			"interval":                  p.copilotFlow.Interval,
-			"expires_at":                p.expires.UTC().Format(time.RFC3339),
-			"proxy_id":                  p.proxyID,
-			"account_id":                p.accountID,
-			"stage":                     oauthPendingStage(p),
-			"vendor":                    provider,
+		return map[string]any{
+			"id":               id,
+			"account":          p.copilotFlow.Account,
+			"verification_uri": p.copilotFlow.VerificationURI,
+			"user_code":        p.copilotFlow.UserCode,
+			"interval":         p.copilotFlow.Interval,
+			"expires_at":       p.expires.UTC().Format(time.RFC3339),
+			"proxy_id":         p.proxyID,
+			"account_id":       p.accountID,
+			"stage":            oauthPendingStage(p),
+			"vendor":           "copilot",
 		}
-		return body
 	}
 	authURL := p.flow.URL
 	if provider == "agy" {

@@ -1,215 +1,307 @@
 <template>
   <div class="copilot-oauth-panel claude-oauth-panel">
-    <div v-if="!compact" class="oauth-intro">
-      <span class="oauth-mark"><KeyRound :size="20" /></span>
-      <div>
-        <strong>{{ t('components.copilotOAuth.connectTitle') }}</strong>
-        <p>{{ t('components.copilotOAuth.freshHint') }}</p>
-      </div>
+    <div class="copilot-mode-switch" role="tablist">
+      <button
+        type="button"
+        role="tab"
+        data-copilot-mode="oauth"
+        :aria-selected="mode === 'oauth'"
+        :class="['copilot-mode-tab', { 'is-active': mode === 'oauth' }]"
+        :disabled="busy"
+        @click="switchMode('oauth')"
+      >
+        {{ t('components.copilotOAuth.modeOneClick') }}
+      </button>
+      <button
+        type="button"
+        role="tab"
+        data-copilot-mode="manual"
+        :aria-selected="mode === 'manual'"
+        :class="['copilot-mode-tab', { 'is-active': mode === 'manual' }]"
+        :disabled="busy"
+        @click="switchMode('manual')"
+      >
+        {{ t('components.copilotOAuth.modeManual') }}
+      </button>
     </div>
-    <ol v-if="pending" class="oauth-steps">
-      <li>{{ t('components.copilotOAuth.stepGenerate') }}</li>
-      <li>{{ t('components.copilotOAuth.stepLogin') }}</li>
-      <li>{{ t('components.copilotOAuth.stepWait') }}</li>
-    </ol>
+
     <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon />
-    <p v-if="retryAfter > 0" role="status">{{ t('components.copilotOAuth.retryWait', { n: retryAfter }) }}</p>
-    <div v-if="error && proxyProblem" class="oauth-proxy-problem">
-      <span>{{ t('components.copilotOAuth.proxyProblem') }}</span>
-      <el-button text type="primary" data-change-proxy :disabled="busy" @click="emit('change-proxy')">{{
-        t('components.copilotOAuth.changeProxy')
-      }}</el-button>
-    </div>
-    <template v-if="pending">
-      <label class="oauth-label" for="copilot-user-code">{{ t('components.copilotOAuth.userCodeLabel') }}</label>
-      <div class="oauth-link-row">
-        <a
-          :href="pending.verification_uri_complete || pending.verification_uri"
-          target="_blank"
-          rel="noopener noreferrer"
-          class="oauth-open oauth-open-primary"
-          ><ExternalLink :size="16" />{{ t('components.copilotOAuth.openVerify') }}</a
-        >
-        <el-input id="copilot-user-code" class="copilot-user-code" :model-value="pending.user_code" readonly />
-        <el-button :disabled="busy" :aria-label="t('components.copilotOAuth.copyCode')" @click="copyCode"
-          ><Copy :size="16"
-        /></el-button>
-      </div>
-      <div class="oauth-link-caption">
-        <span>{{
-          copied
-            ? t('components.copilotOAuth.codeCopied')
-            : t('components.copilotOAuth.pollingHint', { n: pollInterval })
-        }}</span>
-        <el-button text :disabled="busy || disabled || retryAfter > 0" @click="start(true)">{{
-          t('components.copilotOAuth.invalidate')
+
+    <template v-if="mode === 'oauth'">
+      <ol v-if="pending" class="oauth-steps">
+        <li>{{ t('components.copilotOAuth.step1') }}</li>
+        <li>{{ t('components.copilotOAuth.step2') }}</li>
+        <li>{{ t('components.copilotOAuth.step3') }}</li>
+      </ol>
+
+      <div v-if="summary" class="oauth-done" data-copilot-oauth-done>
+        <span class="oauth-done-mark"><CheckCircle2 :size="20" /></span>
+        <div class="oauth-done-body">
+          <div class="oauth-done-title">
+            <strong>{{ t('components.copilotOAuth.connected') }}</strong>
+            <span class="oauth-done-email">{{ summary.account }}</span>
+          </div>
+          <p class="oauth-done-meta">
+            <span>{{
+              t('components.copilotOAuth.connectedDetail', {
+                account: summary.account,
+                plan: summary.expected_plan,
+              })
+            }}</span>
+          </p>
+        </div>
+        <el-button text :disabled="busy || disabled" @click="restart">{{
+          t('components.copilotOAuth.reauth')
         }}</el-button>
       </div>
-      <el-button
-        type="primary"
-        :loading="polling"
-        :disabled="busy || polling || disabled || retryAfter > 0 || !proxyId"
-        class="oauth-poll"
-        @click="pollNow"
-        >{{ t('components.copilotOAuth.checkStatus') }}</el-button
-      >
-    </template>
-    <div v-else-if="summary" class="oauth-done">
-      <span class="oauth-done-mark"><CheckCircle2 :size="20" /></span>
-      <div class="oauth-done-body">
-        <div class="oauth-done-title">
-          <strong>{{ t('components.copilotOAuth.connected') }}</strong>
-          <span class="oauth-done-email">{{ summary.login || summary.account }}</span>
+
+      <template v-else-if="pending">
+        <div class="copilot-device-card" data-copilot-device-card>
+          <div class="copilot-device-code-block">
+            <span class="copilot-device-label">{{ t('components.copilotOAuth.codeLabel') }}</span>
+            <div class="copilot-device-code-row">
+              <strong class="copilot-device-code" data-copilot-user-code>{{ pending.user_code }}</strong>
+              <el-button size="small" @click="copyCode">
+                <Copy :size="14" />{{
+                  codeCopied ? t('components.copilotOAuth.codeCopied') : t('components.copilotOAuth.copyCode')
+                }}
+              </el-button>
+            </div>
+          </div>
+          <div class="copilot-device-actions">
+            <a
+              :href="pending.verification_uri"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="oauth-open oauth-open-primary"
+            >
+              <ExternalLink :size="15" />{{ t('components.copilotOAuth.openVerify') }}
+            </a>
+            <el-button text :disabled="busy" @click="cancelPending">{{
+              t('components.copilotOAuth.cancelSession')
+            }}</el-button>
+          </div>
+          <p class="copilot-polling-status" role="status">
+            {{ t('components.copilotOAuth.pollingStatus', { n: pollInterval }) }}
+          </p>
         </div>
-        <p v-if="summary.plan" class="oauth-done-meta">
-          <span>{{ t('components.copilotOAuth.detectedPlan', { plan: summary.plan }) }}</span>
-        </p>
+      </template>
+
+      <div v-else class="copilot-start-form">
+        <label class="oauth-label" for="copilot-github-login">{{ t('components.copilotOAuth.usernameLabel') }}</label>
+        <div class="copilot-start-row">
+          <el-input
+            id="copilot-github-login"
+            v-model="githubLogin"
+            data-copilot-login-input
+            :disabled="busy"
+            :placeholder="t('components.copilotOAuth.usernamePlaceholder')"
+            autocomplete="off"
+            @keyup.enter.prevent="start(false)"
+          />
+          <el-button
+            type="primary"
+            data-copilot-start
+            :loading="starting"
+            :disabled="disabled || !proxyId || !githubLogin.trim()"
+            @click="start(false)"
+          >
+            {{ starting ? t('components.copilotOAuth.starting') : t('components.copilotOAuth.startButton') }}
+          </el-button>
+        </div>
       </div>
-      <el-button text :loading="busy" :disabled="disabled || retryAfter > 0" @click="start(true)">{{
-        t('components.copilotOAuth.reauth')
-      }}</el-button>
-    </div>
-    <el-button
-      v-else
-      type="primary"
-      :loading="busy"
-      :disabled="disabled || retryAfter > 0 || !proxyId"
-      @click="start(false)"
-      >{{ t('components.copilotOAuth.loginCopilot') }}</el-button
-    >
-    <p v-if="!proxyId && !pending && !summary" class="oauth-paste-hint">
-      {{ t('components.copilotOAuth.proxyRequired') }}
-    </p>
+    </template>
+
+    <template v-else>
+      <div v-if="manualAuth" class="oauth-done" data-copilot-manual-done>
+        <span class="oauth-done-mark"><CheckCircle2 :size="20" /></span>
+        <div class="oauth-done-body">
+          <div class="oauth-done-title">
+            <strong>{{ t('components.copilotOAuth.manualConnected') }}</strong>
+            <span class="oauth-done-email">{{ manualAuth.expected_login }}</span>
+          </div>
+          <p class="oauth-done-meta">
+            <span>{{
+              t('components.copilotOAuth.connectedDetail', {
+                account: manualAuth.expected_login,
+                plan: manualAuth.expected_plan,
+              })
+            }}</span>
+          </p>
+        </div>
+        <el-button text :disabled="busy" @click="clearManual">{{ t('components.copilotOAuth.clearManual') }}</el-button>
+      </div>
+
+      <div v-else class="copilot-manual-form">
+        <div class="copilot-manual-toolbar">
+          <input
+            ref="fileInput"
+            type="file"
+            accept=".json,application/json"
+            class="copilot-file-input"
+            data-copilot-file-input
+            @change="onFileSelected"
+          />
+          <el-button size="small" :disabled="busy" @click="triggerFilePicker">
+            <Upload :size="14" />{{ t('components.copilotOAuth.uploadJson') }}
+          </el-button>
+          <a
+            class="copilot-download-inline"
+            href="/downloads/copilot_auth.py"
+            download="copilot_auth.py"
+            data-copilot-panel-download
+          >
+            <Download :size="14" />{{ t('components.copilotOAuth.downloadScript') }}
+          </a>
+        </div>
+        <el-input
+          v-model="manualText"
+          data-copilot-manual-input
+          type="textarea"
+          :rows="4"
+          :disabled="busy"
+          :placeholder="t('components.copilotOAuth.jsonPlaceholder')"
+          autocomplete="off"
+          spellcheck="false"
+        />
+        <div class="copilot-manual-actions">
+          <el-button
+            type="primary"
+            data-copilot-manual-parse
+            :disabled="busy || !manualText.trim()"
+            @click="parseManual"
+          >
+            {{ t('components.copilotOAuth.parseConfirm') }}
+          </el-button>
+        </div>
+      </div>
+    </template>
   </div>
 </template>
 
 <script setup lang="ts">
-import { onBeforeUnmount, ref } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { CheckCircle2, Copy, ExternalLink, KeyRound } from 'lucide-vue-next'
+import { CheckCircle2, Copy, Download, ExternalLink, Upload } from 'lucide-vue-next'
 import { api, ApiError, errorMessage } from '../api'
 import { copyText } from '../utils/clipboard'
 import { onboardAllowed, onboardBlockedMessage } from '../composables/useSession'
+import { GITHUB_USERNAME_PATTERN, parseCopilotAuthJson, type CopilotAuthPayload } from '../model/account-form'
 
 export type CopilotOAuthSummary = {
-  status?: 'authorized'
   oauth_session_id: string
   vendor: 'copilot'
   account: string
-  login?: string
-  email?: string
-  plan?: string
+  expected_plan: string
+  suggested_plan?: string
   credential_status: string
   warnings?: string[]
 }
 
 type Pending = {
   id: string
-  user_code: string
   verification_uri: string
-  verification_uri_complete?: string
+  user_code: string
   interval: number
   expires_at: string
+  account: string
   proxy_id?: string
-  account_id?: string
-  stage?: string
-  vendor?: string
-  retry_after_seconds?: number
 }
 
 type PollResponse =
-  { status: 'pending'; interval: number; expires_at?: string } | (CopilotOAuthSummary & { status: 'authorized' })
+  { status: 'pending'; interval?: number; expires_at?: string } | ({ status: 'ready' } & CopilotOAuthSummary)
 
 const props = defineProps<{
   proxyId?: string
   accountId?: string
-  email?: string
+  account?: string
   disabled?: boolean
   compact?: boolean
+  initialMode?: 'oauth' | 'manual'
+  manualAuth?: CopilotAuthPayload | null
 }>()
 
 const emit = defineEmits<{
   session: [id: string]
   started: []
   authorized: [result: CopilotOAuthSummary]
+  'manual-auth': [payload: CopilotAuthPayload]
+  'clear-manual': []
+  'mode-change': [mode: 'oauth' | 'manual']
   'change-proxy': []
   busy: [value: boolean]
 }>()
 
 const { t } = useI18n()
+const mode = ref<'oauth' | 'manual'>(props.initialMode || 'oauth')
+const initialLogin = (val?: string) => (val && GITHUB_USERNAME_PATTERN.test(val.trim()) ? val.trim() : '')
+const githubLogin = ref(initialLogin(props.account))
 const pending = ref<Pending | null>(null)
 const summary = ref<CopilotOAuthSummary | null>(null)
+const manualText = ref('')
 const error = ref('')
-const proxyProblem = ref(false)
-const busy = ref(false)
+const starting = ref(false)
 const polling = ref(false)
-const copied = ref(false)
+const codeCopied = ref(false)
 const pollInterval = ref(5)
-const retryAfter = ref(0)
+const fileInput = ref<HTMLInputElement | null>(null)
+
+const busy = computed(() => starting.value)
 let generation = 0
-let retryTimer: ReturnType<typeof setInterval> | null = null
 let pollTimer: ReturnType<typeof setTimeout> | null = null
 
-const deadSessionCodes = new Set(['OAUTH_SESSION_EXPIRED', 'OAUTH_IDENTITY_REJECTED'])
-function shouldRetireSession(e: ApiError) {
-  if (e.details?.oauth_session_expired === true) return true
-  if (deadSessionCodes.has(e.code)) return true
-  return e.code === 'OAUTH_EXCHANGE_FAILED' && e.details?.oauth_stage !== 'userinfo'
-}
+watch(
+  () => props.account,
+  (val) => {
+    const login = initialLogin(val)
+    if (login && !pending.value && !summary.value) githubLogin.value = login
+  },
+)
 
-function setBusy(v: boolean) {
-  busy.value = v
+function setStarting(v: boolean) {
+  starting.value = v
   emit('busy', v)
 }
+
 function clearPollTimer() {
   if (pollTimer) {
     clearTimeout(pollTimer)
     pollTimer = null
   }
+  polling.value = false
 }
-function clearRetryCountdown() {
-  retryAfter.value = 0
-  if (retryTimer) {
-    clearInterval(retryTimer)
-    retryTimer = null
-  }
-}
-function startRetryCountdown(seconds: number) {
-  clearRetryCountdown()
-  retryAfter.value = Math.max(1, Math.ceil(seconds))
-  retryTimer = setInterval(() => {
-    retryAfter.value -= 1
-    if (retryAfter.value <= 0) clearRetryCountdown()
-  }, 1000)
-}
-function retryWait(e: unknown) {
-  if (e instanceof ApiError && typeof e.details?.retry_after_seconds === 'number') {
-    startRetryCountdown(e.details.retry_after_seconds as number)
-  }
-}
-function isProxyProblem(e: unknown) {
-  return e instanceof ApiError && (e.code === 'OAUTH_PROXY_UNREACHABLE' || e.code === 'OAUTH_PROXY_INVALID')
-}
-async function cancel(id?: string) {
+
+async function cancelSession(id?: string) {
   if (id) await api('/copilot-oauth/sessions/' + id, { method: 'DELETE' }).catch(() => {})
 }
-function schedulePoll(current: number, seconds: number) {
-  clearPollTimer()
-  const waitMs = Math.max(5, Math.ceil(seconds || 5)) * 1000
-  pollTimer = setTimeout(() => {
-    if (current !== generation || !pending.value) return
-    void pollOnce(current, true)
-  }, waitMs)
+
+function switchMode(next: 'oauth' | 'manual') {
+  if (mode.value === next || busy.value) return
+  if (next === 'manual' && pending.value) {
+    generation++
+    const id = pending.value.id
+    clearPollTimer()
+    pending.value = null
+    emit('session', '')
+    void cancelSession(id)
+  }
+  error.value = ''
+  mode.value = next
+  emit('mode-change', next)
 }
+
 async function start(refresh = false) {
-  if (busy.value || props.disabled || retryAfter.value > 0 || !props.proxyId) return
+  if (busy.value || props.disabled || !props.proxyId) return
+  const login = githubLogin.value.trim()
+  if (!GITHUB_USERNAME_PATTERN.test(login)) {
+    error.value = t('onboard.copilotErrors.invalidLogin')
+    return
+  }
   generation++
   const current = generation
   clearPollTimer()
-  clearRetryCountdown()
   error.value = ''
-  proxyProblem.value = false
-  setBusy(true)
+  setStarting(true)
   try {
     if (!onboardAllowed()) {
       error.value = onboardBlockedMessage()
@@ -219,107 +311,154 @@ async function start(refresh = false) {
       method: 'POST',
       body: JSON.stringify({
         proxy_id: props.proxyId,
+        account: login,
         ...(props.accountId ? { account_id: props.accountId } : {}),
-        ...(props.email?.trim() ? { email: props.email.trim() } : {}),
         ...(refresh ? { refresh: true } : {}),
       }),
       timeoutMs: 45_000,
     })
     if (current !== generation) {
-      void cancel(data.id)
+      void cancelSession(data.id)
       return
     }
     pending.value = data
     summary.value = null
-    pollInterval.value = Math.max(5, data.interval || 5)
+    pollInterval.value = Math.max(2, data.interval || 5)
+    codeCopied.value = false
     emit('session', data.id)
     emit('started')
-    copied.value = false
-    if (data.retry_after_seconds) startRetryCountdown(data.retry_after_seconds)
-    else schedulePoll(current, pollInterval.value)
+    schedulePoll(current, data.id, pollInterval.value)
   } catch (e) {
     if (current === generation) {
       error.value = errorMessage(e)
-      proxyProblem.value = isProxyProblem(e)
-      retryWait(e)
     }
   } finally {
-    if (current === generation) setBusy(false)
+    if (current === generation) setStarting(false)
   }
 }
-async function pollOnce(current: number, auto: boolean) {
-  if (!pending.value || polling.value || busy.value || props.disabled || retryAfter.value > 0) return
-  const id = pending.value.id
+
+function schedulePoll(gen: number, id: string, seconds: number) {
   clearPollTimer()
   polling.value = true
-  if (!auto) {
-    error.value = ''
-    proxyProblem.value = false
-  }
+  pollTimer = setTimeout(
+    () => {
+      void pollOnce(gen, id)
+    },
+    Math.max(1, seconds) * 1000,
+  )
+}
+
+async function pollOnce(gen: number, id: string) {
+  if (gen !== generation || !pending.value || pending.value.id !== id) return
   try {
     const { data } = await api<PollResponse>('/copilot-oauth/sessions/' + id + '/poll', {
       method: 'POST',
-      body: JSON.stringify({}),
-      timeoutMs: 65_000,
+      timeoutMs: 45_000,
     })
-    if (current !== generation) return
+    if (gen !== generation) return
     if (data.status === 'pending') {
-      pollInterval.value = Math.max(5, data.interval || pollInterval.value)
-      schedulePoll(current, pollInterval.value)
+      if (data.interval && data.interval > 0) pollInterval.value = data.interval
+      schedulePoll(gen, id, pollInterval.value)
       return
     }
-    pending.value = null
-    summary.value = data
-    clearRetryCountdown()
-    if (data.oauth_session_id) emit('session', data.oauth_session_id)
-    emit('authorized', data)
-  } catch (e) {
-    if (current !== generation) return
-    error.value = errorMessage(e)
-    proxyProblem.value = isProxyProblem(e)
-    retryWait(e)
-    if (e instanceof ApiError && shouldRetireSession(e)) {
+    if (data.status === 'ready') {
+      clearPollTimer()
       pending.value = null
-      emit('session', '')
+      summary.value = data
+      if (data.oauth_session_id) emit('session', data.oauth_session_id)
+      emit('authorized', data)
     }
-  } finally {
-    if (current === generation) polling.value = false
+  } catch (e) {
+    if (gen !== generation) return
+    clearPollTimer()
+    error.value =
+      e instanceof ApiError && e.code === 'OAUTH_SESSION_EXPIRED'
+        ? t('components.copilotOAuth.expired')
+        : errorMessage(e)
+    pending.value = null
+    emit('session', '')
+    void cancelSession(id)
   }
 }
-function pollNow() {
-  void pollOnce(generation, false)
+
+async function cancelPending() {
+  const id = pending.value?.id
+  generation++
+  clearPollTimer()
+  pending.value = null
+  error.value = ''
+  emit('session', '')
+  await cancelSession(id)
 }
+
+async function restart() {
+  generation++
+  clearPollTimer()
+  const id = pending.value?.id || summary.value?.oauth_session_id
+  pending.value = null
+  summary.value = null
+  error.value = ''
+  emit('session', '')
+  await cancelSession(id)
+}
+
 async function copyCode() {
   if (!pending.value) return
-  if (await copyText(pending.value.user_code)) copied.value = true
+  if (await copyText(pending.value.user_code)) codeCopied.value = true
   else error.value = t('components.copilotOAuth.copyFailed')
 }
+
+function triggerFilePicker() {
+  fileInput.value?.click()
+}
+
+async function onFileSelected(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file) return
+  try {
+    const text = await file.text()
+    manualText.value = text
+    parseManual()
+  } catch (e) {
+    error.value = errorMessage(e)
+  }
+}
+
+function parseManual() {
+  error.value = ''
+  try {
+    const parsed = parseCopilotAuthJson(manualText.value)
+    manualText.value = ''
+    emit('manual-auth', parsed)
+  } catch (e) {
+    error.value = errorMessage(e)
+  }
+}
+
+function clearManual() {
+  error.value = ''
+  manualText.value = ''
+  emit('clear-manual')
+}
+
 onBeforeUnmount(() => {
   generation++
   clearPollTimer()
-  clearRetryCountdown()
-  if (!summary.value) void cancel(pending.value?.id)
+  if (!summary.value) void cancelSession(pending.value?.id)
 })
 
 defineExpose({
   reset: () => {
     generation++
     clearPollTimer()
-    void cancel(pending.value?.id)
+    void cancelSession(pending.value?.id)
     pending.value = null
     summary.value = null
+    manualText.value = ''
     error.value = ''
-    clearRetryCountdown()
-    polling.value = false
-    setBusy(false)
+    setStarting(false)
   },
 })
 </script>
-<style scoped>
-.copilot-user-code :deep(.el-input__inner) {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 18px;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-}
-</style>

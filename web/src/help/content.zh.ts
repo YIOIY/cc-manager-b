@@ -137,6 +137,66 @@ export const helpTopics: HelpTopic[] = [
     ],
   },
   {
+    id: 'copilot-onboard',
+    group: 'manual',
+    title: 'Copilot 上号指引',
+    summary: '支持代理一键授权与手动填 auth.json，含脚本与常见报错。',
+    icon: 'onboard',
+    keywords: ['Copilot', 'GitHub', 'copilot_auth.py', 'github_oauth', 'expected_login', 'expected_plan', '设备授权'],
+    blocks: [
+      {
+        type: 'p',
+        text: '「添加账号」里选择厂商「Copilot」。账号须填 GitHub 用户名（点 GitHub 头像 → Your profile，主页是 github.com/demo-hash 就填 demo-hash，保留后缀，不填邮箱或昵称），并填写密码。',
+      },
+      {
+        type: 'steps',
+        items: [
+          '代理一键授权（推荐）：先在「授权与上号代理」选好代理（含美区在内，一键授权均必须选代理），填写 GitHub 用户名后点「获取设备授权码」，打开 https://github.com/login/device 输入页面显示的 user_code 并授权，系统自动校验并回填用户名与推荐套餐。',
+          '手动填 / 上传 auth.json：也可在本地 macOS / Linux 用 Python 3.9+ 运行配套脚本 copilot_auth.py 导出 auth.json 后上传或粘贴。美区使用手动填 auth.json 时可不选代理（平台自动分配美区代理）；非美区必须自备代理。',
+          '在「补充资料」填写密码、按订阅选 copilot/individual_max 或 copilot/business，以及注册日期、套餐开始/结束日期后提交。',
+        ],
+      },
+      {
+        type: 'code',
+        label: '本地运行 copilot_auth.py（Python 3.9+）',
+        text: 'python3 copilot_auth.py demo-hash',
+      },
+      {
+        type: 'code',
+        label: 'auth.json 示例（四项必填，不写 proxy_url）',
+        text: `{
+  "type": "github_oauth",
+  "oauth_token": "ghu_EXAMPLE",
+  "expected_login": "demo-hash",
+  "expected_plan": "individual_max"
+}`,
+      },
+      {
+        type: 'note',
+        tone: 'warn',
+        text: '若工具返回 expected_plan 为 free，请核对登录的 GitHub 账号，等订阅或组织席位生效后重新授权，不要手改套餐值。脚本提示 Output already exists 时请换新目录再运行。代理单独在代理池选择，SOCKS 地址只写到端口，不要写进 JSON。',
+      },
+      {
+        type: 'table',
+        head: ['状态', '提示或现象', '处理方式'],
+        rows: [
+          ['待登录', '暂无报错', '平台上号量大有积压，请稍后刷新，不要重复提交。'],
+          [
+            '登录失败',
+            'token exchange failed（403 或 404）',
+            '核对 expected_login、订阅或席位，用对应账号重新授权并更新凭证。',
+          ],
+          ['登录失败', 'invalid account proxy URL', '补齐协议、主机和端口，去掉 SOCKS 地址后的路径和参数。'],
+          ['绑定失败', 'no_available_proxy', '非美区补选代理；美区留空也报错时可自备代理或发平台 ID 排查。'],
+          ['已下线', 'GitHub 授权已失效', '重新授权（或换新目录重跑脚本），在原记录上传新凭证。'],
+          ['已下线', '当前账号没有可用的 Copilot 授权', '个人号核对订阅，Business 号请管理员确认席位已给该用户名。'],
+          ['已下线', '请登录 GitHub 接受最新服务条款', '登录该 GitHub 账号确认条款，再重新授权并更新凭证。'],
+        ],
+      },
+      { type: 'link', text: '查看提交后的状态含义与重试', topic: 'after-submit' },
+    ],
+  },
+  {
     id: 'after-submit',
     group: 'manual',
     title: '查看上号结果与重试',

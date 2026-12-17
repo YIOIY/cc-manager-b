@@ -1,6 +1,7 @@
-// Package copilotoauth implements the GitHub OAuth Device Flow used to obtain
-// Copilot credentials (type=github_oauth, oauth_token, expected_login,
-// expected_plan). All requests travel through the session's proxy client.
+// Package copilotoauth implements the GitHub OAuth Device Flow used to onboard
+// GitHub Copilot accounts. It mirrors the upstream copilot_auth.py script using
+// the public GitHub OAuth client ID and verifies both the GitHub login and
+// Copilot entitlement plan before returning the 4-field auth_json payload.
 package copilotoauth
 
 import (
@@ -12,24 +13,35 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
+
+	"cc-manager/internal/upstreamlog"
 )
 
 const (
 	DefaultClientID = "Iv1.b507a08c87ecfe98"
-	DefaultScope    = "read:user"
-	minPollInterval = 5
+	UserAgent       = "copilot-account-onboarding"
 )
 
-// Endpoint URLs are package vars so unit tests can point them at local fixtures.
+// Endpoint URLs are package vars so tests can point them at local fixtures.
 var (
-	deviceCodeURL  = "https://github.com/login/device/code"
-	accessTokenURL = "https://github.com/login/oauth/access_token"
-	userURL        = "https://api.github.com/user"
-	copilotUserURL = "https://api.github.com/copilot_internal/user"
+	deviceCodeURL           = "https://github.com/login/device/code"
+	accessTokenURL          = "https://github.com/login/oauth/access_token"
+	userURL                 = "https://api.github.com/user"
+	copilotUserURL          = "https://api.github.com/copilot_internal/user"
+	expectedVerificationURI = "https://github.com/login/device"
 )
+
+var githubUsernamePattern = regexp.MustCompile(`^[A-Za-z0-9-]{1,39}$`)
+
+// ValidGitHubUsername reports whether account matches GitHub's login constraint
+// used by copilot_auth.py (no spaces, no @ email address).
+func ValidGitHubUsername(account string) bool {
+	return githubUsernamePattern.MatchString(strings.TrimSpace(account))
+}
 
 func ClientID() string {
 	for _, key := range []string{"CC_MANAGER_COPILOT_OAUTH_CLIENT_ID", "COPILOT_OAUTH_CLIENT_ID"} {
@@ -40,38 +52,40 @@ func ClientID() string {
 	return DefaultClientID
 }
 
-func Scope() string {
-	if v := strings.TrimSpace(os.Getenv("CC_MANAGER_COPILOT_OAUTH_SCOPE")); v != "" {
-		return v
-	}
-	return DefaultScope
-}
-
-// Pending describes an active GitHub Device Flow authorization session.
+// Pending represents an active GitHub Device Flow authorization challenge.
 type Pending struct {
-	DeviceCode              string
-	UserCode                string
-	VerificationURI         string
-	VerificationURIComplete string
-	Interval                int
-	ExpiresAt               time.Time
+	Account         string    `json:"account"`
+	DeviceCode      string    `json:"-"`
+	UserCode        string    `json:"user_code"`
+	VerificationURI string    `json:"verification_uri"`
+	Interval        int       `json:"interval"`
+	ExpiresAt       time.Time `json:"expires_at"`
 }
 
-// Result is the server-side Copilot authorization outcome.
+// Result holds the verified 4-field Copilot OAuth credential and summary metadata.
 type Result struct {
-	Login    string
-	Email    string
-	Plan     string
-	Auth     map[string]any
-	Warnings []string
+	Auth          map[string]any `json:"auth_json"`
+	Account       string         `json:"account"`
+	ExpectedPlan  string         `json:"expected_plan"`
+	SuggestedPlan string         `json:"suggested_plan"`
+	Warnings      []string       `json:"warnings"`
 }
 
-// PollOutcome reports a single poll against GitHub's device token endpoint.
+// PollOutcome is the result of a single non-blocking poll against GitHub.
 type PollOutcome struct {
-	Status   string // "pending" or "authorized"
-	Interval int
-	Result   *Result
+	Status   string  // "pending" or "ready"
+	Interval int     // updated poll interval in seconds
+	Result   *Result // non-nil when Status == "ready"
 }
+
+var (
+	ErrDeviceCodeExpired = errors.New("GitHub 设备授权码已过期，请重新获取")
+	ErrAccessDenied      = errors.New("GitHub 授权已取消或被拒绝，请重新获取设备码")
+	ErrAccountMismatch   = errors.New("授权的 GitHub 账号与填写的用户名不一致，请核对后重新授权")
+	ErrExpiringToken     = errors.New("GitHub 返回了短期刷新令牌，当前通道不支持，未保存凭据")
+	ErrPlanUnavailable   = errors.New("无法校验 Copilot 套餐，请核对账号订阅状态后重试")
+	ErrFreePlan          = errors.New("当前 GitHub 账号显示为 free，请核对登录账号，等订阅或组织席位生效后重新授权，不要手改套餐值")
+)
 
 type StatusError struct {
 	Op          string
@@ -81,22 +95,20 @@ type StatusError struct {
 }
 
 func (e *StatusError) Error() string {
-	if e.Status == http.StatusUnauthorized || e.Status == http.StatusForbidden {
+	switch e.Status {
+	case http.StatusUnauthorized, http.StatusForbidden:
 		if e.Intercepted {
-			return fmt.Sprintf("Copilot 授权请求被网络出口拦截（HTTP %d）", e.Status)
+			return fmt.Sprintf("GitHub 授权请求被网络出口拦截（HTTP %d）", e.Status)
 		}
-		return fmt.Sprintf("Copilot 授权服务拒绝访问（HTTP %d）", e.Status)
+		return fmt.Sprintf("GitHub 拒绝访问（HTTP %d）", e.Status)
+	case http.StatusTooManyRequests:
+		return fmt.Sprintf("GitHub 请求过于频繁（HTTP %d），请稍后重试", e.Status)
+	default:
+		return fmt.Sprintf("GitHub 授权服务返回 HTTP %d", e.Status)
 	}
-	if e.Status == http.StatusTooManyRequests {
-		return fmt.Sprintf("Copilot 授权服务暂时限流（HTTP %d）", e.Status)
-	}
-	return fmt.Sprintf("Copilot 授权服务返回 HTTP %d", e.Status)
 }
 
 func AsStatusError(err error) (*StatusError, bool) {
-	if _, incomplete := AsIncompleteUserInfo(err); incomplete {
-		return nil, false
-	}
 	var se *StatusError
 	if errors.As(err, &se) {
 		return se, true
@@ -104,16 +116,35 @@ func AsStatusError(err error) (*StatusError, bool) {
 	return nil, false
 }
 
-type ResponseError struct{ Op string }
+type TransportError struct {
+	Op string
+}
+
+func (e *TransportError) Error() string {
+	return "连接 GitHub 授权服务失败，请检查代理或网络后重试"
+}
+
+func AsTransportError(err error) (*TransportError, bool) {
+	var te *TransportError
+	if errors.As(err, &te) {
+		return te, true
+	}
+	return nil, false
+}
+
+type ResponseError struct {
+	Op      string
+	Message string
+}
 
 func (e *ResponseError) Error() string {
-	return "Copilot 授权返回数据无效，请重新发起授权"
+	if e.Message != "" {
+		return e.Message
+	}
+	return "GitHub 授权响应格式异常，请稍后重试"
 }
 
 func AsResponseError(err error) (*ResponseError, bool) {
-	if _, incomplete := AsIncompleteUserInfo(err); incomplete {
-		return nil, false
-	}
 	var re *ResponseError
 	if errors.As(err, &re) {
 		return re, true
@@ -121,288 +152,233 @@ func AsResponseError(err error) (*ResponseError, bool) {
 	return nil, false
 }
 
-// DeviceFlowError captures terminal OAuth Device Flow errors returned by GitHub.
-type DeviceFlowError struct {
-	Code        string
-	Description string
-}
-
-func (e *DeviceFlowError) Error() string {
-	switch e.Code {
-	case "expired_token":
-		return "设备授权码已过期，请重新生成授权码"
-	case "access_denied":
-		return "已在 GitHub 取消授权，请重新发起授权"
-	case "incorrect_device_code":
-		return "设备授权会话无效，请重新发起授权"
+// SuggestedCatalogPlan maps a GitHub copilot_plan string to the supplier
+// catalog plan name (e.g. individual_max -> copilot/individual_max,
+// business -> copilot/business, enterprise -> copilot/enterprise,
+// individual/pro -> copilot/pro).
+func SuggestedCatalogPlan(expectedPlan string) string {
+	p := strings.TrimSpace(expectedPlan)
+	if p == "" || strings.EqualFold(p, "free") {
+		return ""
+	}
+	lower := strings.ToLower(p)
+	if strings.HasPrefix(lower, "copilot/") {
+		return p
+	}
+	switch lower {
+	case "individual", "individual_pro", "pro":
+		return "copilot/pro"
 	default:
-		if strings.TrimSpace(e.Description) != "" {
-			return e.Description
-		}
-		return "Copilot 设备授权失败（" + e.Code + "）"
+		return "copilot/" + p
 	}
 }
 
-func AsDeviceFlowError(err error) (*DeviceFlowError, bool) {
-	var de *DeviceFlowError
-	if errors.As(err, &de) {
-		return de, true
+// StartDeviceFlow initiates a GitHub OAuth Device Flow for the given username.
+func StartDeviceFlow(ctx context.Context, client *http.Client, account string) (Pending, error) {
+	account = strings.TrimSpace(account)
+	if !ValidGitHubUsername(account) {
+		return Pending{}, errors.New("请填写正确的 GitHub 用户名（仅支持字母、数字和连字符，不填邮箱或昵称）")
 	}
-	return nil, false
-}
-
-// IncompleteUserInfoError means the GitHub OAuth token was already issued
-// (spending the device code), but fetching the GitHub profile failed. Callers
-// must cache Partial and retry CompleteUserInfo instead of re-polling token.
-type IncompleteUserInfoError struct {
-	Partial Result
-	Cause   error
-}
-
-func (e *IncompleteUserInfoError) Error() string {
-	if e.Cause != nil {
-		return e.Cause.Error()
+	var challenge struct {
+		DeviceCode      string `json:"device_code"`
+		UserCode        string `json:"user_code"`
+		VerificationURI string `json:"verification_uri"`
+		ExpiresIn       int    `json:"expires_in"`
+		Interval        int    `json:"interval"`
 	}
-	return "GitHub 用户信息获取失败，请稍后重试（无需重新授权）"
-}
-
-func (e *IncompleteUserInfoError) Unwrap() error { return e.Cause }
-
-func AsIncompleteUserInfo(err error) (*IncompleteUserInfoError, bool) {
-	var ie *IncompleteUserInfoError
-	if errors.As(err, &ie) {
-		return ie, true
-	}
-	return nil, false
-}
-
-type deviceCodeResponse struct {
-	DeviceCode              string `json:"device_code"`
-	UserCode                string `json:"user_code"`
-	VerificationURI         string `json:"verification_uri"`
-	VerificationURIComplete string `json:"verification_uri_complete"`
-	ExpiresIn               int    `json:"expires_in"`
-	Interval                int    `json:"interval"`
-	Error                   string `json:"error"`
-	ErrorDescription        string `json:"error_description"`
-}
-
-type deviceTokenResponse struct {
-	AccessToken      string `json:"access_token"`
-	TokenType        string `json:"token_type"`
-	Scope            string `json:"scope"`
-	Interval         int    `json:"interval"`
-	Error            string `json:"error"`
-	ErrorDescription string `json:"error_description"`
-}
-
-type githubUser struct {
-	Login string `json:"login"`
-	Email string `json:"email"`
-}
-
-type copilotUser struct {
-	CopilotPlan   string `json:"copilot_plan"`
-	SKU           string `json:"sku"`
-	AccessTypeSKU string `json:"access_type_sku"`
-}
-
-// StartDeviceFlow asks GitHub for a new device_code and user_code pair.
-func StartDeviceFlow(ctx context.Context, client *http.Client) (Pending, error) {
-	form := url.Values{
+	fields := url.Values{
 		"client_id": {ClientID()},
-		"scope":     {Scope()},
+		"scope":     {"read:user"},
 	}
-	var resp deviceCodeResponse
-	if err := formRequest(ctx, client, deviceCodeURL, "device_code", form, &resp); err != nil {
+	if err := doJSON(ctx, client, http.MethodPost, deviceCodeURL, "device_code", fields, "", &challenge); err != nil {
 		return Pending{}, err
 	}
-	if resp.Error != "" {
-		return Pending{}, &DeviceFlowError{Code: resp.Error, Description: resp.ErrorDescription}
+	if challenge.DeviceCode == "" || challenge.UserCode == "" {
+		return Pending{}, &ResponseError{Op: "device_code", Message: "GitHub 未返回有效的设备授权码"}
 	}
-	if strings.TrimSpace(resp.DeviceCode) == "" || strings.TrimSpace(resp.UserCode) == "" || strings.TrimSpace(resp.VerificationURI) == "" {
-		return Pending{}, &ResponseError{Op: "device_code"}
+	if expectedVerificationURI != "" && challenge.VerificationURI != expectedVerificationURI {
+		return Pending{}, &ResponseError{Op: "device_code", Message: "GitHub 返回了异常的设备授权地址"}
 	}
-	interval := resp.Interval
-	if interval < minPollInterval {
-		interval = minPollInterval
+	ttl := challenge.ExpiresIn
+	if ttl <= 0 {
+		ttl = 900
 	}
-	expiresIn := resp.ExpiresIn
-	if expiresIn <= 0 {
-		expiresIn = 900
+	if ttl > 900 {
+		ttl = 900
+	}
+	interval := challenge.Interval
+	if interval < 5 {
+		interval = 5
 	}
 	return Pending{
-		DeviceCode:              strings.TrimSpace(resp.DeviceCode),
-		UserCode:                strings.TrimSpace(resp.UserCode),
-		VerificationURI:         strings.TrimSpace(resp.VerificationURI),
-		VerificationURIComplete: strings.TrimSpace(resp.VerificationURIComplete),
-		Interval:                interval,
-		ExpiresAt:               time.Now().UTC().Add(time.Duration(expiresIn) * time.Second),
+		Account:         account,
+		DeviceCode:      challenge.DeviceCode,
+		UserCode:        challenge.UserCode,
+		VerificationURI: challenge.VerificationURI,
+		Interval:        interval,
+		ExpiresAt:       time.Now().UTC().Add(time.Duration(ttl) * time.Second),
 	}, nil
 }
 
-// PollToken checks whether the user finished authorizing the device code.
-// Pending and slow_down responses return Status="pending" without error.
-func PollToken(ctx context.Context, client *http.Client, pending Pending) (PollOutcome, error) {
-	interval := pending.Interval
-	if interval < minPollInterval {
-		interval = minPollInterval
+// PollDeviceToken runs one non-blocking token poll. When GitHub issues a token,
+// it verifies the GitHub login and Copilot plan before returning Status="ready".
+func PollDeviceToken(ctx context.Context, client *http.Client, pending Pending) (PollOutcome, error) {
+	if !pending.ExpiresAt.IsZero() && !time.Now().UTC().Before(pending.ExpiresAt) {
+		return PollOutcome{}, ErrDeviceCodeExpired
 	}
-	form := url.Values{
+	interval := pending.Interval
+	if interval < 5 {
+		interval = 5
+	}
+	var reply struct {
+		AccessToken  string `json:"access_token"`
+		TokenType    string `json:"token_type"`
+		ExpiresIn    int    `json:"expires_in"`
+		RefreshToken string `json:"refresh_token"`
+		Error        string `json:"error"`
+		ErrorDesc    string `json:"error_description"`
+		Interval     int    `json:"interval"`
+	}
+	fields := url.Values{
 		"client_id":   {ClientID()},
 		"device_code": {pending.DeviceCode},
 		"grant_type":  {"urn:ietf:params:oauth:grant-type:device_code"},
 	}
-	var resp deviceTokenResponse
-	if err := formRequest(ctx, client, accessTokenURL, "token", form, &resp); err != nil {
+	if err := doJSON(ctx, client, http.MethodPost, accessTokenURL, "token", fields, "", &reply); err != nil {
 		return PollOutcome{}, err
 	}
-	switch resp.Error {
-	case "":
-		// fall through to access_token check
+	switch reply.Error {
 	case "authorization_pending":
 		return PollOutcome{Status: "pending", Interval: interval}, nil
 	case "slow_down":
-		next := resp.Interval
-		if next <= interval {
-			next = interval + 5
+		next := interval + 5
+		if reply.Interval > next {
+			next = reply.Interval
 		}
 		return PollOutcome{Status: "pending", Interval: next}, nil
+	case "expired_token":
+		return PollOutcome{}, ErrDeviceCodeExpired
+	case "access_denied":
+		return PollOutcome{}, ErrAccessDenied
+	case "":
+		// Continue to verify token.
 	default:
-		return PollOutcome{}, &DeviceFlowError{Code: resp.Error, Description: resp.ErrorDescription}
+		msg := strings.TrimSpace(reply.ErrorDesc)
+		if msg == "" {
+			msg = reply.Error
+		}
+		return PollOutcome{}, &ResponseError{Op: "token", Message: "GitHub 授权失败：" + msg}
 	}
-	token := strings.TrimSpace(resp.AccessToken)
+	token := strings.TrimSpace(reply.AccessToken)
 	if token == "" {
-		return PollOutcome{}, &ResponseError{Op: "token"}
+		return PollOutcome{}, &ResponseError{Op: "token", Message: "GitHub 授权结束但未返回访问令牌"}
 	}
-	partial := Result{
-		Auth: map[string]any{
-			"type":        "github_oauth",
-			"oauth_token": token,
+	if reply.ExpiresIn > 0 || strings.TrimSpace(reply.RefreshToken) != "" {
+		return PollOutcome{}, ErrExpiringToken
+	}
+
+	var identity struct {
+		Login string `json:"login"`
+	}
+	if err := doJSON(ctx, client, http.MethodGet, userURL, "user", nil, token, &identity); err != nil {
+		return PollOutcome{}, err
+	}
+	login := strings.TrimSpace(identity.Login)
+	if login == "" || !strings.EqualFold(login, strings.TrimSpace(pending.Account)) {
+		return PollOutcome{}, ErrAccountMismatch
+	}
+
+	var entitlement struct {
+		CopilotPlan string `json:"copilot_plan"`
+	}
+	if err := doJSON(ctx, client, http.MethodGet, copilotUserURL, "entitlement", nil, token, &entitlement); err != nil {
+		return PollOutcome{}, err
+	}
+	plan := strings.TrimSpace(entitlement.CopilotPlan)
+	if plan == "" {
+		return PollOutcome{}, ErrPlanUnavailable
+	}
+	if strings.EqualFold(plan, "free") {
+		return PollOutcome{}, ErrFreePlan
+	}
+
+	auth := map[string]any{
+		"type":           "github_oauth",
+		"oauth_token":    token,
+		"expected_login": login,
+		"expected_plan":  plan,
+	}
+	return PollOutcome{
+		Status:   "ready",
+		Interval: interval,
+		Result: &Result{
+			Auth:          auth,
+			Account:       login,
+			ExpectedPlan:  plan,
+			SuggestedPlan: SuggestedCatalogPlan(plan),
+			Warnings:      []string{},
 		},
+	}, nil
+}
+
+func noRedirectClient(base *http.Client) *http.Client {
+	if base == nil {
+		base = &http.Client{Timeout: 20 * time.Second}
 	}
-	result, err := FetchIdentity(ctx, client, partial)
+	clone := *base
+	clone.CheckRedirect = func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}
+	return &clone
+}
+
+func doJSON(ctx context.Context, client *http.Client, method, endpoint, op string, fields url.Values, token string, out any) error {
+	var body io.Reader
+	if fields != nil {
+		body = strings.NewReader(fields.Encode())
+	}
+	req, err := http.NewRequestWithContext(ctx, method, endpoint, body)
 	if err != nil {
-		return PollOutcome{}, &IncompleteUserInfoError{Partial: partial, Cause: err}
+		return &TransportError{Op: op}
 	}
-	return PollOutcome{Status: "authorized", Interval: interval, Result: &result}, nil
-}
-
-// CompleteUserInfo retries GitHub profile/plan lookup for an already-issued token.
-func CompleteUserInfo(ctx context.Context, client *http.Client, partial Result) (Result, error) {
-	return FetchIdentity(ctx, client, partial)
-}
-
-// FetchIdentity populates expected_login (required) and expected_plan (best-effort)
-// from GitHub APIs using the already-obtained oauth_token.
-func FetchIdentity(ctx context.Context, client *http.Client, partial Result) (Result, error) {
-	token, _ := partial.Auth["oauth_token"].(string)
-	token = strings.TrimSpace(token)
-	if token == "" {
-		return Result{}, &ResponseError{Op: "token"}
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("User-Agent", UserAgent)
+	if fields != nil {
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	}
-	var user githubUser
-	if err := getJSON(ctx, client, userURL, "Bearer "+token, "userinfo", &user); err != nil {
-		return Result{}, err
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
 	}
-	login := strings.TrimSpace(user.Login)
-	if login == "" {
-		return Result{}, &ResponseError{Op: "userinfo"}
-	}
-	out := cloneResult(partial)
-	out.Login = login
-	out.Email = strings.TrimSpace(user.Email)
-	out.Auth["type"] = "github_oauth"
-	out.Auth["oauth_token"] = token
-	out.Auth["expected_login"] = login
-
-	// Best-effort Copilot plan detection: failure must not block onboarding,
-	// because the operator also selects the supplier plan in step 2.
-	var cuser copilotUser
-	if err := getCopilotJSON(ctx, client, copilotUserURL, token, "copilot_user", &cuser); err == nil {
-		if detected := detectPlan(cuser); detected != "" {
-			out.Plan = detected
-			out.Auth["expected_plan"] = detected
-		}
-	}
-	return out, nil
-}
-
-func detectPlan(c copilotUser) string {
-	for _, candidate := range []string{c.CopilotPlan, c.SKU, c.AccessTypeSKU} {
-		if v := strings.TrimSpace(candidate); v != "" {
-			return v
-		}
-	}
-	return ""
-}
-
-func cloneResult(in Result) Result {
-	raw, _ := json.Marshal(in.Auth)
-	auth := map[string]any{}
-	_ = json.Unmarshal(raw, &auth)
-	return Result{
-		Login:    in.Login,
-		Email:    in.Email,
-		Plan:     in.Plan,
-		Auth:     auth,
-		Warnings: append([]string{}, in.Warnings...),
-	}
-}
-
-func formRequest(ctx context.Context, client *http.Client, endpoint, op string, form url.Values, out any) error {
-	r, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, strings.NewReader(form.Encode()))
+	resp, err := upstreamlog.Do(noRedirectClient(client), req, "copilot_oauth")
 	if err != nil {
-		return errors.New("授权请求无法创建")
+		return &TransportError{Op: op}
 	}
-	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	r.Header.Set("Accept", "application/json")
-	return observeResponse(ctx, client, r, op, func(res *http.Response) error {
-		return decodeJSONBody(res, op, out)
-	})
-}
-
-func getJSON(ctx context.Context, client *http.Client, endpoint, authHeader, op string, out any) error {
-	r, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	defer resp.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {
-		return errors.New("授权请求无法创建")
+		return &TransportError{Op: op}
 	}
-	r.Header.Set("Authorization", authHeader)
-	r.Header.Set("Accept", "application/vnd.github+json")
-	r.Header.Set("X-GitHub-Api-Version", "2022-11-28")
-	return observeResponse(ctx, client, r, op, func(res *http.Response) error {
-		return decodeJSONBody(res, op, out)
-	})
-}
-
-func getCopilotJSON(ctx context.Context, client *http.Client, endpoint, token, op string, out any) error {
-	r, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
-	if err != nil {
-		return errors.New("授权请求无法创建")
-	}
-	r.Header.Set("Authorization", "token "+token)
-	r.Header.Set("Accept", "application/json")
-	r.Header.Set("Editor-Version", "vscode/1.96.0")
-	r.Header.Set("Editor-Plugin-Version", "copilot-chat/0.24.0")
-	return observeResponse(ctx, client, r, op, func(res *http.Response) error {
-		return decodeJSONBody(res, op, out)
-	})
-}
-
-func decodeJSONBody(res *http.Response, op string, out any) error {
-	if res.StatusCode != http.StatusOK {
-		se := &StatusError{Op: op, Status: res.StatusCode, RetryAfter: parseRetryAfter(res.Header.Get("Retry-After"))}
-		if (op == "device_code" || op == "token") && (res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusForbidden) {
-			page, readErr := io.ReadAll(io.LimitReader(res.Body, (64<<10)+1))
-			se.Intercepted = readErr == nil && len(page) > 0 && len(page) <= 64<<10 && !json.Valid(page)
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		se := &StatusError{
+			Op:          op,
+			Status:      resp.StatusCode,
+			RetryAfter:  parseRetryAfter(resp.Header.Get("Retry-After")),
+			Intercepted: !looksLikeJSON(resp.Header.Get("Content-Type"), data),
 		}
 		return se
 	}
-	data, err := io.ReadAll(io.LimitReader(res.Body, (1<<20)+1))
-	if err != nil || len(data) > 1<<20 || json.Unmarshal(data, out) != nil {
+	if err := json.Unmarshal(data, out); err != nil {
 		return &ResponseError{Op: op}
 	}
 	return nil
+}
+
+func looksLikeJSON(contentType string, body []byte) bool {
+	if strings.Contains(strings.ToLower(contentType), "json") {
+		return true
+	}
+	trimmed := strings.TrimSpace(string(body))
+	return strings.HasPrefix(trimmed, "{") || strings.HasPrefix(trimmed, "[")
 }
 
 func parseRetryAfter(raw string) time.Duration {

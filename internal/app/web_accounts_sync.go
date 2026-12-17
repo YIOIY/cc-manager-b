@@ -42,6 +42,13 @@ func isWebFailure(r supplier.WebAccount) bool {
 	return webFailureStatuses[r.ExtStatus] || webFailureStatuses[r.A1Status]
 }
 
+// hasWebReason reports whether the console exposes an explanation endpoint for
+// this account's status. Offline is intentionally kept out of webFailureStatuses
+// so it stays in its own tab and out of the abnormal/attention buckets.
+func hasWebReason(r supplier.WebAccount) bool {
+	return isWebFailure(r) || r.ExtStatus == "offline" || r.A1Status == "offline"
+}
+
 // chooseCurrentDelivery picks, among the deliveries of one email, the one the
 // local account should follow: a non-failed one over a failed one, then the
 // most recently created.
@@ -423,14 +430,14 @@ func (a *App) recordUsageSnapshot(ctx context.Context, connectionID, upstream, a
 }
 
 // refreshWebReasons fetches the console's explanations for accounts in a
-// failure status when none is stored, the status changed, or the stored one
-// is older than webReasonRefresh. Returns the number of accounts whose
-// reasons could not be read.
+// failure or offline status when none is stored, the status changed, or the
+// stored one is older than webReasonRefresh. Returns the number of accounts
+// whose reasons could not be read.
 func (a *App) refreshWebReasons(ctx context.Context, client *supplier.WebClient, connectionID string, accounts []supplier.WebAccount) int {
 	failed := 0
 	cutoff := time.Now().Add(-webReasonRefresh).UTC().Format(time.RFC3339)
 	for _, r := range accounts {
-		if !isWebFailure(r) {
+		if !hasWebReason(r) {
 			continue
 		}
 		upstream := fmt.Sprint(r.ID)
@@ -443,7 +450,10 @@ func (a *App) refreshWebReasons(ctx context.Context, client *supplier.WebClient,
 			continue
 		}
 		kinds := []string{"claude-status", "check-fail"}
-		if status == "check_fail" || strings.HasSuffix(status, "_failed") {
+		switch {
+		case status == "offline":
+			kinds = []string{"claude-status"}
+		case status == "check_fail" || strings.HasSuffix(status, "_failed"):
 			kinds = []string{"check-fail", "claude-status"}
 		}
 		text, kind := "", ""

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cc-manager/internal/copilotoauth"
 	"cc-manager/internal/errs"
 	"fmt"
 	"net"
@@ -181,17 +182,47 @@ func validateAuthFields(auth map[string]any) []errs.FieldError {
 	return validateAuthFieldsAt(auth, time.Now().UTC())
 }
 
-// validateAgyAuthFields checks the locked AGY auth_json shape.
+// validateAgyAuthFields checks the AGY auth_json shape:
+//  1. RT shorthand: {"refresh_token": "..."}
+//  2. Full Antigravity CLI / OAuth JSON: {"auth_method": "consumer", "id_token_email": "...", "token": {...}}
 func validateAgyAuthFields(auth map[string]any) []errs.FieldError {
 	return validateAgyAuthFieldsAt(auth, time.Now().UTC())
 }
 
-func validateAgyAuthFieldsAt(auth map[string]any, now time.Time) []errs.FieldError {
+func isAgyRTAuth(auth map[string]any) bool {
+	if auth == nil {
+		return false
+	}
+	if _, hasToken := auth["token"]; hasToken {
+		return false
+	}
+	if method, _ := auth["auth_method"].(string); strings.TrimSpace(method) != "" {
+		return false
+	}
+	_, hasRT := auth["refresh_token"]
+	return hasRT
+}
+
+func validateAgyAuthFieldsAt(auth map[string]any, _ time.Time) []errs.FieldError {
 	var f errs.Fields
 	if auth == nil {
 		f.Required("auth_json")
 		return f.Items()
 	}
+	// RT shorthand: {"refresh_token":"..."}
+	if isAgyRTAuth(auth) {
+		rt, _ := auth["refresh_token"].(string)
+		if strings.TrimSpace(rt) == "" {
+			f.Required("auth_json.refresh_token")
+		}
+		if email, _ := auth["id_token_email"].(string); strings.TrimSpace(email) != "" {
+			if _, err := mail.ParseAddress(strings.TrimSpace(email)); err != nil {
+				f.Invalid("auth_json.id_token_email", "凭证邮箱格式不正确")
+			}
+		}
+		return f.Items()
+	}
+	// Full Antigravity CLI / OAuth JSON
 	if method, _ := auth["auth_method"].(string); strings.TrimSpace(method) == "" {
 		f.Required("auth_json.auth_method")
 	}
@@ -214,14 +245,10 @@ func validateAgyAuthFieldsAt(auth map[string]any, now time.Time) []errs.FieldErr
 		}
 	}
 	if expiry, ok := token["expiry"].(string); ok && strings.TrimSpace(expiry) != "" {
-		at, err := time.Parse(time.RFC3339Nano, expiry)
-		if err != nil {
-			at, err = time.Parse(time.RFC3339, expiry)
-		}
-		if err != nil {
-			f.Invalid("auth_json.token.expiry", "令牌到期时间必须是 RFC3339 格式")
-		} else if !at.After(now) {
-			f.Invalid("auth_json.token.expiry", "访问令牌已过期，请重新授权")
+		if _, err := time.Parse(time.RFC3339Nano, expiry); err != nil {
+			if _, err2 := time.Parse(time.RFC3339, expiry); err2 != nil {
+				f.Invalid("auth_json.token.expiry", "令牌到期时间必须是 RFC3339 格式")
+			}
 		}
 	}
 	return f.Items()
@@ -231,26 +258,21 @@ func vendorOf(in map[string]any) string {
 	return oauthProviderKey(str(in, "vendor"))
 }
 
-func isAgyPlan(plan string) bool {
+func validGitHubUsername(account string) bool {
+	return copilotoauth.ValidGitHubUsername(account)
+}
+
+func isCopilotPlan(plan string) bool {
 	switch strings.TrimSpace(plan) {
-	case "agy/pro", "agy/ultra-20x", "agy/ultra-5x":
+	case "copilot/business", "copilot/enterprise", "copilot/individual_max", "copilot/pro":
 		return true
 	default:
-		return strings.HasPrefix(strings.TrimSpace(plan), "agy/")
+		return strings.HasPrefix(strings.TrimSpace(plan), "copilot/")
 	}
 }
 
-func expectedCopilotPlan(plan string) string {
-	s := strings.TrimSpace(plan)
-	if len(s) >= len("copilot/") && strings.EqualFold(s[:len("copilot/")], "copilot/") {
-		s = strings.TrimSpace(s[len("copilot/"):])
-	}
-	return s
-}
-
-// validateCopilotAuthFields checks the four required Copilot auth_json fields:
-// type="github_oauth", oauth_token, expected_login, expected_plan. Extra keys
-// are preserved untouched for upstream passthrough.
+// validateCopilotAuthFields checks the 4-field GitHub Copilot auth_json shape
+// required by the upstream supplier. proxy_url never belongs inside auth_json.
 func validateCopilotAuthFields(auth map[string]any) []errs.FieldError {
 	var f errs.Fields
 	if auth == nil {
@@ -262,25 +284,34 @@ func validateCopilotAuthFields(auth map[string]any) []errs.FieldError {
 	if typ == "" {
 		f.Required("auth_json.type")
 	} else if typ != "github_oauth" {
-		f.Add("auth_json.type", errs.FieldUnsupportedValue, "Copilot 凭证类型必须为 github_oauth")
+		f.Add("auth_json.type", errs.FieldUnsupportedValue, "Copilot 凭证 type 必须为 github_oauth")
 	}
-	for _, key := range []string{"oauth_token", "expected_login", "expected_plan"} {
-		value, _ := auth[key].(string)
-		if strings.TrimSpace(value) == "" {
-			f.Required("auth_json." + key)
-		}
+	if token, _ := auth["oauth_token"].(string); strings.TrimSpace(token) == "" {
+		f.Add("auth_json.oauth_token", errs.FieldRequired, "缺少 Copilot 凭证 oauth_token")
+	}
+	login, _ := auth["expected_login"].(string)
+	login = strings.TrimSpace(login)
+	if login == "" {
+		f.Add("auth_json.expected_login", errs.FieldRequired, "缺少 Copilot 凭证 expected_login")
+	} else if !validGitHubUsername(login) {
+		f.Invalid("auth_json.expected_login", "expected_login 须为有效的 GitHub 用户名（不填邮箱或昵称）")
+	}
+	plan, _ := auth["expected_plan"].(string)
+	plan = strings.TrimSpace(plan)
+	if plan == "" {
+		f.Add("auth_json.expected_plan", errs.FieldRequired, "缺少 Copilot 凭证 expected_plan")
+	} else if strings.EqualFold(plan, "free") {
+		f.Add("auth_json.expected_plan", errs.FieldUnsupportedValue, "expected_plan 为 free，请核对登录账号或等待订阅/席位生效后重新授权，不要手改套餐值")
 	}
 	return f.Items()
 }
 
-func validateVendorAuthFields(vendor string, auth map[string]any) []errs.FieldError {
-	switch oauthProviderKey(vendor) {
-	case "agy":
-		return validateAgyAuthFields(auth)
-	case "copilot":
-		return validateCopilotAuthFields(auth)
+func isAgyPlan(plan string) bool {
+	switch strings.TrimSpace(plan) {
+	case "agy/pro", "agy/ultra-20x", "agy/ultra-5x":
+		return true
 	default:
-		return validateAuthFields(auth)
+		return strings.HasPrefix(strings.TrimSpace(plan), "agy/")
 	}
 }
 
@@ -398,27 +429,7 @@ func authProxyURL(auth map[string]any) string {
 	return strings.TrimSpace(s)
 }
 
-var allowedCopilotPlans = map[string]bool{
-	"copilot/business":       true,
-	"copilot/enterprise":     true,
-	"copilot/individual_max": true,
-}
-
-func isSupportedCopilotPlan(plan string) bool {
-	return allowedCopilotPlans[strings.TrimSpace(plan)]
-}
-
 func validPlan(plan string) bool { return strings.TrimSpace(plan) != "" }
-
-func validVendorPlan(vendor, plan string) bool {
-	if !validPlan(plan) {
-		return false
-	}
-	if oauthProviderKey(vendor) == "copilot" {
-		return isSupportedCopilotPlan(plan)
-	}
-	return true
-}
 
 func validProxyScheme(scheme string) bool { return allowedProxySchemes[strings.ToLower(scheme)] }
 
@@ -518,8 +529,6 @@ func validateAccountFields(in map[string]any, requireDates bool) []errs.FieldErr
 	}
 	if plan := str(in, "plan"); !validPlan(plan) {
 		f.Required("plan")
-	} else if !validVendorPlan(vendorOf(in), plan) {
-		f.Add("plan", errs.FieldUnsupportedValue, "Copilot 套餐仅支持 copilot/business、copilot/enterprise、copilot/individual_max")
 	}
 	if loc := str(in, "register_location"); (requireDates || loc != "") && !validRegisterLocation(loc) {
 		f.Add("register_location", errs.FieldUnsupportedValue, "注册地区不在可选范围内")

@@ -326,7 +326,7 @@ import type { Account, ConnectionOption, Preflight } from '../types/api'
 import { copyText } from '../utils/clipboard'
 import { formatDateTime, planLabel } from '../utils/format'
 import { formatTags, locationLabel, paymentLabel, shortPlatformAlias } from '../model/platform-card'
-import { canEditPlatformProfile, isFailingStatus, type DetailRow } from '../model/account-detail'
+import { canEditPlatformProfile, hasPlatformReasonStatus, type DetailRow } from '../model/account-detail'
 import { planAliases, type Choice } from '../list-model'
 import AccountUsageTrend from './AccountUsageTrend.vue'
 import AccountActivity from './AccountActivity.vue'
@@ -416,7 +416,7 @@ const canDeleteAccount = computed(
 )
 const platformStatus = computed(() => props.account?.platform?.status || props.account?.platform_status || '')
 const failingReason = computed(() =>
-  isFailingStatus(platformStatus.value) ? props.account?.platform?.reason_text || '' : '',
+  hasPlatformReasonStatus(platformStatus.value) ? props.account?.platform?.reason_text || '' : '',
 )
 /** Only ban / offline show the local status-change clock. */
 const showStatusChangedAt = computed(() => {
@@ -557,7 +557,10 @@ async function loadPlans(connection: string) {
   }
   plansLoading.value = true
   try {
-    const res = await api<Choice[]>('/platform-connections/' + encodeURIComponent(connection) + '/models')
+    const vendor = props.account?.vendor === 'agy' ? 'agy' : props.account?.vendor === 'copilot' ? 'copilot' : 'claude'
+    const res = await api<Choice[]>(
+      '/platform-connections/' + encodeURIComponent(connection) + '/models?vendor=' + vendor,
+    )
     if (req !== plansRequest) return
     catalogPlans.value = Array.isArray(res.data) ? res.data : []
     // Align casing with the live catalog (e.g. claude/cc-pro → claude/cc-Pro).

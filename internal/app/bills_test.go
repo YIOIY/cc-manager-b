@@ -30,7 +30,7 @@ func billFixture(t *testing.T, n int) (*App, billSyncRequest) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { a.Close() })
+	t.Cleanup(func() { a.DB.Close() })
 	a.billInterval = 0
 	secret, err := a.keys.Seal([]byte("fixture-openapi-token"), []byte("conn"))
 	if err != nil {

@@ -30,27 +30,6 @@ func oauthProviderKey(provider string) string {
 	}
 }
 
-// vendorIsServerOAuth reports whether the vendor keeps OAuth credentials
-// strictly on the server (no browser-side tokens, no Claude device IDs,
-// top-level proxy_url instead of auth_json.proxy_url).
-func vendorIsServerOAuth(vendor string) bool {
-	v := oauthProviderKey(vendor)
-	return v == "agy" || v == "copilot"
-}
-
-// vendorRequiresPassword reports whether the vendor requires an account password
-// on onboarding and submission (Claude and Copilot require password; AGY omits it).
-func vendorRequiresPassword(vendor string) bool {
-	return oauthProviderKey(vendor) != "agy"
-}
-
-// vendorRequiresDeliveryProxy reports whether onboarding/delivery strictly requires
-// a bound pool proxy (AGY requires it; Copilot proxy_url is optional on delivery;
-// Claude depends on register_location).
-func vendorRequiresDeliveryProxy(vendor string) bool {
-	return oauthProviderKey(vendor) == "agy"
-}
-
 // oauthReachTimeout bounds the connectivity check made before a link is issued.
 const oauthReachTimeout = 10 * time.Second
 
