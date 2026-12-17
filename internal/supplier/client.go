@@ -231,6 +231,12 @@ func (c *Client) SubmitAgyAccount(ctx context.Context, payload map[string]any) (
 	return c.submitVendorAccount(ctx, "/supplier-account/api/openapi/agy/accounts", payload)
 }
 
+// SubmitCopilotAccount posts to the Copilot-specific OpenAPI create path.
+// proxy_url (when present) belongs at the top level of payload, not inside auth_json.
+func (c *Client) SubmitCopilotAccount(ctx context.Context, payload map[string]any) (SubmitResult, error) {
+	return c.submitVendorAccount(ctx, "/supplier-account/api/openapi/copilot/accounts", payload)
+}
+
 func (c *Client) submitVendorAccount(ctx context.Context, path string, payload map[string]any) (SubmitResult, error) {
 	data, status, e := c.request(ctx, http.MethodPost, path, payload)
 	if e != nil {

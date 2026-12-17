@@ -228,7 +228,7 @@ func (a *App) runOne(ctx context.Context) {
 			failed("PROXY_INVALID")
 			return
 		}
-		if vendor == "agy" {
+		if vendor == "agy" || vendor == "copilot" {
 			topProxyURL = proxyURL
 			delete(auth, "proxy_url")
 		} else {
@@ -239,9 +239,14 @@ func (a *App) runOne(ctx context.Context) {
 			// Only legacy credentials without a proxy may establish a binding here.
 			auth["proxy_url"] = proxyURL
 		}
-	} else if vendor == "agy" {
-		failed("PROXY_REQUIRED")
-		return
+	} else if vendor == "agy" || vendor == "copilot" {
+		delete(auth, "proxy_url")
+		// US AGY/Copilot accounts using manual auth_json may omit proxy (platform auto-assigns).
+		// Non-US accounts must bring their own proxy.
+		if registerLocationNeedsCustomProxy(location) {
+			failed("PROXY_REQUIRED")
+			return
+		}
 	} else if authProxyURL(auth) == "" {
 		// US accounts may omit a custom proxy; the platform assigns a US one.
 		// Every other region must bring its own proxy or the bind fails upstream.
@@ -250,7 +255,20 @@ func (a *App) runOne(ctx context.Context) {
 			return
 		}
 	}
-	if vendor != "agy" {
+	switch vendor {
+	case "agy":
+		if problems := validateAgyAuthFields(auth); len(problems) > 0 {
+			a.finishJobErr(id, "failed", credentialSubmitError(problems))
+			a.setDelivery(accountID, spec.ConnectionID, "failed", "")
+			return
+		}
+	case "copilot":
+		if problems := validateCopilotAuthFields(auth); len(problems) > 0 {
+			a.finishJobErr(id, "failed", credentialSubmitError(problems))
+			a.setDelivery(accountID, spec.ConnectionID, "failed", "")
+			return
+		}
+	default:
 		if e := a.loadDeviceAnchor(ctx, accountID, auth, nil); e != nil {
 			failed("CREDENTIAL_UNREADABLE")
 			return
@@ -265,10 +283,6 @@ func (a *App) runOne(ctx context.Context) {
 			a.setDelivery(accountID, spec.ConnectionID, "failed", "")
 			return
 		}
-	} else if problems := validateAgyAuthFields(auth); len(problems) > 0 {
-		a.finishJobErr(id, "failed", credentialSubmitError(problems))
-		a.setDelivery(accountID, spec.ConnectionID, "failed", "")
-		return
 	}
 	afterPreparation, _ := json.Marshal(auth)
 	if string(beforePreparation) != string(afterPreparation) {
@@ -306,7 +320,8 @@ func (a *App) runOne(ctx context.Context) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), supplierRequestTimeout)
 	defer cancel()
 	var upstreamPayload map[string]any
-	if vendor == "agy" {
+	switch vendor {
+	case "agy":
 		upstreamPayload = map[string]any{
 			"plan": plan, "account": account, "auth_json": auth,
 			"register_location": location, "register_time": registered,
@@ -315,7 +330,16 @@ func (a *App) runOne(ctx context.Context) {
 		if topProxyURL != "" {
 			upstreamPayload["proxy_url"] = topProxyURL
 		}
-	} else {
+	case "copilot":
+		upstreamPayload = map[string]any{
+			"plan": plan, "account": account, "password": password, "auth_json": auth,
+			"register_location": location, "register_time": registered,
+			"plan_start_time": start, "plan_end_time": end,
+		}
+		if topProxyURL != "" {
+			upstreamPayload["proxy_url"] = topProxyURL
+		}
+	default:
 		upstreamPayload = map[string]any{"plan": plan, "account": account, "password": password, "auth_json": auth, "register_location": location, "register_time": registered, "plan_start_time": start, "plan_end_time": end}
 	}
 	var metadata map[string]any
@@ -326,6 +350,8 @@ func (a *App) runOne(ctx context.Context) {
 			if tags, ok := tagsForUpstream(metadata["tags"]).([]string); ok && len(tags) > 0 {
 				upstreamPayload["tags"] = tags
 			}
+		} else if vendor == "copilot" {
+			keys = []string{"remark"}
 		}
 		for _, key := range keys {
 			if value, ok := metadata[key]; ok {
@@ -338,9 +364,12 @@ func (a *App) runOne(ctx context.Context) {
 		}
 	}
 	var result supplier.SubmitResult
-	if vendor == "agy" {
+	switch vendor {
+	case "agy":
 		result, err = client.SubmitAgyAccount(ctx, upstreamPayload)
-	} else {
+	case "copilot":
+		result, err = client.SubmitCopilotAccount(ctx, upstreamPayload)
+	default:
 		result, err = client.SubmitClaudeAccount(ctx, upstreamPayload)
 	}
 	if err != nil {
@@ -793,6 +822,8 @@ func (a *App) preflight(accountID, connectionID string) map[string]any {
 			problems := validateAuthFields(auth)
 			if vendor == "agy" {
 				problems = validateAgyAuthFields(auth)
+			} else if vendor == "copilot" {
+				problems = validateCopilotAuthFields(auth)
 			}
 			for _, p := range problems {
 				if p.Field == "auth_json.expired" || p.Field == "auth_json.token.expiry" {
@@ -809,8 +840,10 @@ func (a *App) preflight(accountID, connectionID string) map[string]any {
 		if _, err := a.resolveProxyURL(proxy, ""); err != nil {
 			add("PROXY_REQUIRED", "error", "proxy_id")
 		}
-	} else if vendor == "agy" {
-		add("PROXY_REQUIRED", "error", "proxy_id")
+	} else if vendor == "agy" || vendor == "copilot" {
+		if registerLocationNeedsCustomProxy(location) {
+			add("PROXY_REQUIRED", "error", "proxy_id")
+		}
 	} else if registerLocationNeedsCustomProxy(location) {
 		if authProxyURL(loadedAuth) == "" {
 			add("PROXY_REQUIRED", "error", "proxy_id")

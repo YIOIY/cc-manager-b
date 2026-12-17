@@ -1027,7 +1027,7 @@ async function authorizeAgy(w: VueWrapper, sessionId: string) {
       201,
     ),
   )
-  await w.get('.agy-oauth-panel button').trigger('click')
+  await w.get('.agy-oauth-panel [data-agy-start]').trigger('click')
   await flushPromises()
   fetchMock.mockResolvedValueOnce(
     response({
@@ -1047,7 +1047,7 @@ test('AGY keeps credentials through review and renews an expired session without
   w.getComponent({ name: radioGroup.name }).vm.$emit('update:modelValue', 'agy')
   await flushPromises()
   expect(w.find('.wizard-import').exists()).toBe(false)
-  expect(w.text()).toContain('请选择用于 AGY 授权和上号的代理池条目')
+  expect(w.get('[data-oauth-blocker]').text()).toContain('先选择或添加代理')
   await w.get('#field-proxy select').setValue('px')
   await authorizeAgy(w, 'agy-session')
   expect(w.text()).toContain('AGY 账号已授权')

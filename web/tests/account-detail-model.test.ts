@@ -4,6 +4,8 @@ import {
   downsample,
   mergeActivity,
   canEditPlatformProfile,
+  hasPlatformReasonStatus,
+  isFailingStatus,
   type UsageSnapshot,
 } from '../src/model/account-detail'
 import type { AuditEvent, Job } from '../src/types/api'
@@ -127,4 +129,12 @@ test('administrators can edit other owners’ platform profiles while permission
       access,
     ),
   ).toBe(false)
+})
+
+test('offline exposes platform reasons without being treated as a failing status', () => {
+  expect(isFailingStatus('offline')).toBe(false)
+  expect(hasPlatformReasonStatus('offline')).toBe(true)
+  expect(isFailingStatus('ban')).toBe(true)
+  expect(hasPlatformReasonStatus('ban')).toBe(true)
+  expect(hasPlatformReasonStatus('using')).toBe(false)
 })

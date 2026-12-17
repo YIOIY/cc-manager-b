@@ -41,7 +41,7 @@
             />
           </el-select>
         </el-form-item>
-        <template v-if="!isAgy">
+        <template v-if="!isAgy && !isCopilot">
           <el-form-item :label="t('components.platformProfile.balance')"
             ><el-input-number v-model="balance" :min="0" :max="100" :precision="0" controls-position="right"
           /></el-form-item>
@@ -141,7 +141,12 @@ type ProfileForm = Record<(typeof fieldOrder)[number], string>
 const isAgy = computed(
   () => props.account?.vendor === 'agy' || props.account?.platform?.provider?.trim().toLowerCase() === 'agy',
 )
-const editableFields = computed(() => (isAgy.value ? ([...commonFields, 'remark'] as const) : fieldOrder))
+const isCopilot = computed(
+  () => props.account?.vendor === 'copilot' || props.account?.platform?.provider?.trim().toLowerCase() === 'copilot',
+)
+const editableFields = computed(() =>
+  isAgy.value || isCopilot.value ? ([...commonFields, 'remark'] as const) : fieldOrder,
+)
 
 function fieldLabel(key: (typeof fieldOrder)[number]): string {
   const map: Record<(typeof fieldOrder)[number], string> = {
@@ -228,7 +233,7 @@ async function loadPlans(connectionId: string) {
   if (!connectionId) return
   plansLoading.value = true
   try {
-    const vendor = isAgy.value ? 'agy' : 'claude'
+    const vendor = isAgy.value ? 'agy' : isCopilot.value ? 'copilot' : 'claude'
     const res = await api<Choice[]>(
       '/platform-connections/' + encodeURIComponent(connectionId) + '/models?vendor=' + vendor,
     )

@@ -462,20 +462,35 @@ func oauthPendingStage(p oauthPending) string {
 	if p.ready {
 		return "ready"
 	}
-	if p.tokens != nil || p.agyTokens != nil {
+	if p.tokens != nil || p.agyTokens != nil || p.copilotTokens != nil {
 		return "profile"
 	}
 	return "pending"
 }
 func oauthPendingResponse(id string, p oauthPending) map[string]any {
+	provider := oauthProviderKey(p.provider)
+	if provider == "copilot" {
+		return map[string]any{
+			"id":               id,
+			"account":          p.copilotFlow.Account,
+			"verification_uri": p.copilotFlow.VerificationURI,
+			"user_code":        p.copilotFlow.UserCode,
+			"interval":         p.copilotFlow.Interval,
+			"expires_at":       p.expires.UTC().Format(time.RFC3339),
+			"proxy_id":         p.proxyID,
+			"account_id":       p.accountID,
+			"stage":            oauthPendingStage(p),
+			"vendor":           "copilot",
+		}
+	}
 	authURL := p.flow.URL
-	if oauthProviderKey(p.provider) == "agy" {
+	if provider == "agy" {
 		authURL = p.agyFlow.URL
 	}
 	return map[string]any{
 		"id": id, "authorization_url": authURL, "expires_at": p.expires.UTC().Format(time.RFC3339),
 		"proxy_id": p.proxyID, "account_id": p.accountID, "stage": oauthPendingStage(p),
-		"vendor": oauthProviderKey(p.provider),
+		"vendor": provider,
 	}
 }
 func (a *App) claudeOAuthCancel(w http.ResponseWriter, r *http.Request) {

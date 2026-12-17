@@ -7,7 +7,7 @@ import (
 )
 
 func TestValidRegisterLocation(t *testing.T) {
-	for _, code := range []string{"US", "JP", "SG", "HK", "NG"} {
+	for _, code := range []string{"US", "JP", "SG", "HK", "NG", "TR", "AT", "CH", "SE", "RU", "AR"} {
 		if !validRegisterLocation(code) {
 			t.Fatalf("expected %s supported", code)
 		}

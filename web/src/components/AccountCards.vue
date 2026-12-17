@@ -26,6 +26,7 @@
       </div>
       <div class="account-card-badges">
         <span v-if="card.vendor === 'agy'" class="mini-badge">AGY</span>
+        <span v-else-if="card.vendor === 'copilot'" class="mini-badge">Copilot</span>
         <span class="mini-badge yellow">{{ planLabel(card.plan) || t('components.accountCards.planUnset') }}</span>
         <span v-if="card.deliveryState === 'linked'" class="mini-badge" :class="card.statusBadge">
           {{ card.statusLabel }}<Lock v-if="card.platform?.locked" :size="10" class="locked-icon" />
@@ -61,7 +62,7 @@
       </div>
       <template v-if="card.deliveryState === 'linked' && card.platform">
         <div
-          v-if="card.statusFailing && card.platform.reason_text"
+          v-if="card.showReason && card.platform.reason_text"
           class="platform-reason"
           :title="
             card.platform.reason_text +
@@ -242,7 +243,7 @@ import {
 import { formatCount, formatDateTime, hasValue, planLabel } from '../utils/format'
 import { formatUsd } from '../model/money'
 import { useSession } from '../composables/useSession'
-import { canEditPlatformProfile } from '../model/account-detail'
+import { canEditPlatformProfile, hasPlatformReasonStatus, isFailingStatus } from '../model/account-detail'
 import PlatformUsageBlock from './PlatformUsageBlock.vue'
 import { formatTags, locationLabel, paymentLabel, shortPlatformAlias } from '../model/platform-card'
 import { copyText } from '../utils/clipboard'
@@ -297,7 +298,7 @@ type Card = Account & {
   statusLabel: string
   statusTone: string
   statusBadge: string
-  statusFailing: boolean
+  showReason: boolean
   needsReauth: boolean
   connectionNames: string
   footer: string
@@ -306,20 +307,6 @@ type Card = Account & {
   profileTitle: string
   profileDiff: boolean
 }
-
-const failingStatuses = new Set([
-  'ban',
-  'banned',
-  'check_fail',
-  'login_failed',
-  'bound_failed',
-  'cooking_failed',
-  're_login_failed',
-  'sync_failed',
-  'fault',
-  'suspended',
-  'arrearage',
-])
 
 // The platform card's two-column profile, with a marker where the local
 // record disagrees with the platform.
@@ -434,7 +421,7 @@ const cards = computed<Card[]>(() =>
       .filter(Boolean)
       .join('、')
     const platformStatus = row.platform?.status || row.platform_status
-    const failing = failingStatuses.has(platformStatus)
+    const failing = isFailingStatus(platformStatus)
     const offline = platformStatus === 'offline'
     const detail = deliveryDescription(state, row.submission_job)
     return {
@@ -453,7 +440,7 @@ const cards = computed<Card[]>(() =>
             : 'unknown',
       // Offline is intentional downtime: stronger red than the soft attention tone.
       statusBadge: offline ? 'danger' : failing ? 'attention' : 'teal',
-      statusFailing: failing,
+      showReason: hasPlatformReasonStatus(platformStatus),
       needsReauth: state === 'linked' && needsReauth(platformStatus),
       connectionNames: names,
       ...(() => {

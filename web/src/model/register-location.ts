@@ -39,6 +39,12 @@ export const REGISTER_LOCATIONS = [
   'LT',
   'IE',
   'NG',
+  'TR',
+  'AT',
+  'CH',
+  'SE',
+  'RU',
+  'AR',
 ] as const
 
 export type RegisterLocation = (typeof REGISTER_LOCATIONS)[number]

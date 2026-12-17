@@ -44,12 +44,8 @@
           :disabled="!p.enabled"
         />
       </el-select>
-      <p class="field-hint">
-        {{
-          proxies.some((p) => p.enabled)
-            ? t('components.onboardingProxy.hintAvailable')
-            : t('components.onboardingProxy.hintEmpty')
-        }}
+      <p v-if="!proxies.some((p) => p.enabled)" class="field-hint">
+        {{ t('components.onboardingProxy.hintEmpty') }}
       </p>
     </div>
     <div v-else class="proxy-inline-create">

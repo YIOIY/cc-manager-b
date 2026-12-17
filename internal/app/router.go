@@ -48,6 +48,9 @@ func (a *App) Handler() http.Handler {
 	needOnboard("POST /api/v1/agy-oauth/sessions", PermAccountsOnboard, a.agyOAuthStart)
 	needOnboard("POST /api/v1/agy-oauth/sessions/{id}/exchange", PermAccountsOnboard, a.agyOAuthExchange)
 	needOnboard("DELETE /api/v1/agy-oauth/sessions/{id}", PermAccountsOnboard, a.agyOAuthCancel)
+	needOnboard("POST /api/v1/copilot-oauth/sessions", PermAccountsOnboard, a.copilotOAuthStart)
+	needOnboard("POST /api/v1/copilot-oauth/sessions/{id}/poll", PermAccountsOnboard, a.copilotOAuthPoll)
+	needOnboard("DELETE /api/v1/copilot-oauth/sessions/{id}", PermAccountsOnboard, a.copilotOAuthCancel)
 
 	needFn("/api/v1/accounts", byMethod(PermAccountsView, map[string]Permission{"POST": PermAccountsCreate}), func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost {

@@ -222,6 +222,42 @@ func TestWebAccountsSyncMissingAndReasons(t *testing.T) {
 	}
 }
 
+func TestWebAccountsSyncOfflineReason(t *testing.T) {
+	a, stub := webFixture(t)
+	var kinds []string
+	stub.reason = func(id, kind string) string {
+		kinds = append(kinds, id+":"+kind)
+		return `{"reason":"手动下线：` + id + `"}`
+	}
+	off := remoteAccount(918881, "off@example.test", "offline", "2026-11-01 10:00", nil, nil)
+	stub.setAccounts(off)
+	if err := a.syncWebAccounts(context.Background(), "conn"); err != nil {
+		t.Fatal(err)
+	}
+	if len(kinds) != 1 || kinds[0] != "918881:claude-status" {
+		t.Fatalf("offline reason endpoints=%v, want [918881:claude-status]", kinds)
+	}
+	if got := queryString(t, a, `SELECT reason_kind||'|'||reason_text||'|'||reason_status FROM platform_remote_accounts WHERE upstream_id='918881'`); got != "claude-status|手动下线：918881|offline" {
+		t.Fatalf("offline reason row=%q", got)
+	}
+	// Fresh within 6 hours: second sync must not re-fetch.
+	if err := a.syncWebAccounts(context.Background(), "conn"); err != nil {
+		t.Fatal(err)
+	}
+	if len(kinds) != 1 {
+		t.Fatalf("offline reason refetched within window: %v", kinds)
+	}
+	// Status transition from offline to ban refetches.
+	off["ext_status"], off["a1_status"] = "ban", "ban"
+	stub.setAccounts(off)
+	if err := a.syncWebAccounts(context.Background(), "conn"); err != nil {
+		t.Fatal(err)
+	}
+	if len(kinds) != 3 {
+		t.Fatalf("transition offline->ban reason endpoints=%v, want 3 total calls", kinds)
+	}
+}
+
 func TestWebAccountsSyncStatusChangedAt(t *testing.T) {
 	a, stub := webFixture(t)
 	acc := remoteAccount(9001, "offline@example.test", "using", "2026-11-01 10:00", nil, nil)

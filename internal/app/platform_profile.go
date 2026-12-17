@@ -168,7 +168,9 @@ func (a *App) platformProfileUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	isAgy := oauthProviderKey(vendor) == "agy" || oauthProviderKey(snapshot.Provider) == "agy"
-	if err := validateProfileChanges(changes, isAgy); err != nil {
+	isCopilot := oauthProviderKey(vendor) == "copilot" || oauthProviderKey(snapshot.Provider) == "copilot"
+	remarkOnlyOptional := isAgy || isCopilot
+	if err := validateProfileChanges(changes, remarkOnlyOptional); err != nil {
 		writeError(w, r, err)
 		return
 	}
@@ -185,7 +187,7 @@ func (a *App) platformProfileUpdate(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	for k, base := range in.Base {
-		if profileFieldEditable(k, isAgy) && strings.TrimSpace(base) != current[k] {
+		if profileFieldEditable(k, remarkOnlyOptional) && strings.TrimSpace(base) != current[k] {
 			profileConflict(w, "平台记录已变化，请刷新后重试")
 			return
 		}
@@ -210,6 +212,8 @@ func (a *App) platformProfileUpdate(w http.ResponseWriter, r *http.Request) {
 	update := buildProfileUpdate(snapshot, changes)
 	if isAgy {
 		update.Provider = "agy"
+	} else if isCopilot {
+		update.Provider = "copilot"
 	}
 	callCtx, cancel := context.WithTimeout(ctx, supplierRequestTimeout)
 	err = client.UpdateAccountProfile(callCtx, upstreamID, update)
@@ -224,7 +228,7 @@ func (a *App) platformProfileUpdate(w http.ResponseWriter, r *http.Request) {
 	if actor == "" {
 		actor = "anonymous"
 	}
-	verified, hint, err := a.completeProfileUpdate(ctx, client, snapshot, update, id, actor, changed, isAgy)
+	verified, hint, err := a.completeProfileUpdate(ctx, client, snapshot, update, id, actor, changed, remarkOnlyOptional)
 	if err != nil {
 		writeError(w, r, storageError(err, "本地账号更新失败"))
 		return

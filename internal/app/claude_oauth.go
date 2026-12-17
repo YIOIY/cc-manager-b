@@ -13,6 +13,7 @@ import (
 
 	"cc-manager/internal/agyoauth"
 	"cc-manager/internal/claudeoauth"
+	"cc-manager/internal/copilotoauth"
 	"cc-manager/internal/errs"
 )
 
@@ -22,6 +23,8 @@ func oauthProviderKey(provider string) string {
 	switch strings.ToLower(strings.TrimSpace(provider)) {
 	case "agy":
 		return "agy"
+	case "copilot":
+		return "copilot"
 	default:
 		return "claude"
 	}
@@ -48,12 +51,14 @@ type oauthPending struct {
 	owner                                    [32]byte
 	expires                                  time.Time
 	proxyID, accountID, email                string
-	provider                                 string // "claude" (default) or "agy"
+	provider                                 string // "claude" (default), "agy", or "copilot"
 	flow                                     claudeoauth.Pending
 	agyFlow                                  agyoauth.Pending
+	copilotFlow                              copilotoauth.Pending
 	exchanging, submitting, ready, cancelled bool
 	tokens                                   *claudeoauth.Result
 	agyTokens                                *agyoauth.Result
+	copilotTokens                            *copilotoauth.Result
 	codeHash                                 [32]byte
 	network                                  *oauthNetwork
 	fp                                       *claudeoauth.HeaderProfile

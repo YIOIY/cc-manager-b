@@ -60,7 +60,7 @@ func (w *oauthBufferedWriter) flush(out http.ResponseWriter) {
 // configMu establishes a fixed lock order for proxy changes and lease creation.
 func (a *App) guardOAuthWrites(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == "GET" || r.Method == "HEAD" || strings.Contains(r.URL.Path, "/claude-oauth/") {
+		if r.Method == "GET" || r.Method == "HEAD" || strings.Contains(r.URL.Path, "/claude-oauth/") || strings.Contains(r.URL.Path, "/agy-oauth/") || strings.Contains(r.URL.Path, "/copilot-oauth/") {
 			next(w, r)
 			return
 		}
@@ -228,7 +228,7 @@ func (a *App) guardOAuthSubmission(w http.ResponseWriter, r *http.Request, input
 		w.Write(done.body)
 		return
 	}
-	hasTokens := p.tokens != nil || p.agyTokens != nil
+	hasTokens := p.tokens != nil || p.agyTokens != nil || p.copilotTokens != nil
 	if !p.ready || !hasTokens || p.exchanging || p.submitting {
 		a.oauth.mu.Unlock()
 		a.oauth.configMu.Unlock()
@@ -248,7 +248,24 @@ func (a *App) guardOAuthSubmission(w http.ResponseWriter, r *http.Request, input
 		fail(w, 409, "OAUTH_PROXY_CHANGED", "提交代理与授权代理不一致，请重新授权")
 		return
 	}
-	if oauthProviderKey(p.provider) == "agy" {
+	if oauthProviderKey(p.provider) == "copilot" {
+		if p.copilotTokens == nil || p.copilotTokens.Auth == nil {
+			a.oauth.configMu.Unlock()
+			fail(w, 409, "OAUTH_SESSION_CONFLICT", "授权未完成或正在提交，请稍后再试")
+			return
+		}
+		raw, _ := json.Marshal(p.copilotTokens.Auth)
+		var auth map[string]any
+		_ = json.Unmarshal(raw, &auth)
+		delete(auth, "proxy_url")
+		login, _ := auth["expected_login"].(string)
+		login = strings.TrimSpace(login)
+		input["auth_json"] = auth
+		input["vendor"] = "copilot"
+		if str(input, "account") == "" {
+			input["account"] = login
+		}
+	} else if oauthProviderKey(p.provider) == "agy" {
 		if p.agyTokens == nil || p.agyTokens.Auth == nil {
 			a.oauth.configMu.Unlock()
 			fail(w, 409, "OAUTH_SESSION_CONFLICT", "授权未完成或正在提交，请稍后再试")
@@ -320,7 +337,7 @@ func (a *App) guardOAuthSubmission(w http.ResponseWriter, r *http.Request, input
 		fail(w, 404, "OAUTH_SESSION_EXPIRED", "授权会话已失效，请重新授权")
 		return
 	}
-	liveHasCreds := live.tokens != nil || live.agyTokens != nil
+	liveHasCreds := live.tokens != nil || live.agyTokens != nil || live.copilotTokens != nil
 	if !live.ready || !liveHasCreds || live.exchanging || live.submitting || live.completed != nil {
 		a.oauth.mu.Unlock()
 		a.oauth.configMu.Unlock()
@@ -351,6 +368,7 @@ func (a *App) guardOAuthSubmission(w http.ResponseWriter, r *http.Request, input
 			current.completed = &oauthSubmission{status: buffer.status, body: append([]byte(nil), buffer.body.Bytes()...), hash: digest, path: r.URL.Path}
 			current.tokens = nil
 			current.agyTokens = nil
+			current.copilotTokens = nil
 			current.ready = false
 			if current.lease != nil {
 				current.lease.release()

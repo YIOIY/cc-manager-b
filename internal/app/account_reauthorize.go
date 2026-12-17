@@ -138,7 +138,7 @@ func (a *App) accountReauthorize(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		auth = saved
-		if vendor != "agy" {
+		if vendor == "claude" {
 			// Optional device overlay: reuse tokens without a full Claude re-auth when
 			// the sealed copy is missing or has invalid claude_device_ids.
 			ids, valid := deviceIDsFromRequest(in["claude_device_ids"])
@@ -152,10 +152,11 @@ func (a *App) accountReauthorize(w http.ResponseWriter, r *http.Request) {
 				auth["claude_device_ids"] = ids
 			}
 		}
-	} else if loadErr == nil && vendor != "agy" {
+	} else if loadErr == nil && vendor == "claude" {
 		inheritReauthorizeFields(auth, saved, accountEmail)
 	}
-	if vendor == "agy" {
+	switch vendor {
+	case "agy":
 		email, _ := auth["id_token_email"].(string)
 		if email != "" && !strings.EqualFold(strings.TrimSpace(email), accountEmail) {
 			writeError(w, r, errs.New(errs.CodeValidationFailed).WithFields(errs.FieldError{
@@ -163,11 +164,16 @@ func (a *App) accountReauthorize(w http.ResponseWriter, r *http.Request) {
 			}))
 			return
 		}
-	} else if email, _ := auth["email"].(string); email != "" && !strings.EqualFold(strings.TrimSpace(email), accountEmail) {
-		writeError(w, r, errs.New(errs.CodeValidationFailed).WithFields(errs.FieldError{
-			Field: "auth_json.email", Code: errs.FieldMismatch, Message: "凭证邮箱必须与账号一致",
-		}))
-		return
+	case "copilot":
+		// Upstream Copilot accounts may use an email as account while
+		// auth_json.expected_login holds the GitHub username.
+	default:
+		if email, _ := auth["email"].(string); email != "" && !strings.EqualFold(strings.TrimSpace(email), accountEmail) {
+			writeError(w, r, errs.New(errs.CodeValidationFailed).WithFields(errs.FieldError{
+				Field: "auth_json.email", Code: errs.FieldMismatch, Message: "凭证邮箱必须与账号一致",
+			}))
+			return
+		}
 	}
 	if proxyID != "" {
 		proxyURL, e := a.resolveProxyURL(proxyID, "")
@@ -177,22 +183,17 @@ func (a *App) accountReauthorize(w http.ResponseWriter, r *http.Request) {
 			}))
 			return
 		}
-		if vendor != "agy" {
+		if vendor == "claude" {
 			if existing, _ := auth["proxy_url"].(string); existing != "" && !sameProxyURL(existing, proxyURL) && (reused || !proxyProvided) {
 				writeError(w, r, errs.Adhoc("PROXY_BINDING_CHANGED", http.StatusConflict, "代理配置已变化，请明确更换代理并重新授权"))
 				return
 			}
 			auth["proxy_url"] = proxyURL
 		}
-	} else if vendor == "agy" {
-		writeError(w, r, errs.New(errs.CodeValidationFailed).WithFields(errs.FieldError{
-			Field: "proxy_id", Code: errs.FieldRequired, Message: "AGY 重新授权必须选择代理池条目",
-		}))
-		return
 	} else if proxyProvided {
 		// Cleared pool selection: keep whatever proxy_url the credential carries.
 	}
-	if vendor != "agy" {
+	if vendor == "claude" {
 		if e := a.loadDeviceAnchor(ctx, id, auth, saved); e != nil {
 			writeError(w, r, storageError(e, "设备标识读取失败"))
 			return
@@ -207,19 +208,27 @@ func (a *App) accountReauthorize(w http.ResponseWriter, r *http.Request) {
 	problems := validateAuthFields(auth)
 	if vendor == "agy" {
 		problems = validateAgyAuthFields(auth)
+	} else if vendor == "copilot" {
+		problems = validateCopilotAuthFields(auth)
 	}
 	if len(problems) > 0 {
 		writeError(w, r, errs.New(errs.CodeValidationFailed).WithFields(problems...))
 		return
 	}
-	if vendor != "agy" && authProxyURL(auth) == "" && registerLocationNeedsCustomProxy(registerLocation) {
+	if (vendor == "agy" || vendor == "copilot") && proxyID == "" && registerLocationNeedsCustomProxy(registerLocation) {
+		writeError(w, r, errs.New(errs.CodeValidationFailed).WithFields(errs.FieldError{
+			Field: "proxy_id", Code: errs.FieldRequired, Message: "非美国地区须自备自定义代理",
+		}))
+		return
+	}
+	if vendor == "claude" && authProxyURL(auth) == "" && registerLocationNeedsCustomProxy(registerLocation) {
 		writeError(w, r, errs.New(errs.CodeValidationFailed).WithFields(errs.FieldError{
 			Field: "proxy_id", Code: errs.FieldRequired, Message: "非美国地区须自备自定义代理",
 		}))
 		return
 	}
 
-	if vendor != "agy" {
+	if vendor == "claude" {
 		if e := a.persistDeviceAnchor(ctx, id, auth, lockedVersion); e != nil {
 			writeError(w, r, storageError(e, "设备标识保存失败"))
 			return
@@ -250,7 +259,7 @@ func (a *App) accountReauthorize(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	update := buildProfileUpdate(snapshot, map[string]string{})
-	if vendor == "agy" {
+	if vendor == "agy" || vendor == "copilot" {
 		update.Provider = vendor
 	}
 	update.AuthJSON = string(authBytes)

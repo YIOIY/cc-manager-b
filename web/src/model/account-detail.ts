@@ -132,6 +132,8 @@ const failingStatuses = new Set([
   'arrearage',
 ])
 export const isFailingStatus = (status: string | undefined | null) => !!status && failingStatuses.has(status)
+export const hasPlatformReasonStatus = (status: string | undefined | null) =>
+  isFailingStatus(status) || status === 'offline'
 
 /** One row of the profile grid; empty values are left out by the caller. */
 export interface DetailRow {

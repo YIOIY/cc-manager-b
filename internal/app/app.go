@@ -1050,18 +1050,36 @@ func (a *App) accountCredentials(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer unlock()
+	var vendor string
+	_ = a.DB.QueryRowContext(r.Context(), `SELECT COALESCE(vendor,'claude') FROM accounts WHERE id=?`, id).Scan(&vendor)
+	vendor = oauthProviderKey(vendor)
 	saved, _ := a.loadCredential(id)
-	if e := a.loadDeviceAnchor(r.Context(), id, auth, saved); e != nil {
-		writeError(w, r, storageError(e, "设备标识读取失败"))
-		return
-	}
-	if e := applyCredentialInvariants(auth, saved); e != nil {
-		writeError(w, r, e)
-		return
-	}
-	if problems := validateAuthFields(auth); len(problems) > 0 {
-		writeError(w, r, errs.New(errs.CodeValidationFailed).WithFields(problems...))
-		return
+	switch vendor {
+	case "agy":
+		delete(auth, "proxy_url")
+		if problems := validateAgyAuthFields(auth); len(problems) > 0 {
+			writeError(w, r, errs.New(errs.CodeValidationFailed).WithFields(problems...))
+			return
+		}
+	case "copilot":
+		delete(auth, "proxy_url")
+		if problems := validateCopilotAuthFields(auth); len(problems) > 0 {
+			writeError(w, r, errs.New(errs.CodeValidationFailed).WithFields(problems...))
+			return
+		}
+	default:
+		if e := a.loadDeviceAnchor(r.Context(), id, auth, saved); e != nil {
+			writeError(w, r, storageError(e, "设备标识读取失败"))
+			return
+		}
+		if e := applyCredentialInvariants(auth, saved); e != nil {
+			writeError(w, r, e)
+			return
+		}
+		if problems := validateAuthFields(auth); len(problems) > 0 {
+			writeError(w, r, errs.New(errs.CodeValidationFailed).WithFields(problems...))
+			return
+		}
 	}
 	b, _ := json.Marshal(auth)
 	sealed, err := a.keys.Seal(b, []byte(id))

@@ -70,12 +70,14 @@ func (a *App) onboardAccount(w http.ResponseWriter, r *http.Request, existingIDs
 	var saved map[string]any
 	if req.existingID != "" {
 		saved, _ = a.loadCredential(req.existingID)
-		if e := a.loadDeviceAnchor(r.Context(), req.existingID, req.auth, saved); e != nil {
-			writeError(w, r, storageError(e, "设备标识读取失败"))
-			return
+		if vendorOf(req.in) == "claude" {
+			if e := a.loadDeviceAnchor(r.Context(), req.existingID, req.auth, saved); e != nil {
+				writeError(w, r, storageError(e, "设备标识读取失败"))
+				return
+			}
 		}
 	}
-	if vendorOf(req.in) != "agy" {
+	if vendorOf(req.in) == "claude" {
 		if e := applyCredentialInvariants(req.auth, saved); e != nil {
 			writeError(w, r, e)
 			return
@@ -140,6 +142,9 @@ func (a *App) fillOnboardDefaults(req *onboardInput) *apiError {
 			if vendor == "agy" {
 				return apiFail(422, "CREDENTIALS_REQUIRED", "请补充 AGY 凭证")
 			}
+			if vendor == "copilot" {
+				return apiFail(422, "CREDENTIALS_REQUIRED", "请补充 Copilot 凭证")
+			}
 			return apiFail(422, "CREDENTIALS_REQUIRED", "请补充 Claude 凭证")
 		}
 		in["auth_json"] = auth
@@ -188,6 +193,13 @@ func validateOnboardInput(req *onboardInput) *apiError {
 		// Never keep proxy_url inside AGY auth_json.
 		delete(auth, "proxy_url")
 		req.auth = auth
+	} else if vendor == "copilot" {
+		for _, p := range validateCopilotAuthFields(auth) {
+			f.Add(p.Field, p.Code, p.Message)
+		}
+		// Never keep proxy_url inside Copilot auth_json; worker puts it at top level.
+		delete(auth, "proxy_url")
+		req.auth = auth
 	} else {
 		for _, p := range validateAuthFields(auth) {
 			f.Add(p.Field, p.Code, p.Message)
@@ -204,8 +216,10 @@ func validateOnboardInput(req *onboardInput) *apiError {
 	if req.connectionID == "" {
 		f.Required("platform_connection_id")
 	}
-	if vendor == "agy" {
-		if req.proxyID == "" {
+	if vendor == "agy" || vendor == "copilot" {
+		// One-click OAuth already requires proxy_id via session + write guard.
+		// Manual auth_json allows omitting proxy for US, and requires it for non-US.
+		if registerLocationNeedsCustomProxy(str(in, "register_location")) && req.proxyID == "" {
 			f.Required("proxy_id")
 		}
 	} else if registerLocationNeedsCustomProxy(str(in, "register_location")) && req.proxyID == "" && authProxyURL(req.auth) == "" {
@@ -247,8 +261,8 @@ func (a *App) applyPoolProxy(req *onboardInput) *apiError {
 	if err != nil {
 		return apiFail(422, "PROXY_INVALID", err.Error())
 	}
-	if vendorOf(req.in) == "agy" {
-		// AGY supplier takes proxy_url at the request top level, not in auth_json.
+	if vendorOf(req.in) == "agy" || vendorOf(req.in) == "copilot" {
+		// AGY and Copilot take proxy_url at the request top level, not in auth_json.
 		delete(req.auth, "proxy_url")
 		return nil
 	}

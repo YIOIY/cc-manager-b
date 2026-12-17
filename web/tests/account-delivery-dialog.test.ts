@@ -542,3 +542,26 @@ test('an administrator sees plan editing in another owner’s linked account det
   expect(w.emitted('edit-platform')?.[0]?.[0]).toMatchObject({ id: 'acc-9' })
   w.unmount()
 })
+
+test('an offline linked account shows its offline reason in detail', async () => {
+  await asUser([])
+  const offlineAccount = {
+    ...linked,
+    platform_status: 'offline',
+    platform: {
+      ...linked.platform,
+      status: 'offline',
+      reason_kind: 'claude-status',
+      reason_text: '供应商已将该账号下线',
+    },
+  } as unknown as Account
+  const w = mount(AccountDeliveryDialog, {
+    props: { modelValue: true, account: offlineAccount, connections },
+    global: { stubs },
+  })
+  await flushPromises()
+  const reason = w.get('[data-reason]').text()
+  expect(reason).toContain('已下线')
+  expect(reason).toContain('供应商已将该账号下线')
+  w.unmount()
+})

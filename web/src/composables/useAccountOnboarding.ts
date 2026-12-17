@@ -9,11 +9,16 @@ import {
   missingAccountFields,
   keepsSavedCredential,
   hasAgyCredential,
+  hasCopilotCredential,
+  suggestedCopilotPlan,
   type AccountForm,
   type AccountDateKey,
+  type AgyAuthPayload,
+  type CopilotAuthPayload,
   applyCredentialJson,
   applyOAuthResult,
   applyAgyOAuthSummary,
+  applyCopilotOAuthSummary,
   credentialFields,
   type OAuthResult,
   type OAuthSummary,
@@ -59,6 +64,10 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
   const step = ref(1)
   const edit = ref<AccountForm>({})
   const source = ref<'oauth' | 'import' | 'manual' | 'saved' | ''>('')
+  const agyMode = ref<'oauth' | 'manual'>('oauth')
+  const agyGuideOpen = ref(false)
+  const copilotMode = ref<'oauth' | 'manual'>('oauth')
+  const copilotGuideOpen = ref(false)
   const credentialPaste = ref('')
   const notice = ref<unknown>(null)
   const fieldErrors = ref<Record<string, string>>({})
@@ -74,10 +83,22 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
   const oauthSessionId = ref('')
   function setOAuthSession(id: string) {
     oauthSessionId.value = id
+    if (!id && edit.value.vendor === 'copilot' && edit.value.oauth_session_id) {
+      delete edit.value.oauth_session_id
+      oauthIdentity.value = null
+      oauthWarnings.value = []
+      source.value = ''
+      rotateIdempotencyKey()
+    }
   }
   async function releaseOAuthSession() {
     const id = oauthSessionId.value || edit.value.oauth_session_id
-    const endpoint = edit.value.vendor === 'agy' ? '/agy-oauth/sessions/' : '/claude-oauth/sessions/'
+    const endpoint =
+      edit.value.vendor === 'agy'
+        ? '/agy-oauth/sessions/'
+        : edit.value.vendor === 'copilot'
+          ? '/copilot-oauth/sessions/'
+          : '/claude-oauth/sessions/'
     oauthSessionId.value = ''
     delete edit.value.oauth_session_id
     if (id) await api(endpoint + id, { method: 'DELETE' }).catch(() => {})
@@ -124,6 +145,9 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
       // oauthSessionId alone is set when the auth link is created — not enough.
       return hasAgyCredential(edit.value)
     }
+    if (edit.value.vendor === 'copilot') {
+      return hasCopilotCredential(edit.value)
+    }
     if (savedCredentials.value || source.value === 'manual') return true
     return !!(edit.value.access_token && edit.value.refresh_token)
   })
@@ -132,7 +156,21 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
   )
   const poolProxyReady = computed(() => availableProxies.value.some((p) => p.id === edit.value.proxy_id && p.enabled))
   const locationNeedsCustomProxy = computed(() => registerLocationNeedsCustomProxy(edit.value.register_location))
-  const proxyRequired = computed(() => edit.value.vendor === 'agy' || locationNeedsCustomProxy.value)
+  const proxyRequired = computed(() => {
+    if (edit.value.vendor === 'agy') {
+      if (hasValue(edit.value.oauth_session_id)) return true
+      if (agyMode.value === 'oauth' && !edit.value.agy_auth_json && !savedCredentials.value) return true
+      return locationNeedsCustomProxy.value
+    }
+    if (edit.value.vendor === 'copilot') {
+      // One-click proxy auth always requires a pool proxy (even for US).
+      // Manual auth_json only requires a proxy for non-US regions.
+      if (hasValue(edit.value.oauth_session_id)) return true
+      if (copilotMode.value === 'oauth' && !edit.value.copilot_auth_json && !savedCredentials.value) return true
+      return locationNeedsCustomProxy.value
+    }
+    return locationNeedsCustomProxy.value
+  })
   const canReuseCredentialFields = computed(() => linkedReauth.value && !!edit.value.credentials_configured)
   const savedProxyAccountId = computed(() =>
     canReuseCredentialFields.value && !edit.value.proxy_id ? edit.value.id : undefined,
@@ -140,7 +178,10 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
   const proxyReady = computed(() => {
     if (proxyPending.value) return false
     if (poolProxyReady.value) return true
-    if (edit.value.vendor === 'agy') return false
+    if (edit.value.vendor === 'agy' || edit.value.vendor === 'copilot') {
+      if (proxyRequired.value) return false
+      return !edit.value.proxy_id
+    }
     if (
       !edit.value.proxy_id &&
       (savedCredentials.value || canReuseCredentialFields.value || !!edit.value.credential_proxy_url)
@@ -172,24 +213,36 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
   const plansLoading = ref(false)
   const plansNotice = ref<unknown>(null)
   let plansRequest = 0
+  function currentVendor(): 'claude' | 'agy' | 'copilot' {
+    return edit.value.vendor === 'agy' ? 'agy' : edit.value.vendor === 'copilot' ? 'copilot' : 'claude'
+  }
+  function planMatchesVendor(plan: string, vendor: 'claude' | 'agy' | 'copilot'): boolean {
+    const p = plan.trim().toLowerCase()
+    if (!p) return false
+    if (vendor === 'copilot') return p.startsWith('copilot/')
+    if (vendor === 'agy') return p.startsWith('agy/')
+    return !p.startsWith('agy/') && !p.startsWith('copilot/')
+  }
   async function loadPlans(connectionId: string, clearUnknown = false) {
     const req = ++plansRequest
     plansNotice.value = null
+    catalogPlans.value = []
     if (!connectionId) {
-      catalogPlans.value = []
       plansLoading.value = false
       return
     }
     plansLoading.value = true
     try {
-      const vendor = edit.value.vendor === 'agy' ? 'agy' : 'claude'
+      const vendor = currentVendor()
       const res = await api<Choice[]>(
         '/platform-connections/' + encodeURIComponent(connectionId) + '/models?vendor=' + vendor,
       )
       if (req !== plansRequest) return
-      catalogPlans.value = Array.isArray(res.data) ? res.data : []
+      catalogPlans.value = (Array.isArray(res.data) ? res.data : []).filter((p) => planMatchesVendor(p.value, vendor))
       const current = String(edit.value.plan || '')
-      if (current && !catalogPlans.value.some((p) => p.value === current)) {
+      if (current && !planMatchesVendor(current, vendor)) {
+        edit.value.plan = ''
+      } else if (current && !catalogPlans.value.some((p) => p.value === current)) {
         const matched = catalogPlans.value.find((p) => p.value.toLowerCase() === current.toLowerCase())
         if (matched) edit.value.plan = matched.value
         else if (clearUnknown) edit.value.plan = ''
@@ -202,15 +255,17 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
       if (req === plansRequest) plansLoading.value = false
     }
   }
-  // Keep an already-chosen / OAuth plan visible even when the catalog omits it.
+  // Keep an already-chosen / OAuth plan visible even when the catalog omits it,
+  // but never leak a plan belonging to another vendor into this vendor's list.
   const plans = computed(() => {
+    const vendor = currentVendor()
     const current = String(edit.value.plan || '')
-    if (!current || catalogPlans.value.some((p) => p.value === current)) return catalogPlans.value
+    const catalog = catalogPlans.value
+      .filter((p) => planMatchesVendor(p.value, vendor))
+      .map((p) => ({ ...p, label: p.label.includes('.') ? t(p.label) : p.label }))
+    if (!current || !planMatchesVendor(current, vendor) || catalog.some((p) => p.value === current)) return catalog
     const alias = planAliases.find((p) => p.value === current)
-    return [
-      { label: alias ? t(alias.label) : current, value: current },
-      ...catalogPlans.value.map((p) => ({ ...p, label: p.label.includes('.') ? t(p.label) : p.label })),
-    ]
+    return [{ label: alias ? t(alias.label) : current, value: current }, ...catalog]
   })
   const planLabel = computed(() => {
     const raw =
@@ -358,6 +413,8 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
     for (const [key] of credentialFields) target[key] = ''
     target.id_token = ''
     target.claude_device_ids_text = ''
+    target.agy_auth_json = null
+    target.copilot_auth_json = null
     delete target.oauth_session_id
   }
   function showProfile(key: string) {
@@ -396,6 +453,82 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
     proxyChanged.value = false
     credentialPaste.value = ''
     captureKnown(result.account ? ['account'] : [])
+    resetNotices()
+  }
+  function fillFromAgyManual(result: { auth: AgyAuthPayload; mode: 'rt' | 'cli'; email?: string }) {
+    void releaseOAuthSession()
+    rotateIdempotencyKey()
+    edit.value.vendor = 'agy'
+    edit.value.agy_auth_json = result.auth
+    if (result.email) edit.value.account = result.email
+    if (edit.value.id) edit.value.replace_credentials = true
+    pushBlocked.value = false
+    oauthIdentity.value = null
+    oauthWarnings.value = []
+    source.value = 'import'
+    proxyChanged.value = false
+    captureKnown(result.email ? ['account'] : [])
+    resetNotices()
+  }
+  function clearAgyManual() {
+    edit.value.agy_auth_json = null
+    if (source.value === 'import') source.value = ''
+    resetNotices()
+  }
+  function setAgyMode(mode: 'oauth' | 'manual') {
+    agyMode.value = mode
+    delete fieldErrors.value.proxy_id
+    resetNotices()
+  }
+  function fillFromCopilotOAuth(result: {
+    oauth_session_id: string
+    account: string
+    expected_plan: string
+    suggested_plan?: string
+    warnings?: string[]
+  }) {
+    applyCopilotOAuthSummary(edit.value, result)
+    if (result.oauth_session_id) oauthSessionId.value = result.oauth_session_id
+    pushBlocked.value = false
+    oauthIdentity.value = { email: result.account || '' }
+    now.value = Date.now()
+    oauthWarnings.value = [...(result.warnings || [])]
+    source.value = 'oauth'
+    proxyChanged.value = false
+    credentialPaste.value = ''
+    captureKnown([])
+    resetNotices()
+  }
+  function fillFromCopilotManual(payload: CopilotAuthPayload) {
+    void releaseOAuthSession()
+    rotateIdempotencyKey()
+    edit.value.vendor = 'copilot'
+    edit.value.copilot_auth_json = payload
+    if (!hasValue(edit.value.account)) edit.value.account = payload.expected_login
+    const suggested = suggestedCopilotPlan(payload.expected_plan)
+    if (
+      suggested &&
+      (!hasValue(edit.value.plan) || !String(edit.value.plan).trim().toLowerCase().startsWith('copilot/'))
+    ) {
+      edit.value.plan = suggested
+    }
+    if (edit.value.id) edit.value.replace_credentials = true
+    pushBlocked.value = false
+    oauthIdentity.value = null
+    oauthWarnings.value = []
+    source.value = 'import'
+    proxyChanged.value = false
+    captureKnown([])
+    resetNotices()
+  }
+  function clearCopilotManual() {
+    edit.value.copilot_auth_json = null
+    if (source.value === 'import') source.value = ''
+    resetNotices()
+  }
+  function setCopilotMode(mode: 'oauth' | 'manual') {
+    copilotMode.value = mode
+    delete fieldErrors.value.proxy_id
     resetNotices()
   }
   function fillFromOAuth(result: OAuthResult) {
@@ -507,13 +640,18 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
       resetNotices()
       return
     }
-    if (wasConnected && source.value !== 'manual') {
+    const hasManualVendorAuth =
+      (edit.value.vendor === 'copilot' && !!edit.value.copilot_auth_json) ||
+      (edit.value.vendor === 'agy' && !!edit.value.agy_auth_json)
+    if (wasConnected && source.value !== 'manual' && !hasManualVendorAuth) {
       clearCredential(edit.value)
       if (edit.value.id) edit.value.replace_credentials = true
       source.value = ''
       oauthIdentity.value = null
       proxyChanged.value = true
-    } else if (authorizationStarted.value) proxyChanged.value = true
+    } else if (authorizationStarted.value && !hasManualVendorAuth) {
+      proxyChanged.value = true
+    }
     // Keep the mounted panel and pending link until explicit replacement.
     oauthBusy.value = false
     resetNotices()
@@ -573,7 +711,7 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
     resetNotices()
   }
   async function fillFromPaste() {
-    if (edit.value.vendor === 'agy') return
+    if (edit.value.vendor === 'agy' || edit.value.vendor === 'copilot') return
     try {
       let value: unknown = JSON.parse(credentialPaste.value)
       if (Array.isArray(value)) value = value[0]
@@ -638,7 +776,7 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
     }
   }
   async function startManual() {
-    if (edit.value.vendor === 'agy') return
+    if (edit.value.vendor === 'agy' || edit.value.vendor === 'copilot') return
     await releaseOAuthSession()
     source.value = 'manual'
     await advance()
@@ -651,7 +789,7 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
   async function jumpTo(anchor: string) {
     if (
       [fieldAnchors.proxy, fieldAnchors.connection].includes(anchor as typeof fieldAnchors.proxy) ||
-      (edit.value.vendor === 'agy' && isReauthCredentialAnchor(anchor))
+      ((edit.value.vendor === 'agy' || edit.value.vendor === 'copilot') && isReauthCredentialAnchor(anchor))
     ) {
       step.value = 1
     } else if (linkedReauth.value) {
@@ -686,7 +824,7 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
     // Replacing credentials: review → step 2 so device/credential fields stay editable.
     // Saved-credential sync has no step-2 form; review → step 1.
     if (linkedReauth.value && step.value === 3) {
-      step.value = savedCredentials.value || edit.value.vendor === 'agy' ? 1 : 2
+      step.value = savedCredentials.value || edit.value.vendor === 'agy' || edit.value.vendor === 'copilot' ? 1 : 2
     } else step.value = Math.max(1, step.value - 1)
     notice.value = null
     scrollTop()
@@ -708,12 +846,9 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
       return false
     }
     if (!proxyReady.value) {
-      fieldErrors.value.proxy_id =
-        edit.value.vendor === 'agy'
-          ? t('onboard.agyProxyRequired')
-          : proxyRequired.value
-            ? t('onboard.errors.selectProxyRequired')
-            : t('onboard.errors.selectProxy')
+      fieldErrors.value.proxy_id = proxyRequired.value
+        ? t('onboard.oauthBlocker.selectProxy')
+        : t('onboard.errors.selectProxy')
       void jumpTo(fieldAnchors.proxy)
       return false
     }
@@ -792,7 +927,13 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
     if (step.value === 1) {
       if (!connected.value) {
         notice.value = new Error(
-          t(edit.value.vendor === 'agy' ? 'onboard.agyAuthorizationRequired' : 'onboard.errors.authorizeFirst'),
+          t(
+            edit.value.vendor === 'agy'
+              ? 'onboard.agyAuthorizationRequired'
+              : edit.value.vendor === 'copilot'
+                ? 'onboard.copilotAuthorizationRequired'
+                : 'onboard.errors.authorizeFirst',
+          ),
         )
         return
       }
@@ -802,13 +943,20 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
         if (await validateReauth()) step.value = 3
         else if (
           edit.value.vendor !== 'agy' &&
+          edit.value.vendor !== 'copilot' &&
           connected.value &&
           !parseDeviceIds(edit.value.claude_device_ids_text).length
         )
           step.value = 2
       } else {
         step.value = 2
-        if (edit.value.vendor !== 'agy' && !missingFields.value.length && (await validateDetails())) step.value = 3
+        if (
+          edit.value.vendor !== 'agy' &&
+          edit.value.vendor !== 'copilot' &&
+          !missingFields.value.length &&
+          (await validateDetails())
+        )
+          step.value = 3
       }
     } else if (await validateDetails()) step.value = 3
     scrollTop()
@@ -897,7 +1045,11 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
       emit('submitted', result.data)
     } catch (e) {
       notice.value = e
-      if (edit.value.vendor === 'agy' && e instanceof ApiError && e.code === 'OAUTH_SESSION_EXPIRED') {
+      if (
+        (edit.value.vendor === 'agy' || edit.value.vendor === 'copilot') &&
+        e instanceof ApiError &&
+        e.code === 'OAUTH_SESSION_EXPIRED'
+      ) {
         await startReauthorize()
         notice.value = e
         return
@@ -1067,7 +1219,9 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
   const oauthBlocker = computed(() => {
     if (
       savedCredentials.value ||
-      (edit.value.vendor !== 'agy' && (source.value === 'import' || source.value === 'manual'))
+      (edit.value.vendor !== 'agy' &&
+        edit.value.vendor !== 'copilot' &&
+        (source.value === 'import' || source.value === 'manual'))
     )
       return null
     if (!connectionReady.value)
@@ -1076,10 +1230,19 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
     if (!linkedReauth.value && !edit.value.register_location)
       return { text: t('onboard.oauthBlocker.selectRegion'), anchor: fieldAnchors.registerLocation }
     if (proxyPending.value) return { text: t('onboard.oauthBlocker.proxyPending'), anchor: fieldAnchors.proxy }
+    if (edit.value.vendor === 'agy' || edit.value.vendor === 'copilot') {
+      if (proxyRequired.value && !poolProxyReady.value) {
+        return {
+          text: t('onboard.oauthBlocker.selectProxy'),
+          anchor: fieldAnchors.proxy,
+        }
+      }
+      return null
+    }
     // US may proceed without a pool proxy; non-US must pick one (or reuse saved binding).
-    if (proxyRequired.value && !poolProxyReady.value && (edit.value.vendor === 'agy' || !savedProxyAccountId.value))
+    if (proxyRequired.value && !poolProxyReady.value && !savedProxyAccountId.value)
       return {
-        text: t(edit.value.vendor === 'agy' ? 'onboard.agyProxyRequired' : 'onboard.oauthBlocker.selectProxy'),
+        text: t('onboard.oauthBlocker.selectProxy'),
         anchor: fieldAnchors.proxy,
       }
     return null
@@ -1100,6 +1263,10 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
       oauthIdentity.value = null
       oauthWarnings.value = []
       source.value = ''
+      agyMode.value = 'oauth'
+      agyGuideOpen.value = false
+      copilotMode.value = 'oauth'
+      copilotGuideOpen.value = false
       oauthBusy.value = false
       proxyBusy.value = false
       proxyDirty.value = false
@@ -1179,6 +1346,31 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
     },
   )
   watch(
+    () => edit.value.vendor,
+    (vendor, previous) => {
+      if (!previous || vendor === previous || edit.value.id) return
+      agyMode.value = 'oauth'
+      copilotMode.value = 'oauth'
+      edit.value.agy_auth_json = null
+      edit.value.copilot_auth_json = null
+      edit.value.plan = ''
+      catalogPlans.value = []
+      if (vendor === 'copilot' || vendor === 'agy') {
+        edit.value.balance = undefined
+        edit.value.payment_method = ''
+        edit.value.register_device = ''
+        edit.value.recharge_time = ''
+        edit.value.warranty_period = ''
+        if (vendor === 'copilot') edit.value.tags = []
+      }
+      source.value = ''
+      oauthIdentity.value = null
+      oauthWarnings.value = []
+      delete fieldErrors.value.proxy_id
+      resetNotices()
+    },
+  )
+  watch(
     () => ({ ...edit.value }),
     (current, previous) => {
       for (const key of Object.keys(fieldErrors.value))
@@ -1194,7 +1386,8 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
   const stepLabels = computed(() => {
     if (!linkedReauth.value) return [t('onboard.step.connect'), t('onboard.step.profile'), t('onboard.step.review')]
     if (savedCredentials.value) return [t('onboard.step.syncCred'), t('onboard.step.confirmUpdate')]
-    if (edit.value.vendor === 'agy') return [t('onboard.step.reauth'), t('onboard.step.confirmUpdate')]
+    if (edit.value.vendor === 'agy' || edit.value.vendor === 'copilot')
+      return [t('onboard.step.reauth'), t('onboard.step.confirmUpdate')]
     return [t('onboard.step.reauth'), t('onboard.step.devices'), t('onboard.step.confirmUpdate')]
   })
   const displayStep = computed(() => {
@@ -1226,6 +1419,10 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
     linkedConnectionName,
     edit,
     source,
+    agyMode,
+    agyGuideOpen,
+    copilotMode,
+    copilotGuideOpen,
     credentialPaste,
     notice,
     fieldErrors,
@@ -1249,6 +1446,7 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
     connected,
     connectionReady,
     poolProxyReady,
+    proxyRequired,
     proxyReady,
     locationNeedsCustomProxy,
     canReuseCredentialFields,
@@ -1278,6 +1476,13 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
     fieldClass,
     fillFromOAuth,
     fillFromAgyOAuth,
+    fillFromAgyManual,
+    clearAgyManual,
+    setAgyMode,
+    fillFromCopilotOAuth,
+    fillFromCopilotManual,
+    clearCopilotManual,
+    setCopilotMode,
     onAuthorizationStarted,
     proxyCreated,
     changeProxy,
