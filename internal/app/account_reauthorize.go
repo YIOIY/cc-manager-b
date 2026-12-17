@@ -165,8 +165,17 @@ func (a *App) accountReauthorize(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	case "copilot":
-		// Upstream Copilot accounts may use an email as account while
-		// auth_json.expected_login holds the GitHub username.
+		// A delivery email can differ from the GitHub login. Prefer the saved identity.
+		expectedLogin := str(saved, "expected_login")
+		if expectedLogin == "" && !strings.Contains(accountEmail, "@") {
+			expectedLogin = accountEmail
+		}
+		if login := str(auth, "expected_login"); login != "" && expectedLogin != "" && !strings.EqualFold(login, expectedLogin) {
+			writeError(w, r, errs.New(errs.CodeValidationFailed).WithFields(errs.FieldError{
+				Field: "auth_json.expected_login", Code: errs.FieldMismatch, Message: "GitHub 登录名必须与原账号一致",
+			}))
+			return
+		}
 	default:
 		if email, _ := auth["email"].(string); email != "" && !strings.EqualFold(strings.TrimSpace(email), accountEmail) {
 			writeError(w, r, errs.New(errs.CodeValidationFailed).WithFields(errs.FieldError{

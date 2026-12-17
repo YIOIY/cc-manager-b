@@ -49,11 +49,35 @@ export function usageStale(observedAt: string | null | undefined, now: Date = ne
   return now.getTime() - observed > USAGE_STALE_MS
 }
 
+const regionDisplayNames = new Map<string, Intl.DisplayNames | null>()
+
+function regionNameFromIntl(code: string): string {
+  const locale = getLocale()
+  let dn = regionDisplayNames.get(locale)
+  if (dn === undefined) {
+    try {
+      dn =
+        typeof Intl !== 'undefined' && 'DisplayNames' in Intl
+          ? new Intl.DisplayNames([locale], { type: 'region' })
+          : null
+    } catch {
+      dn = null
+    }
+    regionDisplayNames.set(locale, dn)
+  }
+  try {
+    return dn?.of(code) || code
+  } catch {
+    return code
+  }
+}
+
 export function locationLabel(code: string | null | undefined): string {
   if (!code) return '—'
   const key = `model.platformCard.locations.${code}`
   const localized = t(key)
-  return localized !== key ? localized : code
+  if (localized !== key) return localized
+  return regionNameFromIntl(code)
 }
 
 const paymentKeys: Record<string, string> = {

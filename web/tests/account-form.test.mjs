@@ -772,3 +772,15 @@ test('Copilot reauthorization preserves the delivery email', () => {
   assert.equal(edit.account, 'user@example.com')
   assert.equal(edit.oauth_session_id, 'renewed')
 })
+
+test('REGISTER_LOCATIONS follows the documented region list', async () => {
+  const { REGISTER_LOCATIONS, isSupportedRegisterLocation } = await import('../src/model/register-location.ts')
+  for (const code of ['US', 'TR', 'AT', 'CH', 'SE', 'RU', 'AR', 'AF', 'AM', 'AZ', 'EG', 'ET', 'FJ']) {
+    assert.equal(isSupportedRegisterLocation(code), true, `${code} should be supported`)
+    assert.ok(REGISTER_LOCATIONS.includes(code), `${code} should be in REGISTER_LOCATIONS`)
+  }
+  for (const code of ['AI', 'CN', 'MO', 'PR']) {
+    assert.equal(isSupportedRegisterLocation(code), false, `${code} should be rejected`)
+  }
+  assert.equal(REGISTER_LOCATIONS.length, 196)
+})
