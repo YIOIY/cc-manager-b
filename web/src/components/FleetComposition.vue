@@ -3,7 +3,6 @@
     <div class="dashboard-panel-head">
       <div>
         <h2>{{ t('dashboard.fleet.title') }}</h2>
-        <p class="panel-sub">{{ t('dashboard.fleet.sub') }}</p>
       </div>
     </div>
     <div v-for="group in groups" :key="group.title" class="share-group">

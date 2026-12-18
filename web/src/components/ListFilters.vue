@@ -75,7 +75,6 @@
         />
       </div>
     </div>
-    <p class="filter-caption">{{ t('list.panel.caption') }}</p>
   </div>
   <div v-if="hasConditions" class="active-filters">
     <span>{{ t('list.panel.currentFilters') }}</span>

@@ -1,15 +1,6 @@
 <template>
   <div class="completion-card" :class="{ 'is-ready': ready, 'is-compact': compact }">
     <template v-if="compact">
-      <div class="completion-compact-head" aria-live="polite">
-        <strong>{{ t('components.completionChecklist.compactTitle') }}</strong
-        ><span>{{
-          blocker ||
-          (remaining
-            ? t('components.completionChecklist.remaining', { n: remaining })
-            : t('components.completionChecklist.complete'))
-        }}</span>
-      </div>
       <el-alert
         v-for="warning in warnings"
         :key="warning"
@@ -19,19 +10,6 @@
         show-icon
         class="completion-warning"
       />
-      <details v-if="remaining" class="completion-gaps">
-        <summary>{{ t('components.completionChecklist.viewGaps') }}</summary>
-        <div class="completion-gap-links">
-          <el-button
-            v-for="item in items.filter((i) => !i.done)"
-            :key="item.key"
-            text
-            type="primary"
-            @click="emit('jump', item.anchor)"
-            >{{ item.label }}</el-button
-          >
-        </div>
-      </details>
     </template>
     <template v-else>
       <div class="completion-head">
@@ -110,37 +88,13 @@ const ready = computed(() => remaining.value === 0 && !props.blocker)
 
 <style scoped>
 .completion-card.is-compact {
-  margin: 0 0 20px;
+  margin: 0;
   padding: 0;
   border: 0;
   background: transparent;
 }
-.completion-compact-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-.completion-compact-head strong {
-  font-size: 14px;
-  color: var(--ink-soft);
-}
-.completion-compact-head span,
-.completion-gaps summary {
-  font-size: 12px;
-  color: var(--muted);
-}
-.completion-gaps {
-  margin-top: 8px;
-}
-.completion-gaps summary {
-  cursor: pointer;
-}
-.completion-gap-links {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
+.completion-card.is-compact .completion-warning {
+  margin: 0 0 14px;
 }
 .completion-card {
   margin-top: 14px;

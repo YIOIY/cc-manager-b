@@ -217,3 +217,18 @@ test('the card prefers the owner nickname over the login account', () => {
   const legacy = render(account(null))
   expect(legacy.text()).not.toContain('所属')
 })
+
+test('the card shows the remark, preferring the platform remark over the local draft', () => {
+  const linked = render({ ...account(platform({ remark: '平台备注：主力号' })), remark: '本地备注' })
+  expect(linked.get('.account-card-remark').text()).toBe('平台备注：主力号')
+  expect(linked.get('.account-card-remark').attributes('title')).toBe('平台备注：主力号')
+
+  const pending = render({ ...account(null), remark: '待上号，周五交付' })
+  expect(pending.get('.account-card-remark').text()).toBe('待上号，周五交付')
+
+  const blank = render({ ...account(platform()), remark: '   ' })
+  expect(blank.find('.account-card-remark').exists()).toBe(false)
+
+  const cleared = render({ ...account(platform({ remark: '' })), remark: '本地旧备注' })
+  expect(cleared.find('.account-card-remark').exists()).toBe(false)
+})

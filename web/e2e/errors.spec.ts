@@ -14,8 +14,8 @@ test('分步表单校验失败时保留输入并定位到待修改项', async ({
   const dialog = page.locator('.account-wizard')
   await dialog.locator('#field-connection .el-select').click()
   await page.getByRole('option', { name: '校验测试平台', exact: true }).click()
-  await dialog.locator('.wizard-import summary').click()
-  await dialog.locator('.wizard-import textarea').fill(
+  await dialog.locator('[data-claude-mode="manual"]').click()
+  await dialog.locator('[data-import-input] textarea').fill(
     JSON.stringify({
       account: 'errors@example.com',
       password: 'fixture-password',

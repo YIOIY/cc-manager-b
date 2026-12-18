@@ -56,9 +56,7 @@
       </el-form-item>
       <el-form-item v-if="proxy" :label="t('components.proxyForm.enabled')">
         <el-switch v-model="form.enabled" :active-text="t('common.enabled')" :inactive-text="t('common.disabled')" />
-        <small class="muted proxy-enabled-hint">{{ t('components.proxyForm.enabledHint') }}</small>
       </el-form-item>
-      <p v-else class="muted proxy-create-hint">{{ t('components.proxyForm.createHint') }}</p>
     </el-form>
     <template #footer>
       <div class="create-dialog-actions">

@@ -15,7 +15,7 @@ beforeEach(() => {
 })
 
 test('before login the landing page stays the dashboard, so signing in opens it', () => {
-  // The help page needs no permission; it must not capture people who have not signed in yet.
+  // The feedback page needs no permission; it must not capture people who have not signed in yet.
   expect(firstAllowedRoute()).toBe('dashboard')
 })
 
@@ -27,7 +27,7 @@ test('a signed-in user lands on the first page they may open', () => {
   expect(firstAllowedRoute()).toBe('accounts')
 })
 
-test('a signed-in user without any page permission still has the help page', () => {
+test('a signed-in user without any page permission still has the feedback page', () => {
   state.signedIn = true
-  expect(firstAllowedRoute()).toBe('help')
+  expect(firstAllowedRoute()).toBe('feedback')
 })

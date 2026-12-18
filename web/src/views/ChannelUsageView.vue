@@ -58,7 +58,6 @@
       ><Download :size="14" />{{ t('channelUsage.exportExcel') }}</el-button
     >
   </div>
-  <p class="cu-note">{{ t('channelUsage.note') }}</p>
   <el-table
     class="cu-table"
     :data="tableRows"

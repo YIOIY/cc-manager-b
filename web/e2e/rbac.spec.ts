@@ -32,7 +32,6 @@ test.describe('权限控制页面可见性', () => {
     await page.goto('/accounts')
     await expect(page.getByRole('heading', { name: '账号管理' })).toBeVisible()
     await expect(page.getByRole('button', { name: /新建账号/ })).toHaveCount(0)
-    await expect(page.getByRole('button', { name: /JSON 导入/ })).toHaveCount(0)
     // The API enforces the same rule independently of the UI.
     const res = await page.request.get('/api/v1/users')
     expect(res.status()).toBe(403)

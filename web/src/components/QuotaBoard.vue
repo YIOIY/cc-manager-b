@@ -3,7 +3,6 @@
     <div class="dashboard-panel-head">
       <div>
         <h2>{{ t('dashboard.quota.title') }}</h2>
-        <p class="panel-sub">{{ t('dashboard.quota.sub') }}</p>
       </div>
       <el-button v-if="rows.length" text type="primary" @click="emit('all')">{{
         t('dashboard.quota.allAccounts')

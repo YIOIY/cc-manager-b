@@ -68,6 +68,8 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
   const agyGuideOpen = ref(false)
   const copilotMode = ref<'oauth' | 'manual'>('oauth')
   const copilotGuideOpen = ref(false)
+  const claudeMode = ref<'oauth' | 'manual'>('oauth')
+  const claudeGuideOpen = ref(false)
   const credentialPaste = ref('')
   const notice = ref<unknown>(null)
   const fieldErrors = ref<Record<string, string>>({})
@@ -775,11 +777,32 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
       notice.value = e instanceof SyntaxError ? new Error(t('onboard.errors.invalidDeviceJson')) : e
     }
   }
-  async function startManual() {
-    if (edit.value.vendor === 'agy' || edit.value.vendor === 'copilot') return
-    await releaseOAuthSession()
-    source.value = 'manual'
-    await advance()
+  /** Claude credentials share one set of fields, so switching tabs drops the other tab's result. */
+  async function setClaudeMode(mode: 'oauth' | 'manual') {
+    if (claudeMode.value === mode || busy.value) return
+    if (source.value === 'oauth' || source.value === 'import' || oauthSessionId.value) {
+      await releaseOAuthSession()
+      rotateIdempotencyKey()
+      clearCredential(edit.value)
+      source.value = ''
+      oauthIdentity.value = null
+      oauthWarnings.value = []
+    }
+    claudeMode.value = mode
+    credentialPaste.value = ''
+    authorizationStarted.value = false
+    proxyChanged.value = false
+    oauthGeneration.value++
+    delete fieldErrors.value.proxy_id
+    resetNotices()
+  }
+  function clearClaudeManual() {
+    rotateIdempotencyKey()
+    clearCredential(edit.value)
+    if (source.value === 'import') source.value = ''
+    oauthIdentity.value = null
+    credentialPaste.value = ''
+    resetNotices()
   }
   function isReauthCredentialAnchor(anchor: string) {
     return (
@@ -1221,7 +1244,7 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
       savedCredentials.value ||
       (edit.value.vendor !== 'agy' &&
         edit.value.vendor !== 'copilot' &&
-        (source.value === 'import' || source.value === 'manual'))
+        (claudeMode.value === 'manual' || source.value === 'import' || source.value === 'manual'))
     )
       return null
     if (!connectionReady.value)
@@ -1267,6 +1290,8 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
       agyGuideOpen.value = false
       copilotMode.value = 'oauth'
       copilotGuideOpen.value = false
+      claudeMode.value = 'oauth'
+      claudeGuideOpen.value = false
       oauthBusy.value = false
       proxyBusy.value = false
       proxyDirty.value = false
@@ -1351,6 +1376,7 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
       if (!previous || vendor === previous || edit.value.id) return
       agyMode.value = 'oauth'
       copilotMode.value = 'oauth'
+      claudeMode.value = 'oauth'
       edit.value.agy_auth_json = null
       edit.value.copilot_auth_json = null
       edit.value.plan = ''
@@ -1423,6 +1449,8 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
     agyGuideOpen,
     copilotMode,
     copilotGuideOpen,
+    claudeMode,
+    claudeGuideOpen,
     credentialPaste,
     notice,
     fieldErrors,
@@ -1490,8 +1518,9 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
     startReauthorize,
     changeAccount,
     fillFromPaste,
+    setClaudeMode,
+    clearClaudeManual,
     importDevices,
-    startManual,
     jumpTo,
     goBack,
     backToConnection,

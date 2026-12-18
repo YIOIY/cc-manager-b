@@ -1,5 +1,5 @@
 <template>
-  <PageHead eyebrow="WORKSPACE" :title="t('dashboard.title')" :description="t('dashboard.description')">
+  <PageHead eyebrow="WORKSPACE" :title="t('dashboard.title')">
     <el-button :loading="loading" @click="load"><RefreshCw :size="15" />{{ t('common.refresh') }}</el-button>
   </PageHead>
   <el-alert v-if="error" :title="error" type="error" show-icon @close="error = ''" />
@@ -124,7 +124,6 @@
         <div class="dashboard-panel-head">
           <div>
             <h2>{{ t('dashboard.systemStatus') }}</h2>
-            <p class="panel-sub">{{ t('dashboard.systemSub') }}</p>
           </div>
         </div>
         <dl class="system-list">

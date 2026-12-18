@@ -1,5 +1,5 @@
 <template>
-  <PageHead eyebrow="SYSTEM" :title="t('settings.title')" :description="t('settings.description')">
+  <PageHead eyebrow="SYSTEM" :title="t('settings.title')">
     <el-button :loading="loading" :disabled="saving" @click="load"
       ><RefreshCw :size="15" />{{ t('common.refresh') }}</el-button
     >
@@ -14,7 +14,6 @@
       <span class="heading-icon small"><SlidersHorizontal :size="18" /></span>
       <div class="sys-title">
         <h2>{{ t('settings.onboardLimits') }}</h2>
-        <p>{{ t('settings.onboardLimitsHint') }}</p>
       </div>
       <span v-if="dirty" class="sys-dirty">{{ t('settings.unsavedChanges') }}</span>
     </div>
@@ -52,7 +51,6 @@
               :step="1"
               controls-position="right"
             />
-            <p class="sys-hint">{{ t('settings.maxDailyHint') }}</p>
           </div>
         </fieldset>
 
@@ -68,7 +66,6 @@
                 @click="windowEnabled = false"
               >
                 <strong>{{ t('settings.allDayTitle') }}</strong>
-                <small>{{ t('settings.allDaySub') }}</small>
               </button>
               <button
                 type="button"
@@ -78,7 +75,6 @@
                 @click="windowEnabled = true"
               >
                 <strong>{{ t('settings.windowTitle') }}</strong>
-                <small>{{ t('settings.windowSub') }}</small>
               </button>
             </div>
 
@@ -103,7 +99,6 @@
                 />
               </el-form-item>
             </div>
-            <p class="sys-hint">{{ t('settings.windowHint') }}</p>
           </div>
         </fieldset>
       </div>

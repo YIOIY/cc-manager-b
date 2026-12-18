@@ -3,7 +3,6 @@
     <div class="dashboard-panel-head">
       <div>
         <h2>{{ t('dashboard.recentJobs.title') }}</h2>
-        <p class="panel-sub">{{ t('dashboard.recentJobs.sub') }}</p>
       </div>
       <el-button text type="primary" @click="emit('all')">{{ t('dashboard.recentJobs.jobsCenter') }}</el-button>
     </div>

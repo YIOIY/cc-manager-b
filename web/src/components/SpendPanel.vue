@@ -3,7 +3,6 @@
     <div class="dashboard-panel-head">
       <div>
         <h2>{{ t('dashboard.spend.title') }}</h2>
-        <p class="panel-sub">{{ t('dashboard.spend.sub') }}</p>
       </div>
       <el-button text type="primary" @click="emit('bills')">{{ t('dashboard.spend.modelBills') }}</el-button>
     </div>

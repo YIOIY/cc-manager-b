@@ -9,7 +9,6 @@
             settings.mode === 'upstream' ? t('components.proxyNetwork.upstream') : t('components.proxyNetwork.direct')
           }}</span>
         </h2>
-        <p>{{ t('components.proxyNetwork.desc') }}</p>
       </div>
       <el-button v-if="can('proxies.settings')" :loading="loading" :disabled="saving" @click="openSettings">
         <Settings2 :size="15" />{{ t('components.proxyNetwork.editPath') }}
@@ -34,7 +33,6 @@
         <span class="proxy-route-node">{{ t('components.proxyNetwork.probeSite') }}</span>
       </div>
       <ul class="proxy-route-meta">
-        <li v-if="settings?.mode !== 'upstream'"><Globe :size="13" />{{ t('components.proxyNetwork.tunHint') }}</li>
         <li v-if="settings?.mode === 'upstream'"><KeyRound :size="13" />{{ authSummary }}</li>
         <li><Timer :size="13" />{{ t('components.proxyNetwork.timeout', { n: settings?.timeout_seconds ?? '—' }) }}</li>
         <li v-if="incomplete" class="is-warning">
@@ -70,7 +68,6 @@
           >
             <Globe :size="18" />
             <strong>{{ t('components.proxyNetwork.directTitle') }}</strong>
-            <small>{{ t('components.proxyNetwork.directSub') }}</small>
           </button>
           <button
             type="button"
@@ -82,7 +79,6 @@
           >
             <Waypoints :size="18" />
             <strong>{{ t('components.proxyNetwork.upstreamTitle') }}</strong>
-            <small>{{ t('components.proxyNetwork.upstreamSub') }}</small>
           </button>
         </div>
       </section>
@@ -133,7 +129,6 @@
         <div class="proxy-timeout-row">
           <el-input-number v-model="draft.timeout_seconds" :min="5" :max="60" :step="5" />
           <span class="proxy-timeout-unit">{{ t('components.proxyNetwork.seconds') }}</span>
-          <p class="field-hint">{{ t('components.proxyNetwork.timeoutHint') }}</p>
         </div>
       </section>
       <el-alert v-if="saveError" :title="saveError" type="error" :closable="false" show-icon />
@@ -141,7 +136,6 @@
     <template #footer>
       <div class="proxy-settings-footer">
         <span v-if="!draftDirty" class="muted">{{ t('components.proxyNetwork.footerNoChange') }}</span>
-        <span v-else class="muted">{{ t('components.proxyNetwork.footerSaveHint') }}</span>
         <div>
           <el-button :disabled="saving" @click="settingsOpen = false">{{ t('common.cancel') }}</el-button>
           <el-button type="primary" :loading="saving" :disabled="!draftDirty || !!urlError" @click="save">{{
@@ -162,7 +156,6 @@
     width="760px"
     class="proxy-network-dialog"
   >
-    <el-alert :title="t('components.proxyNetwork.check.intro')" type="info" :closable="false" show-icon />
     <div class="proxy-check-toolbar">
       <span>{{ t('components.proxyNetwork.check.recent') }}</span
       ><el-button type="primary" :disabled="!selected?.enabled" :loading="testing" @click="test(selected)">{{

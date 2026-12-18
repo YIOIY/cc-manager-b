@@ -14,9 +14,6 @@
         <h2>
           {{ forceReauth ? t('onboard.title.reauth') : edit.id ? t('onboard.title.edit') : t('onboard.title.create') }}
         </h2>
-        <a class="dialog-help-link" href="/help?topic=onboard" target="_blank" rel="noopener noreferrer"
-          ><BookOpen :size="13" />{{ t('onboard.manual') }}</a
-        >
       </div>
       <p v-if="forceReauth" class="account-dialog-sub">
         {{
@@ -152,9 +149,6 @@
             />
             <div class="field-hint">
               {{ t('onboard.deviceHintSaved') }}
-              <a class="dialog-help-link" href="/help?topic=device-id" target="_blank" rel="noopener noreferrer">{{
-                t('onboard.howToGetDevice')
-              }}</a>
             </div>
             <el-button text type="primary" @click="deviceImportOpen = !deviceImportOpen">{{
               t('onboard.importDevices')
@@ -201,9 +195,20 @@
               >
                 <BookOpen :size="14" />{{ t('onboard.copilotGuideButton') }}
               </el-button>
+              <el-button
+                v-else
+                type="primary"
+                plain
+                size="small"
+                class="copilot-guide-entry-btn"
+                data-claude-guide-btn
+                @click="claudeGuideOpen = true"
+              >
+                <BookOpen :size="14" />{{ t('onboard.claudeGuideButton') }}
+              </el-button>
             </div>
           </el-form-item>
-          <div v-else-if="edit.vendor === 'agy' || edit.vendor === 'copilot'" class="copilot-guide-entry-row">
+          <div v-else class="copilot-guide-entry-row">
             <el-button
               v-if="edit.vendor === 'agy'"
               type="primary"
@@ -216,7 +221,7 @@
               <BookOpen :size="14" />{{ t('onboard.agyGuideButton') }}
             </el-button>
             <el-button
-              v-else
+              v-else-if="edit.vendor === 'copilot'"
               type="primary"
               plain
               size="small"
@@ -225,6 +230,17 @@
               @click="copilotGuideOpen = true"
             >
               <BookOpen :size="14" />{{ t('onboard.copilotGuideButton') }}
+            </el-button>
+            <el-button
+              v-else
+              type="primary"
+              plain
+              size="small"
+              class="copilot-guide-entry-btn"
+              data-claude-guide-btn
+              @click="claudeGuideOpen = true"
+            >
+              <BookOpen :size="14" />{{ t('onboard.claudeGuideButton') }}
             </el-button>
           </div>
           <AgyOAuthPanel
@@ -265,42 +281,109 @@
             @mode-change="setCopilotMode"
             @change-proxy="jumpTo(fieldAnchors.proxy)"
           />
-          <ClaudeOAuthPanel
-            v-else-if="
-              modelValue &&
-              edit.vendor !== 'agy' &&
-              edit.vendor !== 'copilot' &&
-              source !== 'import' &&
-              source !== 'manual'
-            "
-            :key="oauthGeneration"
-            :proxy-id="edit.proxy_id"
-            :reauthorizing="canReuseCredentialFields"
-            :saved-account-id="savedProxyAccountId"
-            :account-id="edit.id"
-            :email="edit.account"
-            :session-id="oauthSessionId"
-            @session="setOAuthSession"
-            :disabled="saving || proxyBusy || !connectionReady || !proxyReady"
-            :summary="oauthSummary"
-            @started="onAuthorizationStarted"
-            @busy="oauthBusy = $event"
-            @authorized="fillFromOAuth"
-            @change-proxy="jumpTo(fieldAnchors.proxy)"
-          />
-          <div
-            v-if="edit.vendor !== 'agy' && edit.vendor !== 'copilot' && (source === 'import' || source === 'manual')"
-            class="wizard-connected"
-          >
-            <CheckCircle2 :size="22" />
-            <div>
-              <strong>{{ edit.account || edit.credential_email || t('onboard.imported') }}</strong>
-              <p>
-                {{ source === 'import' ? t('onboard.importNext') : t('onboard.manualNext') }}
-              </p>
+          <template v-else-if="modelValue">
+            <div class="copilot-mode-switch" role="tablist" data-claude-mode-switch>
+              <button
+                type="button"
+                role="tab"
+                data-claude-mode="oauth"
+                :aria-selected="claudeMode === 'oauth'"
+                :class="['copilot-mode-tab', { 'is-active': claudeMode === 'oauth' }]"
+                :disabled="busy"
+                @click="setClaudeMode('oauth')"
+              >
+                {{ t('onboard.claudeModeOneClick') }}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                data-claude-mode="manual"
+                :aria-selected="claudeMode === 'manual'"
+                :class="['copilot-mode-tab', { 'is-active': claudeMode === 'manual' }]"
+                :disabled="busy"
+                @click="setClaudeMode('manual')"
+              >
+                {{ t('onboard.claudeModeManual') }}
+              </button>
             </div>
-            <el-button text :disabled="busy" @click="startReauthorize">{{ t('onboard.useBrowserAuth') }}</el-button>
-          </div>
+            <ClaudeOAuthPanel
+              v-if="claudeMode === 'oauth'"
+              :key="oauthGeneration"
+              :proxy-id="edit.proxy_id"
+              :reauthorizing="canReuseCredentialFields"
+              :saved-account-id="savedProxyAccountId"
+              :account-id="edit.id"
+              :email="edit.account"
+              :session-id="oauthSessionId"
+              @session="setOAuthSession"
+              :disabled="saving || proxyBusy || !connectionReady || !proxyReady"
+              :summary="oauthSummary"
+              @started="onAuthorizationStarted"
+              @busy="oauthBusy = $event"
+              @authorized="fillFromOAuth"
+              @change-proxy="jumpTo(fieldAnchors.proxy)"
+            />
+            <div v-else :id="fieldAnchors.credentials" class="copilot-oauth-panel claude-manual-panel">
+              <div v-if="source === 'import'" class="oauth-done" data-claude-manual-done>
+                <span class="oauth-done-mark"><CheckCircle2 :size="20" /></span>
+                <div class="oauth-done-body">
+                  <div class="oauth-done-title">
+                    <strong>{{ t('onboard.claudeManualConnected') }}</strong>
+                    <span class="oauth-done-email">{{ edit.account || edit.credential_email }}</span>
+                  </div>
+                  <p class="oauth-done-meta">
+                    <span>{{ t('onboard.importNext') }}</span>
+                  </p>
+                </div>
+                <el-button text :disabled="busy" data-claude-manual-clear @click="clearClaudeManual">{{
+                  t('onboard.claudeManualClear')
+                }}</el-button>
+              </div>
+              <div v-else class="copilot-manual-form">
+                <div class="copilot-manual-toolbar">
+                  <input
+                    ref="claudeFileInput"
+                    type="file"
+                    accept=".json,application/json"
+                    class="copilot-file-input"
+                    data-claude-file-input
+                    @change="onClaudeFileSelected"
+                  />
+                  <el-button size="small" :disabled="busy" @click="claudeFileInput?.click()">
+                    <Upload :size="14" />{{ t('onboard.claudeUploadJson') }}
+                  </el-button>
+                  <a
+                    class="copilot-download-inline"
+                    href="/downloads/claude_oauth.py"
+                    download="claude_oauth.py"
+                    data-claude-panel-download
+                  >
+                    <Download :size="14" />{{ t('onboard.claudeDownloadScript') }}
+                  </a>
+                </div>
+                <el-input
+                  v-model="credentialPaste"
+                  data-import-input
+                  type="textarea"
+                  :rows="4"
+                  :disabled="busy"
+                  :placeholder="t('onboard.credentialPaste')"
+                  autocomplete="off"
+                  spellcheck="false"
+                />
+                <div class="copilot-manual-actions">
+                  <el-button
+                    type="primary"
+                    data-import
+                    :disabled="busy || !credentialPaste.trim()"
+                    @click="importClaudePaste"
+                    >{{ t('onboard.parseAndFill') }}</el-button
+                  >
+                </div>
+                <p class="field-hint">{{ t('onboard.importHint') }}</p>
+              </div>
+            </div>
+          </template>
           <div v-if="oauthBlocker || (connected && !edit.id)" class="wizard-connection-actions">
             <button
               v-if="oauthBlocker"
@@ -321,28 +404,6 @@
               >{{ t('onboard.changeAccount') }}</el-button
             >
           </div>
-          <details v-if="edit.vendor !== 'agy' && edit.vendor !== 'copilot'" class="wizard-import">
-            <summary>{{ t('onboard.importSummary') }}</summary>
-            <div class="credential-paste">
-              <el-input
-                v-model="credentialPaste"
-                data-import-input
-                type="textarea"
-                :rows="3"
-                :disabled="busy"
-                :placeholder="t('onboard.credentialPaste')"
-                autocomplete="off"
-                spellcheck="false"
-              />
-              <div class="credential-paste-actions">
-                <el-button data-import :disabled="busy || !credentialPaste.trim()" @click="fillFromPaste">{{
-                  t('onboard.parseAndFill')
-                }}</el-button
-                ><el-button text :disabled="busy" @click="startManual">{{ t('onboard.manualCredential') }}</el-button>
-              </div>
-              <p class="field-hint">{{ t('onboard.importHint') }}</p>
-            </div>
-          </details>
         </template>
       </section>
       <section
@@ -373,9 +434,6 @@
           />
           <div class="field-hint">
             {{ canReuseCredentialFields ? t('onboard.deviceHintReuse') : t('onboard.deviceHintOptional') }}
-            <a class="dialog-help-link" href="/help?topic=device-id" target="_blank" rel="noopener noreferrer">{{
-              t('onboard.howToGetDevice')
-            }}</a>
           </div>
           <el-button text type="primary" @click="deviceImportOpen = !deviceImportOpen">{{
             t('onboard.importDevices')
@@ -432,26 +490,7 @@
         </details>
       </section>
       <section v-if="step === 2 && !linkedReauth" class="wizard-page" :aria-label="t('onboard.profileAria')">
-        <div class="wizard-identity">
-          <span class="account-dialog-icon"><UsersRound :size="20" /></span>
-          <div>
-            <strong>{{ edit.account || edit.credential_email || t('onboard.accountPending') }}</strong
-            ><span class="wizard-badge">{{ sourceLabel }}</span>
-            <p>
-              {{ planLabel || t('onboard.planPending')
-              }}<template v-if="edit.register_time">
-                · {{ t('onboard.registeredAt') }} {{ edit.register_time }}</template
-              >
-            </p>
-          </div>
-        </div>
-        <AccountCompletionChecklist
-          compact
-          :items="checklist"
-          :warnings="oauthWarnings"
-          :blocker="gapCount ? '' : missingFields[0]"
-          @jump="jumpTo"
-        />
+        <AccountCompletionChecklist compact :items="checklist" :warnings="oauthWarnings" @jump="jumpTo" />
         <div class="form-grid two">
           <el-form-item
             v-if="showProfile('account')"
@@ -532,7 +571,6 @@
             ><el-date-picker v-model="edit[field.key]" value-format="YYYY-MM-DD" :placeholder="t('onboard.pickDate')"
           /></el-form-item>
         </div>
-        <p class="field-hint wizard-date-hint">{{ t('onboard.subscriptionDateHint') }}</p>
         <el-form-item
           v-if="edit.vendor !== 'agy' && edit.vendor !== 'copilot' && !savedCredentials"
           :id="fieldAnchors.deviceIds"
@@ -547,9 +585,6 @@
           />
           <div class="field-hint">
             {{ t('onboard.deviceHintOptional') }}
-            <a class="dialog-help-link" href="/help?topic=device-id" target="_blank" rel="noopener noreferrer">{{
-              t('onboard.howToGetDevice')
-            }}</a>
           </div>
           <el-button text type="primary" @click="deviceImportOpen = !deviceImportOpen">{{
             t('onboard.importDevices')
@@ -784,16 +819,19 @@
   </el-dialog>
   <AgyGuideDialog v-model="agyGuideOpen" />
   <CopilotGuideDialog v-model="copilotGuideOpen" />
+  <ClaudeGuideDialog v-model="claudeGuideOpen" />
 </template>
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 const { t } = useI18n()
-import { UsersRound, ShieldCheck, CheckCircle2, BookOpen, AlertCircle } from 'lucide-vue-next'
+import { ShieldCheck, CheckCircle2, BookOpen, AlertCircle, Download, Upload } from 'lucide-vue-next'
 import { useAccountOnboarding, type AccountOnboardingProps } from '../composables/useAccountOnboarding'
+import { errorMessage } from '../api'
 import type { OnboardResult, ReauthorizeResult } from '../types/api'
 import ClaudeOAuthPanel from './ClaudeOAuthPanel.vue'
+import ClaudeGuideDialog from './ClaudeGuideDialog.vue'
 import AgyOAuthPanel from './AgyOAuthPanel.vue'
 import AgyGuideDialog from './AgyGuideDialog.vue'
 import CopilotOAuthPanel from './CopilotOAuthPanel.vue'
@@ -831,6 +869,8 @@ const {
   agyGuideOpen,
   copilotMode,
   copilotGuideOpen,
+  claudeMode,
+  claudeGuideOpen,
   credentialPaste,
   notice,
   fieldErrors,
@@ -860,7 +900,6 @@ const {
   selectedConnectionName,
   selectedProxyName,
   planLabel,
-  sourceLabel,
   oauthSummary,
   oauthWarnings,
   editKnownFields,
@@ -868,7 +907,6 @@ const {
   deviceImportOpen,
   devicePaste,
   checklist,
-  gapCount,
   missingFields,
   visibleCredentialInputs,
   subscriptionDates,
@@ -895,8 +933,9 @@ const {
   startReauthorize,
   changeAccount,
   fillFromPaste,
+  setClaudeMode,
+  clearClaudeManual,
   importDevices,
-  startManual,
   jumpTo,
   goBack,
   backToConnection,
@@ -905,5 +944,31 @@ const {
   requestClose,
   beforeClose,
 } = useAccountOnboarding(props, emit)
+
+const claudeFileInput = ref<HTMLInputElement | null>(null)
+// Only apply a pending file read while it is still the current import.
+let claudeFileRead = 0
+watch([() => props.modelValue, claudeMode, () => edit.value.vendor], () => claudeFileRead++)
+function importClaudePaste() {
+  claudeFileRead++
+  return fillFromPaste()
+}
+async function onClaudeFileSelected(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file) return
+  const read = ++claudeFileRead
+  let text: string
+  try {
+    text = await file.text()
+  } catch (e) {
+    if (read === claudeFileRead) notice.value = new Error(errorMessage(e))
+    return
+  }
+  if (read !== claudeFileRead || !props.modelValue || claudeMode.value !== 'manual') return
+  credentialPaste.value = text
+  await fillFromPaste()
+}
 </script>
 <style src="../styles/account-onboarding.css"></style>

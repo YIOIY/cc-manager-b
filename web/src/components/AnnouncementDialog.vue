@@ -8,7 +8,6 @@
     @open="onOpen"
   >
     <ErrorNotice :error="notice" compact closable @close="notice = null" />
-    <p class="announcement-hint">{{ t('components.announcement.hint') }}</p>
     <el-form label-position="top" @submit.prevent="save">
       <el-form-item :label="t('components.announcement.body')" :error="fieldErrors.body">
         <el-input

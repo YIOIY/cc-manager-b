@@ -1,9 +1,5 @@
 <template>
-  <PageHead
-    :eyebrow="t('platformBills.eyebrow')"
-    :title="t('platformBills.title')"
-    :description="t(listConfigs.platformBills!.description)"
-  />
+  <PageHead :eyebrow="t('platformBills.eyebrow')" :title="t('platformBills.title')" />
   <el-tabs v-model="tab" class="bills-tabs">
     <el-tab-pane :label="t('list.bills.tabDaily')" name="daily">
       <PlatformBills
@@ -24,7 +20,6 @@ import PageHead from '../components/PageHead.vue'
 import { ref } from 'vue'
 import PlatformBills from '../components/PlatformBills.vue'
 import BillModelsPanel from '../components/BillModelsPanel.vue'
-import { listConfigs } from '../list-model'
 
 const { t } = useI18n()
 const router = useRouter()

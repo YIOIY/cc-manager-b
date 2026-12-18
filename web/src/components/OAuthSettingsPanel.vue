@@ -5,7 +5,6 @@
       <span class="heading-icon small"><Gauge :size="18" /></span>
       <div class="oauth-settings-title">
         <h2>{{ t('components.oauthSettings.title') }}</h2>
-        <p>{{ t('components.oauthSettings.desc') }}</p>
       </div>
       <el-button v-if="can('oauth.settings')" :loading="loading" :disabled="saving" @click="openSettings">
         <Settings2 :size="15" />{{ t('components.oauthSettings.edit') }}
@@ -90,7 +89,6 @@
       <el-form-item :label="t('components.oauthSettings.uaPoolLabel')" required>
         <el-input v-model="draft!.ua_pool_json_text" type="textarea" :rows="5" spellcheck="false" />
       </el-form-item>
-      <p class="oauth-settings-hint">{{ t('components.oauthSettings.hint') }}</p>
     </el-form>
     <template #footer>
       <el-button :disabled="saving" @click="settingsOpen = false">{{ t('common.cancel') }}</el-button>

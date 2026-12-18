@@ -131,7 +131,7 @@
           >{{
             saving ? t('components.onboardingProxy.testingSave') : t('components.onboardingProxy.testSave')
           }}</el-button
-        ><span class="field-hint">{{ t('components.onboardingProxy.saveHint') }}</span>
+        >
       </div>
     </div>
     <p v-if="!canCreate" class="field-hint">{{ t('components.onboardingProxy.noCreatePerm') }}</p>

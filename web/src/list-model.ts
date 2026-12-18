@@ -30,8 +30,6 @@ export interface ListConfig {
   serverPaged?: boolean
   /** accounts list: status tabs; 全部 includes every row (including abnormal) */
   statusTabs?: boolean
-  /** i18n key under list.configs.{listKey}.description */
-  description: string
   search: string[]
   /** i18n key under list.configs.{listKey}.placeholder (may be empty) */
   placeholder: string
@@ -104,7 +102,6 @@ export const listConfigs: Record<string, ListConfig> = {
     endpoint: '/accounts',
     serverPaged: true,
     statusTabs: true,
-    description: 'list.configs.accounts.description',
     search: [
       'account',
       'id',
@@ -211,7 +208,6 @@ export const listConfigs: Record<string, ListConfig> = {
   proxies: {
     name: 'list.configs.proxies.name',
     endpoint: '/proxies',
-    description: 'list.configs.proxies.description',
     search: ['name', 'id', 'host', 'port', 'scheme'],
     placeholder: 'list.configs.proxies.placeholder',
     filters: [
@@ -237,7 +233,6 @@ export const listConfigs: Record<string, ListConfig> = {
     name: 'list.configs.jobs.name',
     endpoint: '/jobs',
     serverPaged: true,
-    description: 'list.configs.jobs.description',
     search: ['id', 'account_id', 'kind', 'state'],
     placeholder: 'list.configs.jobs.placeholder',
     filters: [
@@ -269,7 +264,6 @@ export const listConfigs: Record<string, ListConfig> = {
   platformBills: {
     name: 'list.configs.platformBills.name',
     endpoint: '/platform-usage/bills/summary',
-    description: 'list.configs.platformBills.description',
     search: [],
     placeholder: '',
     filters: [],
@@ -278,7 +272,6 @@ export const listConfigs: Record<string, ListConfig> = {
   connections: {
     name: 'list.configs.connections.name',
     endpoint: '/platform-connections',
-    description: 'list.configs.connections.description',
     search: ['id', 'name', 'base_url', 'timezone'],
     placeholder: 'list.configs.connections.placeholder',
     filters: [
@@ -306,7 +299,6 @@ export const listConfigs: Record<string, ListConfig> = {
     name: 'list.configs.audit.name',
     endpoint: '/audit-events',
     serverPaged: true,
-    description: 'list.configs.audit.description',
     search: ['id', 'action', 'resource_type', 'resource_id'],
     placeholder: 'list.configs.audit.placeholder',
     filters: [

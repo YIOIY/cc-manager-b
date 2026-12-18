@@ -1,14 +1,7 @@
 <template>
-  <PageHead
-    :eyebrow="route.meta.eyebrow || 'WORKSPACE'"
-    :title="route.meta.titleKey ? t(route.meta.titleKey) : ''"
-    :description="t(config.description)"
-  >
+  <PageHead :eyebrow="route.meta.eyebrow || 'WORKSPACE'" :title="route.meta.titleKey ? t(route.meta.titleKey) : ''">
     <el-button v-if="listKey === 'accounts' && reconcileConnection" @click="reconcileOpen = true"
       ><ListChecks :size="16" />{{ t('list.reconcile') }}</el-button
-    >
-    <el-button v-if="listKey === 'accounts' && canImportAccounts" @click="openImport"
-      ><FileJson :size="16" />{{ t('list.jsonImport') }}</el-button
     >
     <el-button v-if="createLabel && canCreate" type="primary" @click="openCreate"
       ><Plus :size="16" />{{ t(createLabel) }}</el-button
@@ -233,9 +226,6 @@
                   ? t('common.loadingData')
                   : t('list.empty.noData', { name: t(config.name) })
             }}</strong>
-            <p>
-              {{ page.hasConditions.value ? t('list.empty.noMatchHint') : t(emptyHint) }}
-            </p>
             <el-button v-if="page.hasConditions.value" @click="page.resetFilters">{{
               t('common.clearFilters')
             }}</el-button>
@@ -278,7 +268,6 @@
       @edit-platform="editPlatformFromDetail"
       @deleted="onAccountDeleted"
     />
-    <ImportDialog v-model="importOpen" @feedback="feedback" @imported="onImported" />
     <PlatformProfileDialog
       v-model="platformProfileOpen"
       :account="platformProfileAccount"
@@ -322,13 +311,12 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessageBox } from 'element-plus'
-import { FileJson, Plus, RefreshCw, Network, UsersRound, ListChecks, SearchX, MoreHorizontal } from 'lucide-vue-next'
+import { Plus, RefreshCw, Network, UsersRound, ListChecks, SearchX, MoreHorizontal } from 'lucide-vue-next'
 import PageHead from '../components/PageHead.vue'
 import ListFilters from '../components/ListFilters.vue'
 import AccountCards from '../components/AccountCards.vue'
 import AccountDeliveryDialog from '../components/AccountDeliveryDialog.vue'
 import AccountFormDialog from '../components/AccountFormDialog.vue'
-import ImportDialog from '../components/ImportDialog.vue'
 import PlatformProfileDialog from '../components/PlatformProfileDialog.vue'
 import ProxyFormDialog from '../components/ProxyFormDialog.vue'
 import AssignUserDialog from '../components/AssignUserDialog.vue'
@@ -346,7 +334,6 @@ import { formatUsd } from '../model/money'
 import type {
   Account,
   ConnectionOption,
-  ImportResult,
   ListRow,
   OnboardResult,
   PlatformConnection,
@@ -375,7 +362,6 @@ const canCreate = computed(
     (listKey.value === 'proxies' && can('proxies.create')) ||
     (listKey.value === 'connections' && can('connections.create')),
 )
-const canImportAccounts = computed(() => can('accounts.import') && onboardAllowed())
 const ownerChoices = ref<Choice[]>([{ label: 'common.unassigned', value: 'unassigned' }])
 const config = computed(() => {
   const base = listConfigs[listKey.value] || listConfigs.accounts!
@@ -460,10 +446,6 @@ const createLabel = computed(() => {
   }[listKey.value]
   return key || ''
 })
-const emptyHint = computed(() => {
-  const key = { accounts: 'list.emptyHint.accounts', proxies: 'list.emptyHint.proxies' }[listKey.value]
-  return key || 'list.emptyHint.default'
-})
 const headingIcon = computed(() =>
   listKey.value === 'proxies' ? Network : listKey.value === 'accounts' ? UsersRound : ListChecks,
 )
@@ -533,7 +515,6 @@ const routeLabel = (mode: string) =>
 // ---- accounts ----
 const selectedAccount = ref<Account | null>(null)
 const deliveryOpen = ref(false)
-const importOpen = ref(false)
 const accountFormOpen = ref(false)
 const editingAccount = ref<Account | null>(null)
 const editingConnectionId = ref('')
@@ -655,10 +636,6 @@ async function onAccountDeleted() {
   feedback(t('list.toast.accountDeleted'), 'success')
   await page.load()
 }
-async function onImported(result: ImportResult) {
-  feedback(t('list.toast.importDone', { created: result.created, skipped: result.skipped }), 'success')
-  await page.load()
-}
 
 // ---- proxies ----
 const proxyNetworkPanel = ref<InstanceType<typeof ProxyNetworkPanel>>()
@@ -756,10 +733,6 @@ async function removeConnection(row: ListRow) {
   }
 }
 
-async function openImport() {
-  if (!(await ensureOnboardAllowed())) return
-  importOpen.value = true
-}
 async function openCreate() {
   if (listKey.value === 'accounts') {
     if (!(await ensureOnboardAllowed())) return

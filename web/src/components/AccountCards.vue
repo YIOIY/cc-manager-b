@@ -60,6 +60,9 @@
         >
         <span v-for="tag in card.tags" :key="tag" class="mini-badge tag">{{ tag }}</span>
       </div>
+      <div v-if="card.remarkText" class="account-card-remark" :title="card.remarkText">
+        <StickyNote :size="12" /><span>{{ card.remarkText }}</span>
+      </div>
       <template v-if="card.deliveryState === 'linked' && card.platform">
         <div
           v-if="card.showReason && card.platform.reason_text"
@@ -209,8 +212,7 @@
     <div v-if="!cards.length" class="platform-empty">
       <ChartNoAxesCombined :size="34" /><strong>{{
         loading ? t('components.accountCards.loading') : t('components.accountCards.empty')
-      }}</strong
-      ><span>{{ t('components.accountCards.emptyHint') }}</span>
+      }}</strong>
     </div>
   </div>
 </template>
@@ -230,6 +232,7 @@ import {
   PencilLine,
   UserRoundPlus,
   KeyRound,
+  StickyNote,
 } from 'lucide-vue-next'
 import type { Account, PlatformInfo } from '../types/api'
 import {
@@ -303,6 +306,7 @@ type Card = Account & {
   connectionNames: string
   footer: string
   tags: string[]
+  remarkText: string
   profileSummary: string
   profileTitle: string
   profileDiff: boolean
@@ -448,6 +452,8 @@ const cards = computed<Card[]>(() =>
         return { profileSummary: p.summary, profileTitle: p.title, profileDiff: p.diff }
       })(),
       tags: formatTags(row.platform?.profile?.tags).split('、').filter(Boolean),
+      // The console remark wins once linked; before that only the local draft exists.
+      remarkText: String(row.platform?.remark ?? row.remark ?? '').trim(),
       footer:
         state === 'linked'
           ? ''
@@ -1122,6 +1128,34 @@ const cards = computed<Card[]>(() =>
   font-weight: 600;
   line-height: 1.35;
   padding: 3px 9px;
+}
+
+.account-card-remark {
+  display: flex;
+  align-items: flex-start;
+  gap: 5px;
+  min-width: 0;
+  margin-top: 8px;
+  color: var(--muted-strong, #606266);
+  font-size: 12px;
+  line-height: 1.45;
+  cursor: default;
+}
+
+.account-card-remark :deep(svg) {
+  flex: none;
+  margin-top: 2px;
+  color: var(--muted, #909399);
+}
+
+.account-card-remark span {
+  min-width: 0;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  word-break: break-word;
+  white-space: pre-line;
 }
 
 .account-delivery-placeholder {

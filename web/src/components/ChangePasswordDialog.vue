@@ -23,7 +23,6 @@
         <el-input v-model="confirm" type="password" show-password autocomplete="new-password" />
       </el-form-item>
       <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon />
-      <p class="field-hint">{{ t('components.changePassword.hint') }}</p>
     </el-form>
     <template #footer>
       <el-button :disabled="busy" @click="emit('update:modelValue', false)">{{ t('common.cancel') }}</el-button>

@@ -1,5 +1,5 @@
 <template>
-  <PageHead eyebrow="ACCESS CONTROL" :title="t('users.title')" :description="t('users.description')">
+  <PageHead eyebrow="ACCESS CONTROL" :title="t('users.title')">
     <el-button :loading="loading" @click="load"><RefreshCw :size="15" />{{ t('users.refresh') }}</el-button>
     <el-button v-if="tab === 'users' && can('users.create')" type="primary" @click="openCreateUser"
       ><Plus :size="16" />{{ t('users.newUser') }}</el-button

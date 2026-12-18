@@ -6,7 +6,6 @@
           <span class="bill-query-icon"><ReceiptText :size="22" /></span>
           <div>
             <h2>{{ t('platformBills.sectionTitle') }}</h2>
-            <p>{{ t('platformBills.sectionSub') }}</p>
           </div>
         </div>
         <div class="bill-range-presets" role="group" :aria-label="t('platformBills.datePresetsAria')">
@@ -300,9 +299,6 @@
                   ? t('platformBills.emptyError')
                   : t('platformBills.emptyIdle')
             }}</strong>
-            <p>
-              {{ error ? t('platformBills.emptyErrorHint') : t('platformBills.emptyIdleHint') }}
-            </p>
           </div></template
         >
       </el-table>

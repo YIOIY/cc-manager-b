@@ -10,7 +10,6 @@ import {
   ShieldCheck,
   UserCog,
   Settings,
-  BookOpen,
   MessagesSquare,
 } from 'lucide-vue-next'
 import type { Component } from 'vue'
@@ -153,13 +152,6 @@ export const routes: RouteRecordRaw[] = [
     component: () => import('./views/FeedbackView.vue'),
     meta: { titleKey: 'nav.feedback', icon: MessagesSquare, eyebrow: 'USER VOICE', nav: true },
   },
-  {
-    // No permission: every signed-in user can read the manual and the FAQ.
-    path: '/help',
-    name: 'help',
-    component: () => import('./views/HelpView.vue'),
-    meta: { titleKey: 'nav.help', icon: BookOpen, eyebrow: 'HELP CENTER', nav: true },
-  },
   { path: '/:pathMatch(.*)*', redirect: '/' },
 ]
 
@@ -170,8 +162,8 @@ export function firstAllowedRoute(): string {
   const hit = routes.find((r) => r.meta?.nav && r.meta.permission && can(r.meta.permission))
   if (hit) return String(hit.name)
   // Nobody is signed in yet: keep the dashboard address so signing in opens
-  // it. A signed-in user with no page permission still has the help page.
-  return signedIn() ? 'help' : 'dashboard'
+  // it. A signed-in user with no page permission still has the feedback page.
+  return signedIn() ? 'feedback' : 'dashboard'
 }
 
 router.beforeEach(async (to) => {

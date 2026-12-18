@@ -3,7 +3,6 @@
     <div class="dashboard-panel-head">
       <div>
         <h2>{{ t('dashboard.idle.title') }}</h2>
-        <p class="panel-sub">{{ t('dashboard.idle.sub') }}</p>
       </div>
     </div>
     <ul v-if="rows.length" class="idle-list">

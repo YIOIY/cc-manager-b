@@ -3,7 +3,6 @@
     <div class="dashboard-panel-head">
       <div>
         <h2>{{ t('dashboard.attention.title') }}</h2>
-        <p class="panel-sub">{{ t('dashboard.attention.sub') }}</p>
       </div>
       <el-button v-if="items.length" text type="primary" @click="emit('all')"
         >{{ t('dashboard.attention.viewAll') }} <ArrowUpRight :size="14"

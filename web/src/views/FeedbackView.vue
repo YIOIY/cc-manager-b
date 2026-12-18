@@ -1,9 +1,5 @@
 <template>
-  <PageHead
-    eyebrow="USER VOICE"
-    :title="t('feedback.title')"
-    :description="canManage ? t('feedback.descManage') : t('feedback.descSelf')"
-  >
+  <PageHead eyebrow="USER VOICE" :title="t('feedback.title')">
     <el-button type="primary" @click="openFeedback()"
       ><MessageSquarePlus :size="15" />{{ t('feedback.submit') }}</el-button
     >
@@ -135,7 +131,6 @@
       <template v-else-if="filtered">{{ t('feedback.ui.noMatch') }}</template>
       <template v-else>
         <strong>{{ t('feedback.ui.emptyTitle') }}</strong>
-        <span>{{ t('feedback.ui.emptyHint') }}</span>
       </template>
     </div>
 

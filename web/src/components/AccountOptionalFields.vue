@@ -1,10 +1,7 @@
 <template>
-  <details class="account-optional-section">
+  <details class="account-optional-section" open>
     <summary>
-      <span class="account-optional-icon"><Plus :size="15" /></span
-      ><strong>{{ t('components.accountOptional.title') }}</strong
-      ><span>{{ isAgy ? t('components.accountOptional.agySub') : t('components.accountOptional.sub') }}</span
-      ><ChevronDown :size="16" />
+      <strong>{{ t('components.accountOptional.title') }}</strong>
     </summary>
     <div class="account-optional-body">
       <div v-if="!isCopilot" class="form-grid two">
@@ -67,7 +64,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Plus, ChevronDown } from 'lucide-vue-next'
 import type { AccountForm } from '../model/account-form'
 
 const { t } = useI18n()

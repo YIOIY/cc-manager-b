@@ -156,6 +156,99 @@ async function fill(w: VueWrapper) {
   await w.get('#field-plan-end input').setValue('2026-02-01')
   await w.get('#field-device-ids input, #field-device-ids textarea').setValue('dev-1,dev-2')
 }
+async function manualTab(w: VueWrapper) {
+  await w.get('[data-claude-mode="manual"]').trigger('click')
+  await flushPromises()
+}
+
+test('Claude offers proxy one-click and manual auth.json tabs with a guide, without manual credential entry', async () => {
+  const w = setup()
+  const tabs = w.findAll('[data-claude-mode]')
+  expect(tabs.map((tab) => tab.text())).toEqual(['代理一键授权', '手动填 / 上传 auth.json'])
+  expect(w.get('[data-claude-mode="oauth"]').classes()).toContain('is-active')
+  expect(w.find('.fake-oauth').exists()).toBe(true)
+  expect(w.find('[data-import-input]').exists()).toBe(false)
+  expect(w.text()).not.toContain('手动填写凭证')
+  expect(w.get('[data-claude-guide-btn]').text()).toContain('CC 上号指引')
+  expect(w.get('[data-download-claude-script]').attributes('href')).toBe('/downloads/claude_oauth.py')
+  expect(w.text()).toContain('read -rs PROXY && echo && python3 claude_oauth.py --proxy "$PROXY"')
+
+  await manualTab(w)
+  expect(w.find('.fake-oauth').exists()).toBe(false)
+  expect(w.get('[data-claude-panel-download]').attributes('href')).toBe('/downloads/claude_oauth.py')
+  expect(w.get('[data-claude-file-input]').attributes('accept')).toContain('.json')
+})
+
+test.each(['switch-tab', 'reopen'])('a Claude JSON file still being read is discarded after %s', async (action) => {
+  const w = setup()
+  await w.get('#field-proxy select').setValue('px')
+  await manualTab(w)
+  let finishRead!: (text: string) => void
+  const file = { text: () => new Promise<string>((resolve) => (finishRead = resolve)) }
+  const input = w.get('[data-claude-file-input]')
+  Object.defineProperty(input.element, 'files', { value: [file], configurable: true })
+  await input.trigger('change')
+  if (action === 'switch-tab') {
+    await w.get('[data-claude-mode="oauth"]').trigger('click')
+  } else {
+    await w.setProps({ modelValue: false })
+    await w.setProps({ modelValue: true })
+    await manualTab(w)
+  }
+  await flushPromises()
+  finishRead(JSON.stringify(fixture.auth_json))
+  await flushPromises()
+  expect(w.find('[data-claude-manual-done]').exists()).toBe(false)
+  if (action === 'reopen') expect((w.get('[data-import-input]').element as HTMLInputElement).value).toBe('')
+  await w.get('[data-next]').trigger('click')
+  await flushPromises()
+  expect(w.find('#field-password').exists()).toBe(false)
+})
+
+test('a Claude JSON file still being read does not overwrite a newer paste import', async () => {
+  const w = setup()
+  await manualTab(w)
+  let finishRead!: (text: string) => void
+  const file = { text: () => new Promise<string>((resolve) => (finishRead = resolve)) }
+  const input = w.get('[data-claude-file-input]')
+  Object.defineProperty(input.element, 'files', { value: [file], configurable: true })
+  await input.trigger('change')
+
+  await w.get('[data-import-input]').setValue(JSON.stringify(fixture.auth_json))
+  await w.get('[data-import]').trigger('click')
+  await flushPromises()
+  expect(w.get('[data-claude-manual-done]').text()).toContain('fixture@example.com')
+
+  finishRead(JSON.stringify({ ...fixture.auth_json, email: 'uploaded@example.com' }))
+  await flushPromises()
+  expect(w.get('[data-claude-manual-done]').text()).toContain('fixture@example.com')
+})
+
+test('Claude manual import can be cleared, and switching tabs drops the other tab credentials', async () => {
+  const w = setup()
+  await authorize(w)
+  await manualTab(w)
+  expect(w.find('[data-claude-manual-done]').exists()).toBe(false)
+  await w.get('[data-import-input]').setValue(JSON.stringify(fixture.auth_json))
+  await w.get('[data-import]').trigger('click')
+  await flushPromises()
+  expect(w.get('[data-claude-manual-done]').text()).toContain('fixture@example.com')
+
+  await w.get('[data-claude-manual-clear]').trigger('click')
+  await flushPromises()
+  expect(w.find('[data-claude-manual-done]').exists()).toBe(false)
+  expect(w.find('[data-import-input]').exists()).toBe(true)
+
+  await w.get('[data-import-input]').setValue(JSON.stringify(fixture.auth_json))
+  await w.get('[data-import]').trigger('click')
+  await flushPromises()
+  await w.get('[data-claude-mode="oauth"]').trigger('click')
+  await flushPromises()
+  expect(w.get('.fake-oauth').text()).toBe('登录 Claude')
+  await w.get('[data-next]').trigger('click')
+  await flushPromises()
+  expect(w.find('#field-password').exists()).toBe(false)
+})
 
 test('starts with connection and region before proxy, and does not expose business fields before authorization', async () => {
   const w = setup()
@@ -178,7 +271,7 @@ test('authorization stays on the first step; filling gaps and review never submi
   await authorize(w)
   expect(w.find('#field-password').exists()).toBe(false)
   await next(w)
-  expect(w.get('.wizard-identity').text()).toContain('fixture@example.com')
+  expect(w.get('.wizard-facts').text()).toContain('fixture@example.com')
   expect(w.find('#field-account input').exists()).toBe(false)
   expect(w.find('input[placeholder="粘贴 access token"]').exists()).toBe(false)
   await next(w)
@@ -362,6 +455,26 @@ test('changing proxy requires reauthorization while preserving business inputs',
   if (w.find('[data-review]').exists()) await w.get('[data-back]').trigger('click')
   expect((w.get('#field-password input').element as HTMLInputElement).value).toBe('delivery-secret')
 })
+test('the profile step stays uncluttered: no identity banner, gap summary or date hint, and optional fields are open', async () => {
+  const w = setup()
+  await authorize(w)
+  await next(w)
+  const page = w.get('[aria-label="补充资料"]')
+  for (const removed of [
+    '补充上号资料',
+    '待补充',
+    '查看待补充项',
+    '待填写账号',
+    '凭证已导入',
+    '套餐待确认',
+    '请按账单确认',
+  ])
+    expect(page.text()).not.toContain(removed)
+  expect(w.find('.wizard-identity').exists()).toBe(false)
+  expect(w.get('.account-optional-section').attributes('open')).toBeDefined()
+  expect(w.find('.account-optional-section summary svg').exists()).toBe(false)
+})
+
 test('explicit account replacement clears old password, subscription dates and device identity', async () => {
   const w = setup()
   await authorize(w)
@@ -373,13 +486,14 @@ test('explicit account replacement clears old password, subscription dates and d
   authorization = { ...fixture, auth_json: { ...fixture.auth_json, email: 'new@example.com', account_uuid: 'new' } }
   await w.get('.fake-oauth').trigger('click')
   await next(w)
-  expect(w.get('.wizard-identity').text()).toContain('new@example.com')
+  expect(w.get('.wizard-facts').text()).toContain('new@example.com')
   for (const id of ['field-password', 'field-plan-start', 'field-plan-end', 'field-device-ids'])
     expect((w.get('#' + id + ' input, #' + id + ' textarea').element as HTMLInputElement).value).toBe('')
 })
 test('complete JSON imports can reach review and partial imports retain missing-field guidance', async () => {
   const w = setup()
   await w.get('#field-proxy select').setValue('px')
+  await manualTab(w)
   await w.get('[data-import-input]').setValue(
     JSON.stringify({
       account: 'fixture@example.com',
@@ -399,6 +513,7 @@ test('complete JSON imports can reach review and partial imports retain missing-
 test('partial imports expose required credential fields instead of falsely permitting review', async () => {
   const w = setup()
   await w.get('#field-proxy select').setValue('px')
+  await manualTab(w)
   await w.get('[data-import-input]').setValue('{"access_token":"a","refresh_token":"r"}')
   await w.get('[data-import]').trigger('click')
   await next(w)
@@ -518,10 +633,11 @@ test('replacing credentials with another imported identity does not reuse the pr
   await next(w)
   await fill(w)
   await w.get('[data-back]').trigger('click')
+  await manualTab(w)
   await w.get('[data-import-input]').setValue(JSON.stringify({ ...fixture.auth_json, email: 'other@example.com' }))
   await w.get('[data-import]').trigger('click')
   await next(w)
-  expect(w.get('.wizard-identity').text()).toContain('other@example.com')
+  expect(w.get('.wizard-facts').text()).toContain('other@example.com')
   expect((w.get('#field-password input').element as HTMLInputElement).value).toBe('')
   expect((w.get('#field-plan-start input').element as HTMLInputElement).value).toBe('')
   expect((w.get('#field-device-ids input').element as HTMLInputElement).value).toBe('')
@@ -565,9 +681,10 @@ test('an unsaved new proxy blocks advancing even when the saved credential alrea
   expect(w.text()).toContain('保存')
 })
 
-test('conflicting or unidentified credential imports do not replace an already connected identity', async () => {
+test('conflicting or unidentified credential imports are rejected in the manual tab', async () => {
   const w = setup()
   await authorize(w)
+  await manualTab(w)
   for (const value of [
     { account: 'other@example.com', auth_json: fixture.auth_json },
     { ...fixture.auth_json, email: undefined },
@@ -575,9 +692,7 @@ test('conflicting or unidentified credential imports do not replace an already c
     await w.get('[data-import-input]').setValue(JSON.stringify(value))
     await w.get('[data-import]').trigger('click')
     expect(w.text()).toMatch(/邮箱不一致|缺少账号邮箱/)
-    await next(w)
-    expect(w.get('.wizard-identity').text()).toContain('fixture@example.com')
-    await w.get('[data-back]').trigger('click')
+    expect(w.find('[data-claude-manual-done]').exists()).toBe(false)
   }
 })
 
@@ -632,19 +747,6 @@ test('editing a field clears its stale inline error while preserving other missi
   await w.get('#field-password input').setValue('corrected-password')
   expect(w.get('#field-password .stub-error').text()).toBe('')
   expect(w.get('#field-plan-start .stub-error').text()).toContain('请填写')
-})
-
-test('the manual and the device-id guide open in a new tab so the form is not lost', async () => {
-  const w = setup()
-  const manual = w.get('a[href="/help?topic=onboard"]')
-  expect(manual.text()).toContain('上号手册')
-  expect(manual.attributes('target')).toBe('_blank')
-  await authorize(w)
-  await next(w)
-  const guide = w.get('a[href="/help?topic=device-id"]')
-  expect(guide.text()).toContain('如何获取')
-  expect(guide.attributes('target')).toBe('_blank')
-  expect(guide.attributes('rel')).toContain('noopener')
 })
 
 function linkedAccount(overrides: Partial<Account> = {}): Account {
@@ -1046,7 +1148,7 @@ test('AGY keeps credentials through review and renews an expired session without
   const w = setup()
   w.getComponent({ name: radioGroup.name }).vm.$emit('update:modelValue', 'agy')
   await flushPromises()
-  expect(w.find('.wizard-import').exists()).toBe(false)
+  expect(w.find('[data-claude-mode-switch]').exists()).toBe(false)
   expect(w.get('[data-oauth-blocker]').text()).toContain('先选择或添加代理')
   await w.get('#field-proxy select').setValue('px')
   await authorizeAgy(w, 'agy-session')
@@ -1069,7 +1171,7 @@ test('AGY keeps credentials through review and renews an expired session without
   }
   optionalEdit.tags = ['速刷coding']
   optionalEdit.remark = 'agy tag note'
-  expect(w.get('.wizard-identity').text()).toContain('注册于 2026-01-01')
+  expect(w.get('.wizard-facts').text()).toContain('2026-01-01')
   await next(w, false)
   await w.get('[data-back]').trigger('click')
   await next(w, false)
