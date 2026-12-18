@@ -352,6 +352,7 @@ export default {
       offline: '已下线',
       ban: '已封禁',
       abnormal: '异常',
+      unassigned: '未分配',
     },
     reconcile: '平台对账',
     create: {

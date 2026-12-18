@@ -129,6 +129,25 @@ func TestOwnershipScopesAccountsProxiesJobsDashboard(t *testing.T) {
 	q.Set("owner_user_id", meA.Data.User.ID)
 	assertListIDs(t, opsA.do(http.MethodGet, "/api/v1/accounts?"+q.Encode(), ""), []string{accA})
 	assertListIDs(t, opsB.do(http.MethodGet, "/api/v1/accounts?"+q.Encode(), ""), []string{accB})
+
+	// owner_scope splits the admin inventory into assigned rows and the 未分配 tab.
+	assertListIDs(t, admin.do(http.MethodGet, "/api/v1/accounts?page=1&page_size=20&owner_scope=unassigned", ""), []string{"orphan"})
+	var scoped struct {
+		Data struct {
+			Items     []map[string]any `json:"items"`
+			TabCounts map[string]int   `json:"tab_counts"`
+		} `json:"data"`
+	}
+	_ = jsonDecode(admin.do(http.MethodGet, "/api/v1/accounts?page=1&page_size=20&owner_scope=assigned", ""), &scoped)
+	for _, item := range scoped.Data.Items {
+		if item["id"] == "orphan" {
+			t.Fatalf("assigned scope listed the unassigned account: %v", scoped.Data.Items)
+		}
+	}
+	if scoped.Data.TabCounts["all"] != len(scoped.Data.Items) || scoped.Data.TabCounts["unassigned"] != 1 {
+		t.Fatalf("assigned tab_counts=%v items=%d", scoped.Data.TabCounts, len(scoped.Data.Items))
+	}
+	assertEnvelope(t, admin.do(http.MethodGet, "/api/v1/accounts?page=1&page_size=20&owner_scope=bogus", ""), http.StatusUnprocessableEntity, "QUERY_INVALID")
 }
 
 func TestOwnershipScopesBillAccounts(t *testing.T) {

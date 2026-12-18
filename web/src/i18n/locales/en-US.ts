@@ -352,6 +352,7 @@ export default {
       offline: 'Offline',
       ban: 'Banned',
       abnormal: 'Abnormal',
+      unassigned: 'Unassigned',
     },
     reconcile: 'Platform reconcile',
     create: {

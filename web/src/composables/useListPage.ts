@@ -19,7 +19,7 @@ function arrayData<T>(data: unknown): T[] {
   return Array.isArray(items) ? (items as T[]) : []
 }
 
-export type AccountStatusTab = 'all' | 'using' | 'offline' | 'ban' | 'abnormal'
+export type AccountStatusTab = 'all' | 'using' | 'offline' | 'ban' | 'abnormal' | 'unassigned'
 
 export type AccountTabCounts = Record<AccountStatusTab, number>
 
@@ -29,6 +29,7 @@ const emptyTabCounts = (): AccountTabCounts => ({
   offline: 0,
   ban: 0,
   abnormal: 0,
+  unassigned: 0,
 })
 
 export interface ListPageOptions {
@@ -41,7 +42,7 @@ export interface ListPageOptions {
 
 function parseStatusTab(q: LocationQuery): AccountStatusTab {
   const tab = typeof q.tab === 'string' ? q.tab : ''
-  if (tab === 'using' || tab === 'offline' || tab === 'ban' || tab === 'abnormal') return tab
+  if (tab === 'using' || tab === 'offline' || tab === 'ban' || tab === 'abnormal' || tab === 'unassigned') return tab
   if (q.abnormal === '1' || q.abnormal === 'true') return 'abnormal'
   return tabForPlatformStatus(typeof q.f_platform_status === 'string' ? q.f_platform_status : '') || 'all'
 }
@@ -112,13 +113,15 @@ export function useListPage<T extends ListRow = ListRow>(
   function mirrorTabIntoFilters(tab: AccountStatusTab, target: Conditions) {
     const status = platformStatusForTab(tab)
     if (status) target.platform_status = status
-    else if (tab === 'all' || tab === 'abnormal') delete target.platform_status
+    else if (tab === 'all' || tab === 'abnormal' || tab === 'unassigned') delete target.platform_status
   }
 
   function statusTabParams(params: URLSearchParams) {
     if (!statusTabs.value) return
     // 全部 shows every row (including abnormal); 使用中 / 已下线 hide abnormal rows;
     // 已封禁 shows every ban/banned row; 异常 is abnormal-only.
+    // 未分配 holds every account without an owner; the other tabs leave those out.
+    params.set('owner_scope', statusTab.value === 'unassigned' ? 'unassigned' : 'assigned')
     if (statusTab.value === 'abnormal') params.set('abnormal', '1')
     else if (statusTab.value === 'using' || statusTab.value === 'offline') params.set('abnormal', '0')
     if (statusTab.value === 'using') params.set('platform_status', 'using')
@@ -216,8 +219,8 @@ export function useListPage<T extends ListRow = ListRow>(
         conditions.value.platform_status = mirrored
         draftConditions.value.platform_status = mirrored
       } else if (status) {
-        // Other statuses (在线 / 登录失败 …) stay on 异常 if already there; otherwise 全部.
-        if (statusTab.value !== 'abnormal') statusTab.value = 'all'
+        // Other statuses (在线 / 登录失败 …) stay on 异常 / 未分配 if already there; otherwise 全部.
+        if (statusTab.value !== 'abnormal' && statusTab.value !== 'unassigned') statusTab.value = 'all'
       } else if (tabOwnsPlatformStatus(statusTab.value)) {
         statusTab.value = 'all'
       }

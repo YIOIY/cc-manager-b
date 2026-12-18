@@ -349,20 +349,25 @@ const router = useRouter()
 const { can, canOnboard, onboardAllowed, onboardBlockedMessage, owns, user, check } = useSession()
 const isAdmin = computed(() => !!user.value?.is_admin)
 const listKey = computed(() => route.meta.list || 'accounts')
-const accountStatusTabs: { key: AccountStatusTab; label: string }[] = [
-  { key: 'all', label: 'list.statusTab.all' },
-  { key: 'using', label: 'list.statusTab.using' },
-  { key: 'offline', label: 'list.statusTab.offline' },
-  { key: 'ban', label: 'list.statusTab.ban' },
-  { key: 'abnormal', label: 'list.statusTab.abnormal' },
-]
+// 未分配 accounts are visible to admins only, so only they get that tab.
+const accountStatusTabs = computed(() => {
+  const tabs: { key: AccountStatusTab; label: string }[] = [
+    { key: 'all', label: 'list.statusTab.all' },
+    { key: 'using', label: 'list.statusTab.using' },
+    { key: 'offline', label: 'list.statusTab.offline' },
+    { key: 'ban', label: 'list.statusTab.ban' },
+    { key: 'abnormal', label: 'list.statusTab.abnormal' },
+  ]
+  if (isAdmin.value) tabs.push({ key: 'unassigned', label: 'list.statusTab.unassigned' })
+  return tabs
+})
 const canCreate = computed(
   () =>
     (listKey.value === 'accounts' && canOnboard()) ||
     (listKey.value === 'proxies' && can('proxies.create')) ||
     (listKey.value === 'connections' && can('connections.create')),
 )
-const ownerChoices = ref<Choice[]>([{ label: 'common.unassigned', value: 'unassigned' }])
+const ownerChoices = ref<Choice[]>([])
 const config = computed(() => {
   const base = listConfigs[listKey.value] || listConfigs.accounts!
   const filters = base.filters
@@ -386,9 +391,9 @@ async function loadOwnerChoices() {
         label: u.nickname ? `${u.nickname}（${u.username}）` : u.username,
         value: u.id,
       }))
-    ownerChoices.value = [{ label: 'common.unassigned', value: 'unassigned' }, ...users]
+    ownerChoices.value = users
   } catch {
-    // Keep the unassigned option; filter still works for that case.
+    // Owner options stay empty; the rest of the list still works.
   }
 }
 async function loadLookups(keepAccountId?: string) {

@@ -565,26 +565,54 @@ func accountListFilterSansStatus(w http.ResponseWriter, q url.Values) (listFilte
 }
 
 // accountStatusTabCounts returns inventory tab totals for the current (non-status) filters.
-func (a *App) accountStatusTabCounts(ctx context.Context, f listFilter) (map[string]int, error) {
+// With assignedOnly the status tabs skip unassigned rows, which get their own count.
+func (a *App) accountStatusTabCounts(ctx context.Context, f listFilter, assignedOnly bool) (map[string]int, error) {
 	pred := accountAbnormalPredicate()
+	scope := "1=1"
+	if assignedOnly {
+		scope = "t.created_by_user_id<>''"
+	}
 	sql := `SELECT
-		COUNT(*),
-		COALESCE(SUM(CASE WHEN NOT (` + pred + `) AND lower(t.platform_status)='using' THEN 1 ELSE 0 END),0),
-		COALESCE(SUM(CASE WHEN NOT (` + pred + `) AND lower(t.platform_status)='offline' THEN 1 ELSE 0 END),0),
-		COALESCE(SUM(CASE WHEN lower(t.platform_status) IN ('ban','banned') THEN 1 ELSE 0 END),0),
-		COALESCE(SUM(CASE WHEN (` + pred + `) THEN 1 ELSE 0 END),0)
+		COALESCE(SUM(CASE WHEN ` + scope + ` THEN 1 ELSE 0 END),0),
+		COALESCE(SUM(CASE WHEN ` + scope + ` AND NOT (` + pred + `) AND lower(t.platform_status)='using' THEN 1 ELSE 0 END),0),
+		COALESCE(SUM(CASE WHEN ` + scope + ` AND NOT (` + pred + `) AND lower(t.platform_status)='offline' THEN 1 ELSE 0 END),0),
+		COALESCE(SUM(CASE WHEN ` + scope + ` AND lower(t.platform_status) IN ('ban','banned') THEN 1 ELSE 0 END),0),
+		COALESCE(SUM(CASE WHEN ` + scope + ` AND (` + pred + `) THEN 1 ELSE 0 END),0),
+		COALESCE(SUM(CASE WHEN t.created_by_user_id='' THEN 1 ELSE 0 END),0)
 	FROM (` + accountListBase + `) t` + f.sql()
-	var all, using, offline, ban, abnormal int
-	if err := a.DB.QueryRowContext(ctx, sql, f.args...).Scan(&all, &using, &offline, &ban, &abnormal); err != nil {
+	var all, using, offline, ban, abnormal, unassigned int
+	if err := a.DB.QueryRowContext(ctx, sql, f.args...).Scan(&all, &using, &offline, &ban, &abnormal, &unassigned); err != nil {
 		return nil, err
 	}
 	return map[string]int{
-		"all":      all,
-		"using":    using,
-		"offline":  offline,
-		"ban":      ban,
-		"abnormal": abnormal,
+		"all":        all,
+		"using":      using,
+		"offline":    offline,
+		"ban":        ban,
+		"abnormal":   abnormal,
+		"unassigned": unassigned,
 	}, nil
+}
+
+// accountOwnerScope reads owner_scope: "assigned" hides rows without an owner,
+// "unassigned" shows only those; empty keeps every row.
+func accountOwnerScope(w http.ResponseWriter, r *http.Request) (string, bool) {
+	switch v := strings.TrimSpace(r.URL.Query().Get("owner_scope")); v {
+	case "", "assigned", "unassigned":
+		return v, true
+	default:
+		writeError(w, r, queryInvalid("owner_scope", "归属范围筛选值无效"))
+		return "", false
+	}
+}
+
+func applyAccountOwnerScope(f *listFilter, scope string) {
+	switch scope {
+	case "assigned":
+		f.where = append(f.where, "t.created_by_user_id<>''")
+	case "unassigned":
+		f.where = append(f.where, "t.created_by_user_id=''")
+	}
 }
 
 // applyAccountOwnerFilter limits the list to selected owners. Admins only;
@@ -646,9 +674,14 @@ func (a *App) listAccounts(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	ownerScope, ok := accountOwnerScope(w, r)
+	if !ok {
+		return
+	}
 	scope := ownershipFrom(r)
 	scope.filterCreatedBy(&f, "t.created_by_user_id")
 	applyAccountOwnerFilter(&f, r.URL.Query(), scope.Admin)
+	applyAccountOwnerScope(&f, ownerScope)
 	ctx := r.Context()
 	total := 0
 	limit, offset := unpagedAccountLimit, 0
@@ -734,7 +767,7 @@ func (a *App) listAccounts(w http.ResponseWriter, r *http.Request) {
 		if ok {
 			scope.filterCreatedBy(&baseF, "t.created_by_user_id")
 			applyAccountOwnerFilter(&baseF, r.URL.Query(), scope.Admin)
-			if counts, err := a.accountStatusTabCounts(ctx, baseF); err != nil {
+			if counts, err := a.accountStatusTabCounts(ctx, baseF, ownerScope != ""); err != nil {
 				writeError(w, r, storageError(err, "账号统计失败"))
 				return
 			} else {

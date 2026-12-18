@@ -120,7 +120,7 @@ export const listConfigs: Record<string, ListConfig> = {
         field: 'created_by_user_id',
         type: 'select',
         adminOnly: true,
-        options: [{ label: 'common.unassigned', value: 'unassigned' }],
+        options: [],
       },
       {
         key: 'vendor',
