@@ -161,8 +161,11 @@ func TestDashboardInsightsHourlyBurn(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	at := insightsAt                                          // 04:30
-	snap("X", at.Add(-30*time.Hour), 1_000_000)               // baseline before the window
+	at := insightsAt                            // 04:30
+	snap("X", at.Add(-40*time.Hour), 200_000)   // older than the baseline: not compared
+	snap("X", at.Add(-30*time.Hour), 1_000_000) // baseline before the window
+	snap("Z", at.Add(-50*time.Hour), 1_000_000) // no snapshot in the window: nothing spent
+	snap("Z", at.Add(-26*time.Hour), 5_000_000)
 	snap("X", at.Add(-3*time.Hour-10*time.Minute), 3_000_000) // 01:20  +¥2.00
 	snap("X", at.Add(-65*time.Minute), 3_500_000)             // 03:25  +¥0.50
 	snap("Y", at.Add(-2*time.Hour), 9_000_000)                // first ever: no increment known
@@ -186,6 +189,22 @@ func TestDashboardInsightsHourlyBurn(t *testing.T) {
 	}
 	if out.RecentJobs != nil {
 		t.Fatalf("recent jobs must be withheld without jobs.view: %v", out.RecentJobs)
+	}
+
+	// A non-admin sees only the deliveries of accounts they created.
+	stamp := now()
+	if _, err := a.DB.Exec(`INSERT INTO accounts(id,account,plan,created_by_user_id,created_at,updated_at) VALUES('own-x','x@example.test','p','u1',?,?)`, stamp, stamp); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.DB.Exec(`INSERT INTO platform_links(id,account_id,connection_id,upstream_id,created_at,updated_at) VALUES('l-own-x','own-x','conn','X',?,?)`, stamp, stamp); err != nil {
+		t.Fatal(err)
+	}
+	mine, err := a.hourlyBurn(context.Background(), at, ownershipScope{UserID: "u1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mine[20]["cost_usd_cents"] != int64(28) || mine[23]["cost_usd_cents"] != int64(0) {
+		t.Fatalf("owner scope: 01h=%v 04h=%v", mine[20]["cost_usd_cents"], mine[23]["cost_usd_cents"])
 	}
 }
 

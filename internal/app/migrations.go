@@ -44,6 +44,15 @@ var migrations = []migration{
 	{23, "remote-status-changed-at", migrateRemoteStatusChangedAtV23},
 	{24, "onboard-limits", migrateOnboardLimitsV24},
 	{25, "account-vendor", migrateAccountVendorV25},
+	{26, "usage-snapshot-delivery-index", migrateUsageSnapshotDeliveryIndexV26},
+}
+
+// migrateUsageSnapshotDeliveryIndexV26 indexes usage snapshots per delivery:
+// the dashboard's hourly baseline and the sync's "newest snapshot" check both
+// look up one delivery's latest row.
+func migrateUsageSnapshotDeliveryIndexV26(tx *sql.Tx) error {
+	_, err := tx.Exec(`CREATE INDEX IF NOT EXISTS ix_usage_snapshots_delivery ON platform_usage_snapshots(connection_id,upstream_id,observed_at)`)
+	return err
 }
 
 // migrateAccountVendorV25 adds vendor (claude|agy) and replaces the global

@@ -186,7 +186,7 @@ CREATE TABLE schema_migrations(version INTEGER PRIMARY KEY, applied_at TEXT NOT 
 			t.Fatal(err)
 		}
 	}
-	if err = migrate(db); err != nil {
+	if err = runMigrations(db, 25); err != nil {
 		t.Fatal(err)
 	}
 	var vendor, secret string

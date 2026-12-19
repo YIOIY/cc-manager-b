@@ -272,17 +272,27 @@ func (a *App) hourlyBurn(ctx context.Context, at time.Time, scope ownershipScope
 	first := last.Add(-(insightsHours - 1) * time.Hour)
 	from := first.Format(time.RFC3339)
 	ownerSQL := ""
-	args := []any{at.UTC().Format(time.RFC3339), from, from}
+	args := []any{from, at.UTC().Format(time.RFC3339), from, defaultUSDCNYRate}
 	if !scope.Admin {
-		ownerSQL = ` AND EXISTS(SELECT 1 FROM platform_links l JOIN accounts a ON a.id=l.account_id WHERE l.connection_id=s.connection_id AND l.upstream_id=s.upstream_id AND l.ingestion_state='accepted' AND a.created_by_user_id=?)`
+		ownerSQL = ` WHERE EXISTS(SELECT 1 FROM platform_links l JOIN accounts a ON a.id=l.account_id WHERE l.connection_id=s.connection_id AND l.upstream_id=s.upstream_id AND l.ingestion_state='accepted' AND a.created_by_user_id=?)`
 		args = append(args, scope.UserID)
 	}
-	rows, err := a.DB.QueryContext(ctx, `SELECT s.connection_id,s.upstream_id,s.observed_at,s.usage_cost_micro,COALESCE(c.usd_cny_rate,?) FROM platform_usage_snapshots s
-LEFT JOIN platform_connections c ON c.id=s.connection_id
-WHERE s.usage_cost_micro IS NOT NULL AND s.observed_at<=? AND (s.observed_at>=? OR s.observed_at=(
-	SELECT MAX(x.observed_at) FROM platform_usage_snapshots x
-	WHERE x.connection_id=s.connection_id AND x.upstream_id=s.upstream_id AND x.observed_at<? AND x.usage_cost_micro IS NOT NULL))`+ownerSQL+`
-ORDER BY s.connection_id,s.upstream_id,s.observed_at,s.rowid`, append([]any{defaultUSDCNYRate}, args...)...)
+	// Window rows by observed_at, plus one baseline per delivery seen in the
+	// window, looked up through ix_usage_snapshots_delivery. A correlated MAX
+	// over every older snapshot is quadratic in the 90-day history.
+	rows, err := a.DB.QueryContext(ctx, `WITH w AS (
+	SELECT connection_id,upstream_id,observed_at,usage_cost_micro,rowid AS rid FROM platform_usage_snapshots
+	WHERE usage_cost_micro IS NOT NULL AND observed_at>=? AND observed_at<=?
+), base AS (
+	SELECT b.connection_id,b.upstream_id,b.observed_at,b.usage_cost_micro,b.rowid AS rid
+	FROM (SELECT DISTINCT connection_id,upstream_id FROM w) d
+	JOIN platform_usage_snapshots b ON b.rowid=(SELECT x.rowid FROM platform_usage_snapshots x
+		WHERE x.connection_id=d.connection_id AND x.upstream_id=d.upstream_id AND x.observed_at<? AND x.usage_cost_micro IS NOT NULL
+		ORDER BY x.observed_at DESC,x.rowid DESC LIMIT 1)
+), s AS (SELECT * FROM w UNION ALL SELECT * FROM base)
+SELECT s.connection_id,s.upstream_id,s.observed_at,s.usage_cost_micro,COALESCE(c.usd_cny_rate,?) FROM s
+LEFT JOIN platform_connections c ON c.id=s.connection_id`+ownerSQL+`
+ORDER BY s.connection_id,s.upstream_id,s.observed_at,s.rid`, args...)
 	if err != nil {
 		return nil, err
 	}
