@@ -463,6 +463,56 @@ const spendWindowDays = 7
 // local date string. Amounts are converted to USD cents with each
 // connection's own rate before summing. total_model_cost_usd_cents is the
 // all-time scoped sum (admin = every row; others = accounts they created).
+// allTimeModelCostCents sums every model bill row in USD cents at its
+// connection's rate. Bills are never pruned, so each connection is summed in
+// SQL with its rate as a parameter: that reads only the covering index and
+// joins nothing per row. Rows of a deleted connection use the default rate.
+// ownerSQL filters on acc.created_by_user_id.
+func (a *App) allTimeModelCostCents(ctx context.Context, ownerSQL string, ownerArgs []any) (int64, error) {
+	type connRate struct {
+		id   string
+		rate float64
+	}
+	rows, err := a.DB.QueryContext(ctx, `SELECT id,COALESCE(usd_cny_rate,?) FROM platform_connections`, defaultUSDCNYRate)
+	if err != nil {
+		return 0, err
+	}
+	var conns []connRate
+	for rows.Next() {
+		var c connRate
+		if err = rows.Scan(&c.id, &c.rate); err != nil {
+			rows.Close()
+			return 0, err
+		}
+		conns = append(conns, c)
+	}
+	err = rows.Err()
+	rows.Close()
+	if err != nil {
+		return 0, err
+	}
+	from := ` FROM platform_bill_models b`
+	if ownerSQL != "" {
+		from += ` LEFT JOIN accounts acc ON acc.id=b.account_id`
+	}
+	sum := `SELECT COALESCE(SUM(` + usdCentsSQL("b.cost_fen", "?") + `),0)` + from
+	var total int64
+	for _, c := range conns {
+		var cents int64
+		args := append([]any{c.rate, c.rate, c.id}, ownerArgs...)
+		if err = a.DB.QueryRowContext(ctx, sum+` WHERE b.connection_id=?`+ownerSQL, args...).Scan(&cents); err != nil {
+			return 0, err
+		}
+		total += cents
+	}
+	var orphan int64
+	args := append([]any{defaultUSDCNYRate, defaultUSDCNYRate}, ownerArgs...)
+	if err = a.DB.QueryRowContext(ctx, sum+` WHERE b.connection_id NOT IN (SELECT id FROM platform_connections)`+ownerSQL, args...).Scan(&orphan); err != nil {
+		return 0, err
+	}
+	return total + orphan, nil
+}
+
 func (a *App) spendSummary(ctx context.Context, at time.Time, scope ownershipScope) (map[string]any, error) {
 	rows, err := a.DB.QueryContext(ctx, `SELECT id,timezone,COALESCE(usd_cny_rate,?) FROM platform_connections WHERE enabled=1`, defaultUSDCNYRate)
 	if err != nil {
@@ -498,23 +548,7 @@ func (a *App) spendSummary(ctx context.Context, at time.Time, scope ownershipSco
 	var today, week int64
 	latestToday, latestStart := "", ""
 	ownerSQL, ownerArgs := scope.sqlAnd("acc.created_by_user_id")
-	var total int64
-	totalRows, err := a.DB.QueryContext(ctx, `SELECT b.cost_fen,COALESCE(c.usd_cny_rate,?) FROM platform_bill_models b LEFT JOIN accounts acc ON acc.id=b.account_id LEFT JOIN platform_connections c ON c.id=b.connection_id WHERE 1=1`+ownerSQL, append([]any{defaultUSDCNYRate}, ownerArgs...)...)
-	if err != nil {
-		return nil, err
-	}
-	for totalRows.Next() {
-		var fen int64
-		var rate float64
-		if err = totalRows.Scan(&fen, &rate); err != nil {
-			break
-		}
-		total += fenToUsdCents(fen, rate)
-	}
-	if err == nil {
-		err = totalRows.Err()
-	}
-	totalRows.Close()
+	total, err := a.allTimeModelCostCents(ctx, ownerSQL, ownerArgs)
 	if err != nil {
 		return nil, err
 	}
@@ -690,20 +724,23 @@ func (a *App) billModels(w http.ResponseWriter, r *http.Request) {
 	}
 	byAccount, byModel := map[string]*agg{}, map[string]*agg{}
 	var totalCents int64
-	days := map[string]bool{}
-	aggRows, err := a.DB.QueryContext(ctx, `SELECT b.bill_date,b.account_id,COALESCE(a.account,''),b.model_name,b.cost_fen`+base, args...)
+	var daysPresent int
+	if err = a.DB.QueryRowContext(ctx, `SELECT COUNT(DISTINCT b.bill_date)`+base, args...).Scan(&daysPresent); err != nil {
+		writeError(w, r, storageError(err, "账单读取失败"))
+		return
+	}
+	// One row per account and model instead of every daily model row.
+	aggRows, err := a.DB.QueryContext(ctx, `SELECT b.account_id,COALESCE(a.account,''),b.model_name,SUM(`+usdCentsSQL("b.cost_fen", "?")+`)`+base+` GROUP BY b.account_id,b.model_name`, append([]any{rate, rate}, args...)...)
 	if err != nil {
 		writeError(w, r, storageError(err, "账单读取失败"))
 		return
 	}
 	for aggRows.Next() {
-		var day, account, email, model string
-		var fen int64
-		if err = aggRows.Scan(&day, &account, &email, &model, &fen); err != nil {
+		var account, email, model string
+		var cents int64
+		if err = aggRows.Scan(&account, &email, &model, &cents); err != nil {
 			break
 		}
-		days[day] = true
-		cents := fenToUsdCents(fen, rate)
 		totalCents += cents
 		if byAccount[account] == nil {
 			byAccount[account] = &agg{key: account, label: email}
@@ -757,7 +794,7 @@ func (a *App) billModels(w http.ResponseWriter, r *http.Request) {
 	}
 	write(w, http.StatusOK, map[string]any{
 		"list": list, "by_account": accounts, "by_model": models, "total_cost_usd_cents": totalCents, "total_cost_usd": usdText(totalCents),
-		"coverage": map[string]any{"days_requested": requested, "days_present": len(days), "today": today, "today_final": false, "today_included": today != "" && today >= dates.StartDate && today <= dates.EndDate},
+		"coverage": map[string]any{"days_requested": requested, "days_present": daysPresent, "today": today, "today_final": false, "today_included": today != "" && today >= dates.StartDate && today <= dates.EndDate},
 		"page":     page, "page_size": size, "total": total,
 	})
 }

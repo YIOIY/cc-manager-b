@@ -157,6 +157,10 @@ func TestDashboardInsightsHourlyBurn(t *testing.T) {
 	}
 	snap := func(upstream string, at time.Time, micro int64) {
 		t.Helper()
+		// The web sync always upserts the remote row before writing a snapshot.
+		if _, err := a.DB.Exec(`INSERT OR IGNORE INTO platform_remote_accounts(connection_id,upstream_id) VALUES('conn',?)`, upstream); err != nil {
+			t.Fatal(err)
+		}
 		if _, err := a.DB.Exec(`INSERT INTO platform_usage_snapshots(id,connection_id,upstream_id,account_id,observed_at,usage_cost_micro) VALUES(?,?,?,?,?,?)`, newID(), "conn", upstream, "", at.UTC().Format(time.RFC3339), micro); err != nil {
 			t.Fatal(err)
 		}

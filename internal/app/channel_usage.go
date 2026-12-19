@@ -146,11 +146,16 @@ func (a *App) parseChannelUsageFilter(w http.ResponseWriter, r *http.Request) (*
 		return nil, false
 	}
 	scope := ownershipFrom(r)
+	// where filters bill rows; ownerWhere filters the joined account. Rows are
+	// summed per (day, delivery, account) before any join so the joins and the
+	// four reads of one request touch thousands of groups, not every model row.
 	where := ` WHERE b.connection_id=? AND b.bill_date>=? AND b.bill_date<=?`
 	args := []any{connectionID, dates.StartDate, dates.EndDate}
-	if frag, ownerArgs := scope.sqlAnd("a.created_by_user_id"); frag != "" {
-		where += frag
-		args = append(args, ownerArgs...)
+	ownerWhere := ""
+	var ownerArgs []any
+	if frag, scopeArgs := scope.sqlAnd("a.created_by_user_id"); frag != "" {
+		ownerWhere += frag
+		ownerArgs = append(ownerArgs, scopeArgs...)
 	} else {
 		ownerRaw := strings.TrimSpace(q.Get("owner_user_ids"))
 		if ownerRaw == "" {
@@ -169,9 +174,9 @@ func (a *App) parseChannelUsageFilter(w http.ResponseWriter, r *http.Request) (*
 				writeError(w, r, billField("owner_user_ids", errs.FieldInvalidFormat, "所属人无效"))
 				return nil, false
 			}
-			where += ` AND a.created_by_user_id IN (` + marks(len(cleaned)) + `)`
+			ownerWhere += ` AND a.created_by_user_id IN (` + marks(len(cleaned)) + `)`
 			for _, id := range cleaned {
-				args = append(args, id)
+				ownerArgs = append(ownerArgs, id)
 			}
 		}
 	}
@@ -194,12 +199,16 @@ func (a *App) parseChannelUsageFilter(w http.ResponseWriter, r *http.Request) (*
 			args = append(args, id)
 		}
 	}
-	base := ` FROM platform_bill_models b
-LEFT JOIN accounts a ON a.id=b.account_id
+	args = append(args, ownerArgs...)
+	base := ` FROM (SELECT b.bill_date,b.upstream_id,b.account_id,b.connection_id,SUM(b.cost_fen) AS fen,MIN(b.final) AS fin
+	FROM platform_bill_models b` + where + `
+	GROUP BY b.bill_date,b.upstream_id,b.account_id) g
+LEFT JOIN accounts a ON a.id=g.account_id
 LEFT JOIN users u ON u.id=a.created_by_user_id
-LEFT JOIN platform_remote_accounts r ON r.connection_id=b.connection_id AND r.upstream_id=b.upstream_id` + where
-	grouped := `SELECT b.bill_date,b.upstream_id,COALESCE(r.upstream_aid,''),COALESCE(a.account,''),COALESCE(a.created_by_user_id,''),COALESCE(u.nickname,''),COALESCE(u.username,''),SUM(b.cost_fen),MIN(b.final)` + base + `
-GROUP BY b.bill_date,b.upstream_id,COALESCE(r.upstream_aid,''),COALESCE(a.account,''),COALESCE(a.created_by_user_id,''),COALESCE(u.nickname,''),COALESCE(u.username,'')`
+LEFT JOIN platform_remote_accounts r ON r.connection_id=g.connection_id AND r.upstream_id=g.upstream_id
+WHERE 1=1` + ownerWhere
+	grouped := `SELECT g.bill_date,g.upstream_id,COALESCE(r.upstream_aid,''),COALESCE(a.account,''),COALESCE(a.created_by_user_id,''),COALESCE(u.nickname,''),COALESCE(u.username,''),SUM(g.fen),MIN(g.fin)` + base + `
+GROUP BY g.bill_date,g.upstream_id,COALESCE(r.upstream_aid,''),COALESCE(a.account,''),COALESCE(a.created_by_user_id,''),COALESCE(u.nickname,''),COALESCE(u.username,'')`
 	return &channelUsageFilter{
 		connectionID: connectionID,
 		rate:         rate,
@@ -226,7 +235,7 @@ type channelUsageRow struct {
 
 func (a *App) scanChannelUsageRows(w http.ResponseWriter, r *http.Request, f *channelUsageFilter, limit, offset int) ([]channelUsageRow, bool) {
 	ctx := r.Context()
-	query := f.grouped + ` ORDER BY b.bill_date DESC,CAST(b.upstream_id AS INTEGER) DESC,b.upstream_id DESC`
+	query := f.grouped + ` ORDER BY g.bill_date DESC,CAST(g.upstream_id AS INTEGER) DESC,g.upstream_id DESC`
 	args := append(append([]any{}, f.args...), limit, offset)
 	rows, err := a.DB.QueryContext(ctx, query+` LIMIT ? OFFSET ?`, args...)
 	if err != nil {
@@ -323,12 +332,7 @@ func (a *App) channelUsage(w http.ResponseWriter, r *http.Request) {
 			"final":               row.final,
 		})
 	}
-	var totalFen int64
-	if err := a.DB.QueryRowContext(ctx, `SELECT COALESCE(SUM(b.cost_fen),0)`+f.base, f.args...).Scan(&totalFen); err != nil {
-		writeError(w, r, storageError(err, "渠道用量读取失败"))
-		return
-	}
-	byDay, ok := a.scanChannelUsageByDay(w, r, f)
+	byDay, totalFen, ok := a.scanChannelUsageByDay(w, r, f)
 	if !ok {
 		return
 	}
@@ -349,24 +353,27 @@ func (a *App) channelUsage(w http.ResponseWriter, r *http.Request) {
 }
 
 // scanChannelUsageByDay sums cost across accounts for each bill_date in the
-// filtered window (newest first), using the same ownership/account filters.
-func (a *App) scanChannelUsageByDay(w http.ResponseWriter, r *http.Request, f *channelUsageFilter) ([]map[string]any, bool) {
+// filtered window (newest first), using the same ownership/account filters,
+// and returns the window's total fen (the sum of the days).
+func (a *App) scanChannelUsageByDay(w http.ResponseWriter, r *http.Request, f *channelUsageFilter) ([]map[string]any, int64, bool) {
 	ctx := r.Context()
-	rows, err := a.DB.QueryContext(ctx, `SELECT b.bill_date,COALESCE(SUM(b.cost_fen),0)`+f.base+`
-GROUP BY b.bill_date ORDER BY b.bill_date DESC`, f.args...)
+	rows, err := a.DB.QueryContext(ctx, `SELECT g.bill_date,COALESCE(SUM(g.fen),0)`+f.base+`
+GROUP BY g.bill_date ORDER BY g.bill_date DESC`, f.args...)
 	if err != nil {
 		writeError(w, r, storageError(err, "渠道用量读取失败"))
-		return nil, false
+		return nil, 0, false
 	}
 	defer rows.Close()
 	out := []map[string]any{}
+	var total int64
 	for rows.Next() {
 		var day string
 		var fen int64
 		if err = rows.Scan(&day, &fen); err != nil {
 			writeError(w, r, storageError(err, "渠道用量读取失败"))
-			return nil, false
+			return nil, 0, false
 		}
+		total += fen
 		cents, text := costUSDFields(fen, f.rate)
 		out = append(out, map[string]any{
 			"bill_date":      day,
@@ -376,9 +383,9 @@ GROUP BY b.bill_date ORDER BY b.bill_date DESC`, f.args...)
 	}
 	if err = rows.Err(); err != nil {
 		writeError(w, r, storageError(err, "渠道用量读取失败"))
-		return nil, false
+		return nil, 0, false
 	}
-	return out, true
+	return out, total, true
 }
 
 // channelUsageExport answers GET /platform-usage/channel-usage/export:
@@ -405,7 +412,7 @@ func (a *App) channelUsageExport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var totalFen int64
-	if err := a.DB.QueryRowContext(ctx, `SELECT COALESCE(SUM(b.cost_fen),0)`+f.base, f.args...).Scan(&totalFen); err != nil {
+	if err := a.DB.QueryRowContext(ctx, `SELECT COALESCE(SUM(g.fen),0)`+f.base, f.args...).Scan(&totalFen); err != nil {
 		writeError(w, r, storageError(err, "渠道用量读取失败"))
 		return
 	}

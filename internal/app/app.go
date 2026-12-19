@@ -393,20 +393,12 @@ func (a *App) accounts(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// Latest observation per account comes from one correlated lookup on the
-// newest snapshot row instead of nine separate scans per account. The
+// Latest metric, link and bill per account are joined by the rowid of the
+// newest row, looked up once per account. A "latest per account" CTE would
+// run that lookup for every historical row instead. The
 // onboarding state is derived in SQL with the same rules as
 // decorateAccountDelivery so the list can filter on it server-side.
-const accountListBase = `WITH latest AS (
-	SELECT m.* FROM platform_metric_snapshots m
-	WHERE m.rowid=(SELECT rowid FROM platform_metric_snapshots x WHERE x.account_id=m.account_id ORDER BY x.fetched_at DESC,x.rowid DESC LIMIT 1)
-), link AS (
-	SELECT l.* FROM platform_links l
-	WHERE l.rowid=(SELECT rowid FROM platform_links x WHERE x.account_id=l.account_id ORDER BY x.updated_at DESC,x.rowid DESC LIMIT 1)
-), bill AS (
-	SELECT b.account_id,b.cost_fen,b.connection_id FROM platform_bill_daily b
-	WHERE b.rowid=(SELECT rowid FROM platform_bill_daily x WHERE x.account_id=b.account_id ORDER BY x.bill_date DESC,x.rowid DESC LIMIT 1)
-), remote AS (
+const accountListBase = `WITH remote AS (
 	SELECT r.connection_id,r.upstream_id,r.five_hour_used,r.last_seen_at FROM platform_remote_accounts r
 )
 SELECT a.id,a.account,COALESCE(a.vendor,'claude') AS vendor,a.plan,a.register_location,a.register_time,a.plan_start_time,a.plan_end_time,a.proxy_id,a.version,a.archived,a.created_at,a.updated_at,a.rowid AS rid,
@@ -427,7 +419,11 @@ COALESCE(a.created_by_user_id,'') AS created_by_user_id,
 COALESCE(u.nickname,'') AS created_by_nickname,
 COALESCE(u.username,'') AS created_by_username,
 COALESCE(px.host,'') AS proxy_host
-FROM accounts a LEFT JOIN latest m ON m.account_id=a.id LEFT JOIN link l ON l.account_id=a.id LEFT JOIN bill ON bill.account_id=a.id LEFT JOIN platform_connections bc ON bc.id=bill.connection_id LEFT JOIN remote rem ON rem.connection_id=l.connection_id AND rem.upstream_id=l.upstream_id LEFT JOIN users u ON u.id=a.created_by_user_id LEFT JOIN proxies px ON px.id=a.proxy_id AND a.proxy_id<>''`
+FROM accounts a
+LEFT JOIN platform_metric_snapshots m ON m.rowid=(SELECT rowid FROM platform_metric_snapshots x WHERE x.account_id=a.id ORDER BY x.fetched_at DESC,x.rowid DESC LIMIT 1)
+LEFT JOIN platform_links l ON l.rowid=(SELECT rowid FROM platform_links x WHERE x.account_id=a.id ORDER BY x.updated_at DESC,x.rowid DESC LIMIT 1)
+LEFT JOIN platform_bill_daily bill ON bill.rowid=(SELECT rowid FROM platform_bill_daily x WHERE x.account_id=a.id ORDER BY x.bill_date DESC,x.rowid DESC LIMIT 1)
+LEFT JOIN platform_connections bc ON bc.id=bill.connection_id LEFT JOIN remote rem ON rem.connection_id=l.connection_id AND rem.upstream_id=l.upstream_id LEFT JOIN users u ON u.id=a.created_by_user_id LEFT JOIN proxies px ON px.id=a.proxy_id AND a.proxy_id<>''`
 
 // unpagedAccountLimit caps the legacy array response; the UI always pages.
 const unpagedAccountLimit = 2000

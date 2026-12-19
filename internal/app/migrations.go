@@ -45,6 +45,17 @@ var migrations = []migration{
 	{24, "onboard-limits", migrateOnboardLimitsV24},
 	{25, "account-vendor", migrateAccountVendorV25},
 	{26, "usage-snapshot-delivery-index", migrateUsageSnapshotDeliveryIndexV26},
+	{27, "bill-models-covering-index", migrateBillModelsCoveringIndexV27},
+}
+
+// migrateBillModelsCoveringIndexV27 lets channel usage and the model bill
+// summary read a date range from the index alone. It starts with the columns
+// of ix_bill_models_connection_date, which it replaces.
+func migrateBillModelsCoveringIndexV27(tx *sql.Tx) error {
+	return execAll(tx,
+		`CREATE INDEX IF NOT EXISTS ix_bill_models_connection_date_cover ON platform_bill_models(connection_id,bill_date,upstream_id,account_id,model_name,cost_fen,final)`,
+		`DROP INDEX IF EXISTS ix_bill_models_connection_date`,
+	)
 }
 
 // migrateUsageSnapshotDeliveryIndexV26 indexes usage snapshots per delivery:

@@ -14,6 +14,13 @@ func fenToUsdCents(fen int64, rate float64) int64 {
 	return int64(math.Round(float64(fen) / rate))
 }
 
+// usdCentsSQL is fenToUsdCents as a SQL expression, rounded per row so a SUM
+// over it equals summing fenToUsdCents row by row in Go. SQLite's round()
+// also rounds half away from zero; a NULL rate yields NULL, which SUM skips.
+func usdCentsSQL(fen, rate string) string {
+	return `CASE WHEN ` + rate + `>0 THEN CAST(ROUND(` + fen + `*1.0/` + rate + `) AS INTEGER) ELSE 0 END`
+}
+
 // yuanText formats an integer amount with two decimal places (fen or cents).
 func yuanText(amount int64) string {
 	if amount < 0 {

@@ -402,6 +402,25 @@ func TestDashboardSpendFields(t *testing.T) {
 	if spend["today_model_cost_usd_cents"] != int64(489) || spend["week_model_cost_usd_cents"] != int64(1891) || spend["total_model_cost_usd_cents"] != int64(15780) {
 		t.Fatalf("today=%v week=%v total=%v", spend["today_model_cost_usd_cents"], spend["week_model_cost_usd_cents"], spend["total_model_cost_usd_cents"])
 	}
+	// The all-time total uses each connection's own rate, and the default
+	// rate for rows whose connection was deleted.
+	if _, err = a.DB.Exec(`INSERT INTO platform_connections(id,name,enabled,usd_cny_rate) VALUES('conn-6','six',0,6.0)`); err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range []struct {
+		conn string
+		fen  int
+	}{{"conn-6", 600}, {"gone", 720}} {
+		if _, err = a.DB.Exec(`INSERT INTO platform_bill_models(id,connection_id,upstream_id,account_id,bill_date,model_name,cost_fen,fetched_at) VALUES(?,?,'1','',?,'m',?,?)`, newID(), row.conn, old, row.fen, now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if spend, err = a.webDashboard(context.Background(), ownershipScope{Admin: true}); err != nil {
+		t.Fatal(err)
+	}
+	if spend["total_model_cost_usd_cents"] != int64(15780+100+100) {
+		t.Fatalf("total across rates=%v", spend["total_model_cost_usd_cents"])
+	}
 	days, _ := spend["cost_by_day"].([]map[string]any)
 	if len(days) != 7 || days[6]["date"] != today || days[6]["final"] != false || days[6]["cost_usd_cents"] != int64(489) || days[5]["date"] != yesterday || days[5]["final"] != true || days[5]["cost_usd_cents"] != int64(1402) || days[0]["cost_usd_cents"] != int64(0) {
 		t.Fatalf("cost_by_day=%v", days)

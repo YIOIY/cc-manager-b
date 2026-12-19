@@ -272,27 +272,25 @@ func (a *App) hourlyBurn(ctx context.Context, at time.Time, scope ownershipScope
 	first := last.Add(-(insightsHours - 1) * time.Hour)
 	from := first.Format(time.RFC3339)
 	ownerSQL := ""
-	args := []any{from, at.UTC().Format(time.RFC3339), from, defaultUSDCNYRate}
+	args := []any{defaultUSDCNYRate, at.UTC().Format(time.RFC3339), from, from}
 	if !scope.Admin {
-		ownerSQL = ` WHERE EXISTS(SELECT 1 FROM platform_links l JOIN accounts a ON a.id=l.account_id WHERE l.connection_id=s.connection_id AND l.upstream_id=s.upstream_id AND l.ingestion_state='accepted' AND a.created_by_user_id=?)`
+		ownerSQL = ` AND EXISTS(SELECT 1 FROM platform_links l JOIN accounts a ON a.id=l.account_id WHERE l.connection_id=d.connection_id AND l.upstream_id=d.upstream_id AND l.ingestion_state='accepted' AND a.created_by_user_id=?)`
 		args = append(args, scope.UserID)
 	}
-	// Window rows by observed_at, plus one baseline per delivery seen in the
-	// window, looked up through ix_usage_snapshots_delivery. A correlated MAX
-	// over every older snapshot is quadratic in the 90-day history.
-	rows, err := a.DB.QueryContext(ctx, `WITH w AS (
-	SELECT connection_id,upstream_id,observed_at,usage_cost_micro,rowid AS rid FROM platform_usage_snapshots
-	WHERE usage_cost_micro IS NOT NULL AND observed_at>=? AND observed_at<=?
-), base AS (
-	SELECT b.connection_id,b.upstream_id,b.observed_at,b.usage_cost_micro,b.rowid AS rid
-	FROM (SELECT DISTINCT connection_id,upstream_id FROM w) d
-	JOIN platform_usage_snapshots b ON b.rowid=(SELECT x.rowid FROM platform_usage_snapshots x
-		WHERE x.connection_id=d.connection_id AND x.upstream_id=d.upstream_id AND x.observed_at<? AND x.usage_cost_micro IS NOT NULL
-		ORDER BY x.observed_at DESC,x.rowid DESC LIMIT 1)
-), s AS (SELECT * FROM w UNION ALL SELECT * FROM base)
-SELECT s.connection_id,s.upstream_id,s.observed_at,s.usage_cost_micro,COALESCE(c.usd_cny_rate,?) FROM s
-LEFT JOIN platform_connections c ON c.id=s.connection_id`+ownerSQL+`
-ORDER BY s.connection_id,s.upstream_id,s.observed_at,s.rid`, args...)
+	// Walk ix_usage_snapshots_delivery once per delivery: from its last
+	// snapshot before the window (the baseline) to now, already in order.
+	// Snapshots are only written for rows of platform_remote_accounts, which
+	// are never deleted, so that table lists every delivery. CROSS JOIN pins
+	// the join order; without table statistics SQLite would otherwise scan
+	// the observed_at index over the whole 90-day history.
+	rows, err := a.DB.QueryContext(ctx, `SELECT d.connection_id,d.upstream_id,s.observed_at,s.usage_cost_micro,COALESCE(c.usd_cny_rate,?)
+FROM platform_remote_accounts d
+CROSS JOIN platform_usage_snapshots s ON s.connection_id=d.connection_id AND s.upstream_id=d.upstream_id AND s.observed_at<=? AND s.observed_at>=COALESCE((
+	SELECT MAX(x.observed_at) FROM platform_usage_snapshots x
+	WHERE x.connection_id=d.connection_id AND x.upstream_id=d.upstream_id AND x.observed_at<? AND x.usage_cost_micro IS NOT NULL),?)
+LEFT JOIN platform_connections c ON c.id=d.connection_id
+WHERE s.usage_cost_micro IS NOT NULL`+ownerSQL+`
+ORDER BY d.connection_id,d.upstream_id,s.observed_at,s.rowid`, args...)
 	if err != nil {
 		return nil, err
 	}
