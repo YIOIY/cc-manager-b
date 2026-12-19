@@ -481,7 +481,8 @@ OAuth 会话与账号写入的配合（详见 [授权录入说明](claude-oauth-
 
 ## 附录：查找接口与代理编辑（2026-11-09）
 
-- `GET /lookups/platform-connections` → `[{id,name,base_url,timezone,enabled}]`，需 `accounts.view`、`bills.view` 或 `channel_usage.view`；`GET /lookups/proxies` → `[{id,name,scheme,host,port,enabled}]`，需 `accounts.view` 或 `accounts.onboard`。均不含令牌、密码与检测记录，供下拉选择使用。代理下拉只返回尚未被未归档账号绑定的代理；可选 `account_id` 以保留该账号当前已绑定的代理（编辑/重新授权）。
+- `GET /lookups/platform-connections` → `[{id,name,base_url,timezone,enabled}]`，需 `accounts.view`、`bills.view` 或 `channel_usage.view`；`GET /lookups/proxies` → `[{id,name,scheme,host,port,enabled,copilot_shared_count}]`，需 `accounts.view` 或 `accounts.onboard`。均不含令牌、密码与检测记录，供下拉选择使用。Claude / AGY 一个代理只绑一个账号：被未归档 Claude / AGY 账号绑定的代理不返回；只被 Copilot 账号绑定的代理仍返回，`copilot_shared_count` 为共用的 Copilot 账号数（>0 时前端仅在 Copilot 上号时提供）。可选 `account_id` 以保留该账号当前已绑定的代理（编辑/重新授权）。
+- 代理池绑定在服务端执行同一规则。上号、新建草稿、导入、改绑、恢复归档账号及 OAuth 授权需满足厂商占用约束，冲突返回 `409 PROXY_IN_USE`（`proxy_id` 字段错误）。已归档账号不占用代理；编辑或重新授权时排除账号自己的绑定。历史混用记录可通过改绑、解绑或归档处理。
 - `PATCH /proxies/{id}`（`proxies.update`）：`{name?, scheme?, host?, port?, username?, password?, clear_password?, enabled?, expected_version?}`，返回 `{id, version}`；校验同创建，版本不匹配 `409 VERSION_CONFLICT`。
 - `DELETE /proxies/{id}`（`proxies.delete`）：仍被未归档账号绑定时 `409 PROXY_IN_USE`；成功时删除检测记录并把已归档账号的 `proxy_id` 置空，返回 `{id, deleted:true}`。
 - `GET /proxies` 新增 `username`、`password_configured`。审计新增 `proxy.update`、`proxy.delete`。

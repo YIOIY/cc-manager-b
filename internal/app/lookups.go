@@ -6,25 +6,31 @@ import (
 )
 
 // lookupProxies lists proxies as picker options: no check history, no
-// credentials. Proxies already bound to a non-archived account are omitted
-// so onboarding can only pick unused exits. Pass account_id to also include
-// that account's current binding (edit / reauth).
+// credentials. Claude and AGY need a dedicated exit, so a proxy bound to any
+// Claude/AGY account (non-archived) is omitted. Copilot accounts may share an
+// exit: proxies bound only to Copilot accounts are listed with
+// copilot_shared_count, and the client offers them to Copilot only. Pass
+// account_id to ignore that account's own binding (edit / reauth).
 func (a *App) lookupProxies(w http.ResponseWriter, r *http.Request) {
 	scope := ownershipFrom(r)
 	keepAccount := strings.TrimSpace(r.URL.Query().Get("account_id"))
-	query := `SELECT id,name,scheme,host,port,enabled FROM proxies WHERE NOT EXISTS (
-		SELECT 1 FROM accounts a WHERE a.archived=0 AND a.proxy_id<>'' AND a.proxy_id=proxies.id`
+	bound := `SELECT proxy_id,
+		SUM(CASE WHEN lower(trim(vendor))='copilot' THEN 1 ELSE 0 END) AS shared,
+		SUM(CASE WHEN lower(trim(vendor))='copilot' THEN 0 ELSE 1 END) AS exclusive
+		FROM accounts WHERE archived=0 AND proxy_id<>''`
 	args := []any{}
 	if keepAccount != "" {
-		query += ` AND a.id<>?`
+		bound += ` AND id<>?`
 		args = append(args, keepAccount)
 	}
-	query += `)`
+	query := `SELECT p.id,p.name,p.scheme,p.host,p.port,p.enabled,COALESCE(b.shared,0)
+		FROM proxies p LEFT JOIN (` + bound + ` GROUP BY proxy_id) b ON b.proxy_id=p.id
+		WHERE COALESCE(b.exclusive,0)=0`
 	if !scope.Admin {
-		query += ` AND created_by_user_id=?`
+		query += ` AND p.created_by_user_id=?`
 		args = append(args, scope.UserID)
 	}
-	query += ` ORDER BY enabled DESC,name,host,rowid`
+	query += ` ORDER BY p.enabled DESC,p.name,p.host,p.rowid`
 	rows, err := a.DB.QueryContext(r.Context(), query, args...)
 	if err != nil {
 		writeError(w, r, storageError(err, "代理读取失败"))
@@ -34,12 +40,12 @@ func (a *App) lookupProxies(w http.ResponseWriter, r *http.Request) {
 	out := []any{}
 	for rows.Next() {
 		var id, name, scheme, host string
-		var port, enabled int
-		if err = rows.Scan(&id, &name, &scheme, &host, &port, &enabled); err != nil {
+		var port, enabled, shared int
+		if err = rows.Scan(&id, &name, &scheme, &host, &port, &enabled, &shared); err != nil {
 			writeError(w, r, storageError(err, "代理读取失败"))
 			return
 		}
-		out = append(out, map[string]any{"id": id, "name": name, "scheme": scheme, "host": host, "port": port, "enabled": enabled == 1})
+		out = append(out, map[string]any{"id": id, "name": name, "scheme": scheme, "host": host, "port": port, "enabled": enabled == 1, "copilot_shared_count": shared})
 	}
 	if err = rows.Err(); err != nil {
 		writeError(w, r, storageError(err, "代理读取失败"))

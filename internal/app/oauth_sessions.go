@@ -735,8 +735,8 @@ func (a *App) claudeOAuthExchange(w http.ResponseWriter, r *http.Request) {
 	for _, key := range oauthIdentityKeys(p) {
 		a.oauthCooldown.extend(key, time.Now(), oauthCooldownDefault)
 	}
-	if err := a.bindAccountProxy(p.accountID, p.proxyID); err != nil {
-		slog.Warn("oauth proxy binding write-back failed", "account", p.accountID, "err", err)
+	if !a.finishOAuthProxyBinding(w, r, p, id) {
+		return
 	}
 	a.auditFor(r, "account.oauth", "account", p.accountID, "session="+id+" ready")
 	a.writeOAuthResult(w, id, result)
@@ -916,34 +916,72 @@ func (a *App) noteOAuth429(r *http.Request, p oauthPending, id, stage string) {
 // one the exchange actually uses is written back by bindAccountProxy.
 // Returns false after writing a 409 response.
 func (a *App) enforceOAuthProxyBinding(w http.ResponseWriter, r *http.Request, p oauthPending) bool {
-	if p.accountID == "" {
-		return true
+	if p.accountID != "" {
+		var bound string
+		if err := a.DB.QueryRowContext(r.Context(), `SELECT COALESCE(proxy_id,'') FROM accounts WHERE id=?`, p.accountID).Scan(&bound); err != nil {
+			writeError(w, r, storageError(err, "账号代理绑定读取失败"))
+			return false
+		}
+		if bound != "" && bound != p.proxyID {
+			message := "该账号已绑定其他代理，请使用绑定代理授权或先显式重绑"
+			if p.proxyID == "" {
+				message = "该账号已绑定专用代理，请在授权时使用同一代理；如需更换请先在账号设置中重绑"
+			}
+			fail(w, http.StatusConflict, "PROXY_BINDING_CHANGED", message)
+			return false
+		}
 	}
-	var bound string
-	if err := a.DB.QueryRowContext(r.Context(), `SELECT COALESCE(proxy_id,'') FROM accounts WHERE id=?`, p.accountID).Scan(&bound); err != nil {
-		writeError(w, r, storageError(err, "账号代理绑定读取失败"))
+	if e := checkProxySharing(r.Context(), a.DB, p.proxyID, p.accountID, p.provider); e != nil {
+		writeError(w, r, e)
 		return false
 	}
-	if bound == "" || bound == p.proxyID {
-		return true
-	}
-	if p.proxyID == "" {
-		fail(w, http.StatusConflict, "PROXY_BINDING_CHANGED",
-			"该账号已绑定专用代理，请在授权时使用同一代理；如需更换请先在账号设置中重绑")
-		return false
-	}
-	fail(w, http.StatusConflict, "PROXY_BINDING_CHANGED",
-		"该账号已绑定其他代理，请使用绑定代理授权或先显式重绑")
-	return false
+	return true
 }
 
 // bindAccountProxy persists the egress an OAuth exchange actually used, so
 // worker submit and future re-authorizations stay on the same exit.
-func (a *App) bindAccountProxy(accountID, proxyID string) error {
+func (a *App) bindAccountProxy(accountID, proxyID string) *apiError {
 	if accountID == "" {
 		return nil
 	}
-	stamp := now()
-	_, err := a.DB.Exec(`UPDATE accounts SET proxy_id=?,updated_at=? WHERE id=?`, proxyID, stamp, accountID)
-	return err
+	ctx := context.Background()
+	unlock, err := a.lockProxyBindings(ctx, proxyID)
+	if err != nil {
+		return storageError(err, "代理绑定等待失败")
+	}
+	defer unlock()
+	tx, err := a.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return storageError(err, "账号代理绑定保存失败")
+	}
+	defer tx.Rollback()
+	var vendor string
+	var archived int
+	if err = tx.QueryRowContext(ctx, `SELECT vendor,archived FROM accounts WHERE id=?`, accountID).Scan(&vendor, &archived); err != nil {
+		return storageError(err, "账号代理绑定读取失败")
+	}
+	if archived == 0 {
+		if e := checkProxySharing(ctx, tx, proxyID, accountID, vendor); e != nil {
+			return e
+		}
+	}
+	if _, err = tx.ExecContext(ctx, `UPDATE accounts SET proxy_id=?,updated_at=? WHERE id=?`, proxyID, now(), accountID); err != nil {
+		return storageError(err, "账号代理绑定保存失败")
+	}
+	if err = tx.Commit(); err != nil {
+		return storageError(err, "账号代理绑定保存失败")
+	}
+	return nil
+}
+
+func (a *App) finishOAuthProxyBinding(w http.ResponseWriter, r *http.Request, p oauthPending, id string) bool {
+	if e := a.bindAccountProxy(p.accountID, p.proxyID); e != nil {
+		if e.Code() == errs.CodeProxyInUse {
+			a.dropOAuthPending(id)
+			writeError(w, r, e.WithDetail("oauth_session_expired", true))
+			return false
+		}
+		slog.Warn("oauth proxy binding write-back failed", "account", p.accountID, "err", e)
+	}
+	return true
 }

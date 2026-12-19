@@ -186,14 +186,22 @@ func (a *App) importCommit(w http.ResponseWriter, r *http.Request, id string) {
 		return
 	}
 	seenProxy := map[string]bool{}
+	var proxyIDs []string
 	for _, m := range items {
 		if proxyID := str(m, "proxy_id"); proxyID != "" && !seenProxy[proxyID] {
 			seenProxy[proxyID] = true
 			if !a.requireProxyBindable(w, r, proxyID) {
 				return
 			}
+			proxyIDs = append(proxyIDs, proxyID)
 		}
 	}
+	unlock, err := a.lockProxyBindings(r.Context(), proxyIDs...)
+	if err != nil {
+		writeError(w, r, storageError(err, "代理绑定等待失败"))
+		return
+	}
+	defer unlock()
 	tx, err := a.DB.BeginTx(r.Context(), nil)
 	if err != nil {
 		writeError(w, r, storageError(err, "导入失败"))
@@ -246,6 +254,10 @@ func (a *App) importCommit(w http.ResponseWriter, r *http.Request, id string) {
 			return
 		}
 		stamp := now()
+		if e := checkProxySharing(r.Context(), tx, str(m, "proxy_id"), accountID, "claude"); e != nil {
+			writeError(w, r, e)
+			return
+		}
 		if _, err = tx.Exec(`INSERT INTO accounts(id,account,plan,register_location,register_time,plan_start_time,plan_end_time,proxy_id,metadata_json,credentials_json,created_at,updated_at,created_by_user_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`, accountID, account, str(m, "plan"), str(m, "register_location"), str(m, "register_time"), str(m, "plan_start_time"), str(m, "plan_end_time"), str(m, "proxy_id"), string(metadataJSON), credentials, stamp, stamp, sessionUser(r).ID); err != nil {
 			dbError(w, r, err, "ACCOUNT_EXISTS", "账号已存在", "导入失败")
 			return

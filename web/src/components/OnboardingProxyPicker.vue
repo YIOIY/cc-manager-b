@@ -40,7 +40,12 @@
           v-for="p in proxies"
           :key="p.id"
           :value="p.id"
-          :label="`${p.name || p.host} · ${p.scheme.toUpperCase()} · ${p.host}:${p.port}`"
+          :label="
+            `${p.name || p.host} · ${p.scheme.toUpperCase()} · ${p.host}:${p.port}` +
+            (p.copilot_shared_count
+              ? ` · ${t('components.onboardingProxy.sharedSuffix', { n: p.copilot_shared_count })}`
+              : '')
+          "
           :disabled="!p.enabled"
         />
       </el-select>

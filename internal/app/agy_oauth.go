@@ -10,8 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"log/slog"
-
 	"cc-manager/internal/agyoauth"
 	"cc-manager/internal/claudeoauth"
 	"cc-manager/internal/errs"
@@ -421,8 +419,8 @@ func (a *App) agyOAuthExchange(w http.ResponseWriter, r *http.Request) {
 	for _, key := range oauthIdentityKeys(p) {
 		a.oauthCooldown.extend(key, time.Now(), oauthCooldownDefault)
 	}
-	if err := a.bindAccountProxy(p.accountID, p.proxyID); err != nil {
-		slog.Warn("agy oauth proxy binding write-back failed", "account", p.accountID, "err", err)
+	if !a.finishOAuthProxyBinding(w, r, p, id) {
+		return
 	}
 	a.auditFor(r, "account.agy_oauth", "account", p.accountID, "session="+id+" ready")
 	a.writeAgyOAuthSummary(w, id, result)

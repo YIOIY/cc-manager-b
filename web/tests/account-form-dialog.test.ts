@@ -378,7 +378,7 @@ test('changing proxy and authorizing again preserves a manually selected Team Pr
   expect(payload.proxy_id).toBe('px2')
 })
 
-test('after a submission the wizard can start the next account with the platform and proxy kept', async () => {
+test('after a Claude submission the wizard keeps the platform and requires a different proxy for the next account', async () => {
   const w = setup()
   await authorize(w)
   await next(w)
@@ -393,11 +393,14 @@ test('after a submission the wizard can start the next account with the platform
   expect(w.find('[data-submitted]').exists()).toBe(false)
   expect(w.find('[data-review]').exists()).toBe(false)
   expect(w.get('.fake-oauth').text()).toContain('登录 Claude')
-  expect(w.get('.fake-oauth').attributes('disabled')).toBeUndefined() // proxy px still selected
-  expect((w.get('#field-proxy select').element as HTMLSelectElement).value).toBe('px')
+  expect(w.get('.fake-oauth').attributes('disabled')).toBeDefined()
+  expect((w.get('#field-proxy select').element as HTMLSelectElement).value).toBe('')
+  expect(w.find('#field-proxy option[value="px"]').exists()).toBe(false)
   expect(w.emitted('update:modelValue')).toBeUndefined()
   // The next submission is a fresh request, not a replay of the first.
-  await authorize(w)
+  await w.get('#field-proxy select').setValue('px2')
+  await w.get('.fake-oauth').trigger('click')
+  await flushPromises()
   await next(w)
   await fill(w)
   await next(w)

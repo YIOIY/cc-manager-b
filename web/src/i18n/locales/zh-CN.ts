@@ -1482,6 +1482,7 @@ export default {
       createNew: '填写新代理',
       selectPlaceholder: '选择本次授权与上号使用的代理',
       selectAria: '选择已有代理',
+      sharedSuffix: '已有 {n} 个 Copilot 账号',
       hintAvailable: '仅列出尚未绑定账号的代理；已保存的认证信息会自动使用。',
       hintEmpty: '暂无可用代理（已绑定的不会出现），可在此添加新代理或由管理员配置。',
       host: 'IP 地址',

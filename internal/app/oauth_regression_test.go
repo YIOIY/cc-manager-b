@@ -128,8 +128,14 @@ func TestOAuthSuccessDoesNotThrottleNextNewAccountOfSameOperator(t *testing.T) {
 	if res = c.do("POST", "/api/v1/accounts/onboard", string(payload)); res.StatusCode != http.StatusAccepted {
 		t.Fatalf("onboard with proof: %d %s", res.StatusCode, readBody(res))
 	}
-	// 继续添加下一个: same operator, same proxy, a different new account.
-	second := startSession(t, c, `{"proxy_id":"review-proxy"}`)
+	// 继续添加下一个: the previous Claude exit is occupied, but the same
+	// operator can immediately authorize a different account on a free exit.
+	occupied := startSession(t, c, `{"proxy_id":"review-proxy"}`)
+	if occupied.status != http.StatusConflict || occupied.data["code"] != "PROXY_IN_USE" {
+		t.Fatalf("occupied Claude proxy accepted: %d %v", occupied.status, occupied.data)
+	}
+	nextProxy := createOwnedProxy(t, c, "next-exit")
+	second := startSession(t, c, `{"proxy_id":"`+nextProxy+`"}`)
 	if second.status != http.StatusCreated {
 		t.Fatalf("next new account throttled after a successful onboard: %d %v", second.status, second.data)
 	}

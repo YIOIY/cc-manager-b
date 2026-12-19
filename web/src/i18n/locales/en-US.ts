@@ -1486,6 +1486,7 @@ export default {
       createNew: 'Enter new proxy',
       selectPlaceholder: 'Proxy for authorization and onboard',
       selectAria: 'Select existing proxy',
+      sharedSuffix: '{n} Copilot account(s) on it',
       hintAvailable: 'Only unbound proxies; saved auth is reused automatically.',
       hintEmpty: 'No free proxies—add one here or ask an admin.',
       host: 'IP address',

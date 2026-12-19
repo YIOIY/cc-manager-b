@@ -117,7 +117,15 @@ afterEach(() => {
 })
 
 function mountDialog(
-  proxies: Array<{ id: string; name: string; scheme: string; host: string; port: number; enabled: boolean }> = [],
+  proxies: Array<{
+    id: string
+    name: string
+    scheme: string
+    host: string
+    port: number
+    enabled: boolean
+    copilot_shared_count?: number
+  }> = [],
 ) {
   const wrapper = mount(AccountFormDialog, {
     props: {
@@ -131,6 +139,44 @@ function mountDialog(
   wrappers.push(wrapper)
   return wrapper
 }
+
+test('proxies already shared by Copilot accounts are offered to Copilot only', async () => {
+  const wrapper = mountDialog([
+    { id: 'free', name: 'Free', scheme: 'http', host: 'free.example', port: 80, enabled: true },
+    {
+      id: 'shared',
+      name: 'Shared',
+      scheme: 'http',
+      host: 'shared.example',
+      port: 80,
+      enabled: true,
+      copilot_shared_count: 2,
+    },
+  ])
+  await flushPromises()
+  const options = () => wrapper.findAll('[data-proxy-picker] option').map((o) => o.attributes('value'))
+
+  expect(options()).toEqual(['', 'free'])
+  await wrapper.find('[data-vendor-radio="agy"]').trigger('click')
+  await flushPromises()
+  expect(options()).toEqual(['', 'free'])
+  await wrapper.find('[data-vendor-radio="copilot"]').trigger('click')
+  await flushPromises()
+  expect(options()).toEqual(['', 'free', 'shared'])
+  await wrapper.get('[data-proxy-picker]').setValue('shared')
+  await wrapper.find('[data-vendor-radio="agy"]').trigger('click')
+  await flushPromises()
+  expect(options()).toEqual(['', 'free'])
+  expect((wrapper.get('[data-proxy-picker]').element as HTMLSelectElement).value).toBe('')
+  expect(wrapper.get('[data-agy-start]').attributes('disabled')).toBeDefined()
+  await wrapper.find('[data-vendor-radio="copilot"]').trigger('click')
+  await flushPromises()
+  await wrapper.get('[data-proxy-picker]').setValue('shared')
+  await wrapper.find('[data-vendor-radio="claude"]').trigger('click')
+  await flushPromises()
+  expect(options()).toEqual(['', 'free'])
+  expect((wrapper.get('[data-proxy-picker]').element as HTMLSelectElement).value).toBe('')
+})
 
 test('selecting AGY shows guide entry button and opens AgyGuideDialog with RT/CLI examples and error table', async () => {
   const wrapper = mountDialog()

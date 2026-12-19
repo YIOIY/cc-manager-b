@@ -399,10 +399,9 @@ async function loadOwnerChoices() {
 async function loadLookups(keepAccountId?: string) {
   if (listKey.value !== 'accounts') return
   // Lookups only need accounts.view, so this page never depends on the proxies / connections modules.
-  // Bound proxies are omitted; pass keepAccountId so edit/reauth still sees the current binding.
-  const proxyPath = keepAccountId
-    ? '/lookups/proxies?account_id=' + encodeURIComponent(keepAccountId)
-    : '/lookups/proxies'
+  // Background refreshes must also exclude the account being edited from occupancy counts.
+  const accountId = keepAccountId ?? (accountFormOpen.value ? editingAccount.value?.id : '')
+  const proxyPath = accountId ? '/lookups/proxies?account_id=' + encodeURIComponent(accountId) : '/lookups/proxies'
   const [p, c] = await Promise.all([
     api<ProxyOption[]>(proxyPath),
     api<ConnectionOption[]>('/lookups/platform-connections'),

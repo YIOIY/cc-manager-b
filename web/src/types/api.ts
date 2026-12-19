@@ -445,7 +445,7 @@ export interface ProxyCheck {
   message: string
 }
 
-/** Picker option from GET /lookups/proxies: unused proxies only (optional account_id keeps current binding); identity only, no checks or auth. */
+/** Picker option from GET /lookups/proxies: unused proxies plus Copilot-only shared ones (optional account_id keeps current binding); identity only, no checks or auth. */
 export interface ProxyOption {
   id: string
   name: string
@@ -453,6 +453,8 @@ export interface ProxyOption {
   host: string
   port: number
   enabled: boolean
+  /** Non-archived Copilot accounts already on this proxy; only Copilot may pick it when > 0. */
+  copilot_shared_count?: number
 }
 
 export interface Proxy extends ProxyOption {

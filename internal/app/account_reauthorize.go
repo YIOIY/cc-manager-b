@@ -128,6 +128,16 @@ func (a *App) accountReauthorize(w http.ResponseWriter, r *http.Request) {
 	if !a.requireProxyBindable(w, r, proxyID) {
 		return
 	}
+	unlockProxy, err := a.lockProxyBindings(ctx, proxyID)
+	if err != nil {
+		writeError(w, r, storageError(err, "代理绑定等待失败"))
+		return
+	}
+	defer unlockProxy()
+	if e := checkProxySharing(ctx, a.DB, proxyID, id, vendor); e != nil {
+		writeError(w, r, e)
+		return
+	}
 
 	// Load sealed credentials only after the lock so a concurrent reauthorize
 	// that stored a fresher token cannot be overwritten by a stale reuse.

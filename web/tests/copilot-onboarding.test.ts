@@ -320,6 +320,20 @@ test('Copilot one-click Device Flow starts, polls until ready, and submits vendo
   expect(submitted.tags).toBeUndefined()
   expect(submitted.payment_method).toBeUndefined()
   expect(submitted.auth_json).toBeUndefined()
+
+  // Continue adding without waiting for the parent's lookup refresh.
+  await wrapper.get('[data-add-another]').trigger('click')
+  await flushPromises()
+  expect(wrapper.find('[data-copilot-start]').exists()).toBe(true)
+  expect((wrapper.get('[data-proxy-picker]').element as HTMLSelectElement).value).toBe('px-1')
+  await wrapper.setProps({ proxies: [{ ...defaultProxies[0]!, copilot_shared_count: 1 }] })
+  await wrapper.find('[data-vendor-radio="claude"]').trigger('click')
+  await flushPromises()
+  expect(wrapper.find('[data-proxy-picker] option[value="px-1"]').exists()).toBe(false)
+  // Once the server has confirmed the binding, later lookup changes win.
+  await wrapper.setProps({ proxies: defaultProxies })
+  await flushPromises()
+  expect(wrapper.find('[data-proxy-picker] option[value="px-1"]').exists()).toBe(true)
 })
 
 test('Switching from AGY (with an AGY plan) to Copilot clears AGY plans and never mixes them into Copilot dropdown', async () => {

@@ -574,7 +574,11 @@ func TestAdminAssignAccountAndProxy(t *testing.T) {
 
 	proxyShare := createOwnedProxy(t, opsA, "share-p")
 	accShare1 := createOwnedAccount(t, opsA, "share1@example.test", proxyShare)
-	accShare2 := createOwnedAccount(t, opsA, "share2@example.test", proxyShare)
+	// Simulate a legacy shared binding created before the exclusivity check.
+	accShare2 := createOwnedAccount(t, opsA, "share2@example.test", "")
+	if _, err := a.DB.Exec(`UPDATE accounts SET proxy_id=? WHERE id=?`, proxyShare, accShare2); err != nil {
+		t.Fatal(err)
+	}
 	authJSON, _ := json.Marshal(map[string]any{
 		"access_token": "a", "refresh_token": "r", "last_refresh": "2026-09-20T00:17:44-07:00",
 		"email": "share1@example.test", "account_uuid": "u", "organization_uuid": "o",
@@ -617,8 +621,8 @@ func TestAdminAssignAccountAndProxy(t *testing.T) {
 	// Archived co-binder still blocks exclusive transfer.
 	proxyArch := createOwnedProxy(t, opsA, "arch-p")
 	accLive := createOwnedAccount(t, opsA, "live@example.test", proxyArch)
-	accArch := createOwnedAccount(t, opsA, "arch@example.test", proxyArch)
-	if _, err := a.DB.Exec(`UPDATE accounts SET archived=1 WHERE id=?`, accArch); err != nil {
+	accArch := createOwnedAccount(t, opsA, "arch@example.test", "")
+	if _, err := a.DB.Exec(`UPDATE accounts SET archived=1,proxy_id=? WHERE id=?`, proxyArch, accArch); err != nil {
 		t.Fatal(err)
 	}
 	var assignArch struct {

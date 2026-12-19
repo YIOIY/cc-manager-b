@@ -38,6 +38,7 @@ type App struct {
 	oauthProbeCache   oauthProbeCache
 	oauthExitGate     exitGatePointer
 	accountLocks      accountLocks
+	proxyBindingLocks accountLocks
 	billMutex         sync.Mutex
 	billFactory       func(string, string) (billSupplier, error)
 	billInterval      time.Duration
@@ -800,7 +801,8 @@ func (a *App) createAccount(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusServiceUnavailable, "ENCRYPTION_KEY_REQUIRED", "未配置凭证加密密钥")
 		return
 	}
-	if proxyID := str(in, "proxy_id"); proxyID != "" {
+	proxyID := str(in, "proxy_id")
+	if proxyID != "" {
 		if _, err := a.resolveProxyURL(proxyID, ""); err != nil {
 			fail(w, http.StatusUnprocessableEntity, "PROXY_INVALID", err.Error())
 			return
@@ -819,12 +821,22 @@ func (a *App) createAccount(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	unlock, err := a.lockProxyBindings(r.Context(), proxyID)
+	if err != nil {
+		writeError(w, r, storageError(err, "代理绑定等待失败"))
+		return
+	}
+	defer unlock()
 	tx, err := a.DB.BeginTx(r.Context(), nil)
 	if err != nil {
 		writeError(w, r, storageError(err, "账号保存失败"))
 		return
 	}
 	defer tx.Rollback()
+	if e := checkProxySharing(r.Context(), tx, proxyID, id, "claude"); e != nil {
+		writeError(w, r, e)
+		return
+	}
 	if _, err = tx.Exec(`INSERT INTO accounts(id,account,plan,register_location,register_time,plan_start_time,plan_end_time,proxy_id,metadata_json,credentials_json,created_at,updated_at,created_by_user_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`, id, account, plan, str(in, "register_location"), str(in, "register_time"), str(in, "plan_start_time"), str(in, "plan_end_time"), str(in, "proxy_id"), string(metadataJSON), `{}`, t, t, sessionUser(r).ID); err != nil {
 		dbError(w, r, err, "ACCOUNT_EXISTS", "账号已存在", "账号保存失败")
 		return
@@ -916,8 +928,10 @@ func (a *App) accountPatch(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, err)
 		return
 	}
-	if raw, ok := in["proxy_id"]; ok {
-		if proxyID, _ := raw.(string); !a.requireProxyBindable(w, r, strings.TrimSpace(proxyID)) {
+	proxyID := str(in, "proxy_id")
+	_, proxyProvided := in["proxy_id"]
+	if proxyProvided {
+		if !a.requireProxyBindable(w, r, proxyID) {
 			return
 		}
 	}
@@ -926,6 +940,12 @@ func (a *App) accountPatch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	expected := expectedVersion(in)
+	unlock, err := a.lockProxyBindings(r.Context(), proxyID)
+	if err != nil {
+		writeError(w, r, storageError(err, "代理绑定等待失败"))
+		return
+	}
+	defer unlock()
 	tx, err := a.DB.BeginTx(r.Context(), nil)
 	if err != nil {
 		writeError(w, r, storageError(err, "账号更新失败"))
@@ -934,9 +954,10 @@ func (a *App) accountPatch(w http.ResponseWriter, r *http.Request) {
 	defer tx.Rollback()
 	var current struct {
 		registered, start, end string
-		version                int
+		vendor                 string
+		version, archived      int
 	}
-	if err = tx.QueryRow(`SELECT register_time,plan_start_time,plan_end_time,version FROM accounts WHERE id=?`, id).Scan(&current.registered, &current.start, &current.end, &current.version); err != nil {
+	if err = tx.QueryRow(`SELECT register_time,plan_start_time,plan_end_time,version,vendor,archived FROM accounts WHERE id=?`, id).Scan(&current.registered, &current.start, &current.end, &current.version, &current.vendor, &current.archived); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			fail(w, http.StatusNotFound, "NOT_FOUND", "账号不存在")
 			return
@@ -947,6 +968,12 @@ func (a *App) accountPatch(w http.ResponseWriter, r *http.Request) {
 	if expected != 0 && expected != current.version {
 		fail(w, http.StatusConflict, "VERSION_CONFLICT", "账号资料已更新，请刷新后重试")
 		return
+	}
+	if proxyProvided && current.archived == 0 {
+		if e := checkProxySharing(r.Context(), tx, proxyID, id, current.vendor); e != nil {
+			writeError(w, r, e)
+			return
+		}
 	}
 	merged := map[string]string{"register_time": current.registered, "plan_start_time": current.start, "plan_end_time": current.end}
 	for i, set := range sets {
@@ -979,13 +1006,48 @@ func (a *App) accountArchive(archived bool) http.HandlerFunc {
 		if !a.requireMutable(w, r, "accounts", id, "账号不存在") {
 			return
 		}
-		res, err := a.DB.ExecContext(r.Context(), `UPDATE accounts SET archived=?,version=version+1,updated_at=? WHERE id=?`, boolInt(archived), now(), id)
+		ctx := r.Context()
+		if !archived {
+			var proxyID string
+			if err := a.DB.QueryRowContext(ctx, `SELECT proxy_id FROM accounts WHERE id=?`, id).Scan(&proxyID); err != nil {
+				writeError(w, r, storageError(err, "账号代理读取失败"))
+				return
+			}
+			unlock, err := a.lockProxyBindings(ctx, proxyID)
+			if err != nil {
+				writeError(w, r, storageError(err, "代理绑定等待失败"))
+				return
+			}
+			defer unlock()
+		}
+		tx, err := a.DB.BeginTx(ctx, nil)
+		if err != nil {
+			writeError(w, r, storageError(err, "账号状态更新失败"))
+			return
+		}
+		defer tx.Rollback()
+		if !archived {
+			var proxyID, vendor string
+			if err = tx.QueryRowContext(ctx, `SELECT proxy_id,vendor FROM accounts WHERE id=?`, id).Scan(&proxyID, &vendor); err != nil {
+				writeError(w, r, storageError(err, "账号代理读取失败"))
+				return
+			}
+			if e := checkProxySharing(ctx, tx, proxyID, id, vendor); e != nil {
+				writeError(w, r, e)
+				return
+			}
+		}
+		res, err := tx.ExecContext(ctx, `UPDATE accounts SET archived=?,version=version+1,updated_at=? WHERE id=?`, boolInt(archived), now(), id)
 		if err != nil {
 			writeError(w, r, storageError(err, "账号状态更新失败"))
 			return
 		}
 		if n, _ := res.RowsAffected(); n == 0 {
 			fail(w, http.StatusNotFound, "NOT_FOUND", "账号不存在")
+			return
+		}
+		if err = tx.Commit(); err != nil {
+			writeError(w, r, storageError(err, "账号状态更新失败"))
 			return
 		}
 		action := "account.restore"

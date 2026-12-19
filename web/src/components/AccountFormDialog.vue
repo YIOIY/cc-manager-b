@@ -247,7 +247,7 @@
             v-if="modelValue && edit.vendor === 'agy'"
             :id="fieldAnchors.credentials"
             :key="'agy-' + oauthGeneration"
-            :proxy-id="edit.proxy_id"
+            :proxy-id="poolProxyReady ? edit.proxy_id : undefined"
             :account-id="edit.id"
             :email="edit.account"
             :initial-mode="agyMode"
@@ -266,7 +266,7 @@
             v-else-if="modelValue && edit.vendor === 'copilot'"
             :id="fieldAnchors.credentials"
             :key="'copilot-' + oauthGeneration"
-            :proxy-id="edit.proxy_id"
+            :proxy-id="poolProxyReady ? edit.proxy_id : undefined"
             :account-id="edit.id"
             :account="edit.account"
             :initial-mode="copilotMode"
@@ -893,6 +893,7 @@ const {
   connected,
   connectionReady,
   proxyRequired,
+  poolProxyReady,
   proxyReady,
   locationNeedsCustomProxy,
   canReuseCredentialFields,

@@ -188,6 +188,7 @@ const proxyErrorCodes = new Set([
   'OAUTH_PROXY_CHANGED',
   'PROXY_BINDING_CHANGED',
   'PROXY_INVALID',
+  'PROXY_IN_USE',
 ])
 function isProxyProblem(e: unknown) {
   if (!(e instanceof ApiError)) return false

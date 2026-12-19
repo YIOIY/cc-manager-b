@@ -51,8 +51,8 @@ func TestSystemSettingsGetPutAndOnboardGates(t *testing.T) {
 	ops := newTestClient(t, a)
 	ops.loginAs("ops-limit", "operator-password")
 
-	proxy := createOwnedProxy(t, ops, "limit-proxy")
 	for i := 0; i < 2; i++ {
+		proxy := createOwnedProxy(t, ops, "limit-proxy-"+strconv.Itoa(i))
 		acc := createOwnedAccount(t, ops, "limit"+strconv.Itoa(i)+"@example.test", proxy)
 		if _, err := a.DB.Exec(`INSERT INTO jobs(id,kind,state,account_id,created_at,updated_at) VALUES(?,?,?,?,?,?)`,
 			"job-limit-"+strconv.Itoa(i), "account.submit", "succeeded", acc, now(), now()); err != nil {

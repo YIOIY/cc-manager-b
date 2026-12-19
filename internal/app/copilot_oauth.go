@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -310,8 +309,8 @@ func (a *App) copilotOAuthPoll(w http.ResponseWriter, r *http.Request) {
 	a.oauth.items[id] = cur
 	a.oauth.mu.Unlock()
 
-	if err := a.bindAccountProxy(p.accountID, p.proxyID); err != nil {
-		slog.Warn("copilot oauth proxy binding write-back failed", "account", p.accountID, "err", err)
+	if !a.finishOAuthProxyBinding(w, r, p, id) {
+		return
 	}
 	a.auditFor(r, "account.copilot_oauth", "account", p.accountID, "session="+id+" ready")
 	a.writeCopilotOAuthSummary(w, id, result)

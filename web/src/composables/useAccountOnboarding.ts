@@ -136,10 +136,36 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
   /** The accepted first-time submission while the success page is shown. */
   const submitted = ref<OnboardResult | null>(null)
   const addedProxies = ref<ProxyOption[]>([])
-  const availableProxies = computed(() => [
-    ...props.proxies,
-    ...addedProxies.value.filter((p) => !props.proxies.some((item) => item.id === p.id)),
-  ])
+  // A successful submit occupies its proxy immediately, even before the
+  // parent finishes refreshing the lookup list.
+  const submittedProxyUses = ref<Record<string, { exclusive: boolean; shared: number }>>({})
+  const proxyOptions = computed(() =>
+    [...props.proxies, ...addedProxies.value.filter((p) => !props.proxies.some((item) => item.id === p.id))]
+      .filter((p) => !submittedProxyUses.value[p.id]?.exclusive)
+      .map((p) => ({
+        ...p,
+        copilot_shared_count: Math.max(p.copilot_shared_count || 0, submittedProxyUses.value[p.id]?.shared || 0),
+      })),
+  )
+  function proxiesForVendor(vendor: string | undefined) {
+    return proxyOptions.value.filter((p) => vendor === 'copilot' || !p.copilot_shared_count)
+  }
+  const availableProxies = computed(() => proxiesForVendor(edit.value.vendor))
+  watch(
+    () => props.proxies,
+    (proxies) => {
+      // Once the server has listed a newly created proxy, only its current
+      // lookup entry determines availability.
+      addedProxies.value = addedProxies.value.filter((p) => !proxies.some((item) => item.id === p.id))
+      for (const [id, use] of Object.entries(submittedProxyUses.value)) {
+        const current = proxies.find((p) => p.id === id)
+        if (!current || (!use.exclusive && (current.copilot_shared_count || 0) >= use.shared)) {
+          delete submittedProxyUses.value[id]
+          addedProxies.value = addedProxies.value.filter((p) => p.id !== id)
+        }
+      }
+    },
+  )
   const savedCredentials = computed(() => keepsSavedCredential(edit.value))
   const connected = computed(() => {
     if (edit.value.vendor === 'agy') {
@@ -394,13 +420,13 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
     }
   }
   // The proxy used last time, as long as it is still in the pool and enabled.
-  function defaultProxy() {
+  function defaultProxy(vendor: string) {
     const last = remembered(LAST_PROXY_KEY)
-    return props.proxies.some((p) => p.id === last && p.enabled) ? last : ''
+    return proxiesForVendor(vendor).some((p) => p.id === last && p.enabled) ? last : ''
   }
-  function blank(): AccountForm {
+  function blank(vendor: AccountForm['vendor'] = 'claude'): AccountForm {
     return {
-      vendor: 'claude',
+      vendor,
       plan: '',
       register_location: 'US',
       register_time: '',
@@ -410,7 +436,7 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
       credential_type: 'claude',
       verification_status: 'not_required',
       platform_connection_id: defaultConnection(),
-      proxy_id: defaultProxy(),
+      proxy_id: defaultProxy(vendor || 'claude'),
     }
   }
   function clearCredential(target: AccountForm) {
@@ -1047,6 +1073,7 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
       }
       const payload = buildOnboardPayload(edit.value)
       const serialized = JSON.stringify(payload)
+      const sharedBeforeSubmit = proxyOptions.value.find((p) => p.id === edit.value.proxy_id)?.copilot_shared_count || 0
       const result = await api<OnboardResult>(
         edit.value.id ? '/accounts/' + edit.value.id + '/onboard' : '/accounts/onboard',
         { method: 'POST', headers: { 'Idempotency-Key': idempotencyKey }, body: serialized },
@@ -1062,7 +1089,14 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
         return
       }
       // First-time onboarding usually comes in batches: stay open, keep the
-      // platform and proxy, and offer the next account.
+      // platform and offer the next account. Only Copilot can reuse the exit.
+      const proxyID = edit.value.proxy_id
+      if (proxyID) {
+        submittedProxyUses.value[proxyID] = {
+          exclusive: edit.value.vendor !== 'copilot',
+          shared: edit.value.vendor === 'copilot' ? sharedBeforeSubmit + 1 : 0,
+        }
+      }
       submitted.value = result.data
       authorizationStarted.value = false
       proxyDirty.value = false
@@ -1208,8 +1242,9 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
     if (result) emit('saved', result)
   }
   function addAnother() {
-    const { proxy_id, platform_connection_id } = edit.value
-    edit.value = { ...blank(), proxy_id, platform_connection_id }
+    const { proxy_id, platform_connection_id, vendor } = edit.value
+    const keepProxy = proxiesForVendor(vendor).some((p) => p.id === proxy_id && p.enabled)
+    edit.value = { ...blank(vendor), proxy_id: keepProxy ? proxy_id : '', platform_connection_id }
     submitted.value = null
     source.value = ''
     oauthIdentity.value = null
@@ -1310,6 +1345,7 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
       pushBlocked.value = false
       submitted.value = null
       addedProxies.value = []
+      submittedProxyUses.value = {}
       retainedDevices = null
       resetNotices()
       catalogPlans.value = []
@@ -1376,6 +1412,7 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
     () => edit.value.vendor,
     (vendor, previous) => {
       if (!previous || vendor === previous || edit.value.id) return
+      if (edit.value.proxy_id && !poolProxyReady.value) edit.value.proxy_id = ''
       agyMode.value = 'oauth'
       copilotMode.value = 'oauth'
       claudeMode.value = 'oauth'

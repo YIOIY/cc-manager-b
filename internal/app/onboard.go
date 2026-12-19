@@ -2,6 +2,7 @@ package app
 
 import (
 	"cc-manager/internal/errs"
+	"context"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
@@ -295,6 +296,11 @@ func (a *App) persistOnboard(r *http.Request, req *onboardInput) (resp map[strin
 	}
 	payloadHash := fmt.Sprintf("%x", sha256.Sum256(append([]byte(req.existingID+":"), req.original...)))
 	key := strings.TrimSpace(r.Header.Get("Idempotency-Key"))
+	unlock, err := a.lockProxyBindings(r.Context(), req.proxyID)
+	if err != nil {
+		return nil, false, storageError(err, "代理绑定等待失败")
+	}
+	defer unlock()
 	tx, err := a.DB.BeginTx(r.Context(), nil)
 	if err != nil {
 		return nil, false, dbStep(err, "账号保存失败")
@@ -305,7 +311,7 @@ func (a *App) persistOnboard(r *http.Request, req *onboardInput) (resp map[strin
 			return resp, true, e
 		}
 	}
-	version, err := a.writeOnboardAccount(tx, req, accountID, stamp, sealedAuth, sessionUser(r).ID)
+	version, err := a.writeOnboardAccount(r.Context(), tx, req, accountID, stamp, sealedAuth, sessionUser(r).ID)
 	if err != nil {
 		return nil, false, err
 	}
@@ -345,7 +351,7 @@ func replayOnboard(tx *sql.Tx, key, payloadHash string) (map[string]any, bool, e
 
 // writeOnboardAccount inserts a new account or bumps an existing one after
 // the delivery, archive and version guards; it returns the new version.
-func (a *App) writeOnboardAccount(tx *sql.Tx, req *onboardInput, accountID, stamp, sealedAuth, createdByUserID string) (int, error) {
+func (a *App) writeOnboardAccount(ctx context.Context, tx *sql.Tx, req *onboardInput, accountID, stamp, sealedAuth, createdByUserID string) (int, error) {
 	in := req.in
 	metadataJSON, _ := json.Marshal(pickMetadata(in))
 	vendor := vendorOf(in)
@@ -354,6 +360,9 @@ func (a *App) writeOnboardAccount(tx *sql.Tx, req *onboardInput, accountID, stam
 		_ = tx.QueryRow(`SELECT 1 FROM accounts WHERE vendor=? AND account=?`, vendor, req.account).Scan(&exists)
 		if exists == 1 {
 			return 0, apiFail(409, "ACCOUNT_EXISTS", "账号已存在，请在账号详情查看上号状态")
+		}
+		if e := checkProxySharing(ctx, tx, req.proxyID, accountID, vendor); e != nil {
+			return 0, e
 		}
 		if _, err := tx.Exec(`INSERT INTO accounts(id,account,vendor,plan,register_location,register_time,plan_start_time,plan_end_time,proxy_id,metadata_json,credentials_json,created_at,updated_at,created_by_user_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, accountID, req.account, vendor, req.plan, str(in, "register_location"), str(in, "register_time"), str(in, "plan_start_time"), str(in, "plan_end_time"), req.proxyID, string(metadataJSON), sealedAuth, stamp, stamp, createdByUserID); err != nil {
 			return 0, dbStepConflict(err, "ACCOUNT_EXISTS", "账号已存在，请在账号详情查看上号状态", "账号保存失败")
@@ -367,11 +376,14 @@ func (a *App) writeOnboardAccount(tx *sql.Tx, req *onboardInput, accountID, stam
 	}
 	var archived, current int
 	var existingMetadata string
-	if tx.QueryRow(`SELECT archived,version,COALESCE(metadata_json,'{}') FROM accounts WHERE id=?`, req.existingID).Scan(&archived, &current, &existingMetadata) != nil || archived != 0 {
+	if tx.QueryRow(`SELECT archived,version,COALESCE(metadata_json,'{}'),vendor FROM accounts WHERE id=?`, req.existingID).Scan(&archived, &current, &existingMetadata, &vendor) != nil || archived != 0 {
 		return 0, apiFail(409, "ARCHIVED", "账号不存在或已归档")
 	}
 	if current != req.existingVersion {
 		return 0, apiFail(409, "VERSION_CONFLICT", "账号资料已更新，请刷新后重试")
+	}
+	if e := checkProxySharing(ctx, tx, req.proxyID, accountID, vendor); e != nil {
+		return 0, e
 	}
 	version := current + 1
 	// The form only owns the supplier's optional fields. Everything else in

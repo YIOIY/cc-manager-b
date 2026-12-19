@@ -278,7 +278,7 @@ function retryWait(e: unknown) {
   }
 }
 function isProxyProblem(e: unknown) {
-  return e instanceof ApiError && (e.code === 'OAUTH_PROXY_UNREACHABLE' || e.code === 'OAUTH_PROXY_INVALID')
+  return e instanceof ApiError && ['OAUTH_PROXY_UNREACHABLE', 'OAUTH_PROXY_INVALID', 'PROXY_IN_USE'].includes(e.code)
 }
 async function cancel(id?: string) {
   if (id) await api('/agy-oauth/sessions/' + id, { method: 'DELETE' }).catch(() => {})
