@@ -463,7 +463,10 @@ const profileRows = computed<DetailRow[]>(() => {
       p?.warranty_period || (a.warranty_period ? String(a.warranty_period) : ''),
     ),
     row(t('components.accountDelivery.fields.tags'), formatTags(p?.tags?.length ? p.tags : a.tags)),
-    row(t('components.accountDelivery.fields.platform_alias'), a.platform_alias),
+    row(
+      t('components.accountDelivery.fields.platform_alias'),
+      shortPlatformAlias(a.platform_alias) || a.platform_alias,
+    ),
     row(t('components.accountDelivery.fields.proxy_host'), a.proxy_host),
     row(
       t('components.accountDelivery.fields.credentials'),

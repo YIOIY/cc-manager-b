@@ -324,7 +324,7 @@ const linked = {
   version: 2,
   archived: false,
   platform_account_id: '30566',
-  platform_alias: 'claude-20261120003',
+  platform_alias: 'claude-益充汇-20261120003',
   platform_status: 'ban',
   platform_observed_at: '2026-11-21T10:14:00Z',
   proxy_host: '203.0.113.9',
@@ -458,8 +458,10 @@ test('a linked account detail shows the full reason, the whole profile and a usa
     '203.0.113.9',
     '测试备注',
     '已保存',
+    'claude-20261120003',
   ])
     expect(profile, expected).toContain(expected)
+  expect(w.text()).not.toContain('益充汇')
   // The plan end differs from the local record: flagged, with the local value on hover.
   expect(w.get('[data-profile] .profile-diff').attributes('title')).toContain('2026-12-31')
   expect(fetchMock.mock.calls.some(([u]) => String(u).includes('/accounts/acc-9/platform-usage-history?days=7'))).toBe(
