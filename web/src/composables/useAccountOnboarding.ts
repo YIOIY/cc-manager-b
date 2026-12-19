@@ -171,6 +171,8 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
       if (copilotMode.value === 'oauth' && !edit.value.copilot_auth_json && !savedCredentials.value) return true
       return locationNeedsCustomProxy.value
     }
+    // Claude one-click authorization runs through the chosen exit in every region, US included.
+    if (claudeMode.value === 'oauth' && !savedCredentials.value) return true
     return locationNeedsCustomProxy.value
   })
   const canReuseCredentialFields = computed(() => linkedReauth.value && !!edit.value.credentials_configured)
@@ -190,8 +192,8 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
     ) {
       return true
     }
-    // US: custom proxy optional; platform auto-assigns when empty.
-    return !locationNeedsCustomProxy.value && !edit.value.proxy_id
+    // Manual auth.json in the US: custom proxy optional; platform auto-assigns when empty.
+    return !proxyRequired.value && !edit.value.proxy_id
   })
   const selectedConnectionName = computed(
     () =>

@@ -224,6 +224,17 @@ test('a Claude JSON file still being read does not overwrite a newer paste impor
   expect(w.get('[data-claude-manual-done]').text()).toContain('fixture@example.com')
 })
 
+test('manual auth.json keeps the proxy optional for US accounts', async () => {
+  const w = setup()
+  await manualTab(w)
+  expect(w.find('[data-oauth-blocker]').exists()).toBe(false)
+  await w.get('[data-import-input]').setValue(JSON.stringify(fixture.auth_json))
+  await w.get('[data-import]').trigger('click')
+  await flushPromises()
+  await next(w)
+  expect(w.find('.wizard-facts').exists()).toBe(true)
+})
+
 test('Claude manual import can be cleared, and switching tabs drops the other tab credentials', async () => {
   const w = setup()
   await authorize(w)
@@ -255,8 +266,9 @@ test('starts with connection and region before proxy, and does not expose busine
   await flushPromises()
   expect(w.find('#field-password').exists()).toBe(false)
   expect(w.find('#field-register-location').exists()).toBe(true)
-  // US default: custom proxy optional, login can proceed without one.
-  expect(w.get('.fake-oauth').attributes('disabled')).toBeUndefined()
+  // One-click authorization needs a proxy in every region, US included.
+  expect(w.get('.fake-oauth').attributes('disabled')).toBeDefined()
+  expect(w.get('[data-oauth-blocker]').text()).toContain('先选择或添加代理')
   await w.get('#field-register-location select').setValue('JP')
   expect(w.get('.fake-oauth').attributes('disabled')).toBeDefined()
   expect(w.get('[data-oauth-blocker]').text()).toContain('先选择或添加代理')
@@ -407,8 +419,8 @@ test('the last used proxy is preselected next time while an unusable one is igno
   localStorage.setItem('cc-manager:last-proxy', 'gone')
   const again = setup()
   await flushPromises()
-  // US default still allows login without a pool proxy.
-  expect(again.get('.fake-oauth').attributes('disabled')).toBeUndefined()
+  // The stale proxy is ignored, and US one-click login still needs a pool proxy.
+  expect(again.get('.fake-oauth').attributes('disabled')).toBeDefined()
   await again.get('#field-register-location select').setValue('JP')
   expect(again.get('.fake-oauth').attributes('disabled')).toBeDefined()
   expect(again.get('[data-oauth-blocker]').text()).toContain('先选择或添加代理')
