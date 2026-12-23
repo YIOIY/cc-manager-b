@@ -60,6 +60,12 @@
           <span v-else class="muted">{{ t('common.none') }}</span>
         </template>
       </el-table-column>
+      <el-table-column :label="t('users.colRemark')" min-width="180" show-overflow-tooltip>
+        <template #default="{ row }">
+          <span v-if="row.remark">{{ row.remark }}</span>
+          <span v-else class="muted">{{ t('common.none') }}</span>
+        </template>
+      </el-table-column>
       <el-table-column :label="t('users.colRoles')" min-width="220">
         <template #default="{ row }">
           <div class="access-chips">

@@ -46,6 +46,13 @@ var migrations = []migration{
 	{25, "account-vendor", migrateAccountVendorV25},
 	{26, "usage-snapshot-delivery-index", migrateUsageSnapshotDeliveryIndexV26},
 	{27, "bill-models-covering-index", migrateBillModelsCoveringIndexV27},
+	{28, "user-remark", migrateUserRemarkV28},
+}
+
+// migrateUserRemarkV28 stores a free-text note on each login account so
+// operators can tell accounts apart in the user list.
+func migrateUserRemarkV28(tx *sql.Tx) error {
+	return addColumns(tx, "users", []string{"remark TEXT NOT NULL DEFAULT ''"})
 }
 
 // migrateBillModelsCoveringIndexV27 lets channel usage and the model bill

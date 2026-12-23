@@ -14,6 +14,7 @@ type userRecord struct {
 	ID                string
 	Username          string
 	Nickname          string
+	Remark            string
 	Enabled           bool
 	CanOnboard        bool
 	DailyOnboardLimit int
@@ -26,6 +27,18 @@ type userRecord struct {
 var usernamePattern = regexp.MustCompile(`^[a-zA-Z0-9._@-]{2,64}$`)
 
 const nicknameMaxRunes = 32
+const remarkMaxRunes = 200
+
+func normalizeRemark(raw string) (string, string) {
+	remark := strings.TrimSpace(raw)
+	if remark == "" {
+		return "", ""
+	}
+	if len([]rune(remark)) > remarkMaxRunes {
+		return "", "备注最多 200 个字"
+	}
+	return remark, ""
+}
 
 func normalizeNickname(raw string) (string, string) {
 	nickname := strings.TrimSpace(raw)
@@ -40,7 +53,7 @@ func normalizeNickname(raw string) (string, string) {
 
 func (a *App) userPublic(u userRecord) map[string]any {
 	ac, _ := a.userAccess(u.ID)
-	return map[string]any{"id": u.ID, "username": u.Username, "nickname": u.Nickname, "enabled": u.Enabled, "can_onboard": u.CanOnboard, "daily_onboard_limit": u.DailyOnboardLimit, "version": u.Version, "created_at": u.CreatedAt, "updated_at": u.UpdatedAt, "last_login_at": u.LastLogin, "roles": ac.Roles, "permissions": ac.list(), "is_admin": ac.Super}
+	return map[string]any{"id": u.ID, "username": u.Username, "nickname": u.Nickname, "remark": u.Remark, "enabled": u.Enabled, "can_onboard": u.CanOnboard, "daily_onboard_limit": u.DailyOnboardLimit, "version": u.Version, "created_at": u.CreatedAt, "updated_at": u.UpdatedAt, "last_login_at": u.LastLogin, "roles": ac.Roles, "permissions": ac.list(), "is_admin": ac.Super}
 }
 
 func (a *App) sessionUserPayload(u userRecord, ac access) map[string]any {
@@ -94,13 +107,13 @@ func scanUser(row interface{ Scan(...any) error }) (userRecord, string, error) {
 	var u userRecord
 	var hash string
 	var enabled, canOnboard int
-	err := row.Scan(&u.ID, &u.Username, &u.Nickname, &hash, &enabled, &canOnboard, &u.DailyOnboardLimit, &u.Version, &u.CreatedAt, &u.UpdatedAt, &u.LastLogin)
+	err := row.Scan(&u.ID, &u.Username, &u.Nickname, &u.Remark, &hash, &enabled, &canOnboard, &u.DailyOnboardLimit, &u.Version, &u.CreatedAt, &u.UpdatedAt, &u.LastLogin)
 	u.Enabled = enabled == 1
 	u.CanOnboard = canOnboard == 1
 	return u, hash, err
 }
 
-const userColumns = `id,username,COALESCE(nickname,''),password_hash,enabled,can_onboard,daily_onboard_limit,version,created_at,updated_at,COALESCE(last_login_at,'')`
+const userColumns = `id,username,COALESCE(nickname,''),COALESCE(remark,''),password_hash,enabled,can_onboard,daily_onboard_limit,version,created_at,updated_at,COALESCE(last_login_at,'')`
 
 func (a *App) userByName(username string) (userRecord, string, error) {
 	return scanUser(a.DB.QueryRow(`SELECT `+userColumns+` FROM users WHERE username=?`, username))
@@ -205,6 +218,7 @@ func (a *App) createUser(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Username string   `json:"username"`
 		Nickname string   `json:"nickname"`
+		Remark   string   `json:"remark"`
 		Password string   `json:"password"`
 		RoleIDs  []string `json:"role_ids"`
 	}
@@ -219,6 +233,10 @@ func (a *App) createUser(w http.ResponseWriter, r *http.Request) {
 	nickname, nickProblem := normalizeNickname(in.Nickname)
 	if nickProblem != "" {
 		problems.Add("nickname", errs.FieldOutOfRange, nickProblem)
+	}
+	remark, remarkProblem := normalizeRemark(in.Remark)
+	if remarkProblem != "" {
+		problems.Add("remark", errs.FieldOutOfRange, remarkProblem)
 	}
 	roleIDs, problem := a.validateRoleIDs(in.RoleIDs, sessionUser(r).Access)
 	if problem != "" {
@@ -239,7 +257,7 @@ func (a *App) createUser(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback()
 	id, stamp := newID(), now()
-	if _, err = tx.Exec(`INSERT INTO users(id,username,nickname,password_hash,enabled,version,created_at,updated_at) VALUES(?,?,?,?,1,1,?,?)`, id, in.Username, nickname, hash, stamp, stamp); err != nil {
+	if _, err = tx.Exec(`INSERT INTO users(id,username,nickname,remark,password_hash,enabled,version,created_at,updated_at) VALUES(?,?,?,?,?,1,1,?,?)`, id, in.Username, nickname, remark, hash, stamp, stamp); err != nil {
 		dbError(w, r, err, "USER_EXISTS", "账号已存在", "用户保存失败")
 		return
 	}
@@ -265,6 +283,7 @@ func (a *App) updateUser(w http.ResponseWriter, r *http.Request) {
 		DailyOnboardLimit *int     `json:"daily_onboard_limit"`
 		Password          string   `json:"password"`
 		Nickname          *string  `json:"nickname"`
+		Remark            *string  `json:"remark"`
 		ExpectedVersion   int      `json:"expected_version"`
 	}
 	if !decodeJSON(w, r, &in, 16<<10) {
@@ -355,6 +374,15 @@ func (a *App) updateUser(w http.ResponseWriter, r *http.Request) {
 		}
 		sets, args = append(sets, "nickname=?"), append(args, nickname)
 		detail = append(detail, "nickname")
+	}
+	if in.Remark != nil {
+		remark, remarkProblem := normalizeRemark(*in.Remark)
+		if remarkProblem != "" {
+			writeError(w, r, fieldErr("remark", errs.FieldOutOfRange, remarkProblem))
+			return
+		}
+		sets, args = append(sets, "remark=?"), append(args, remark)
+		detail = append(detail, "remark")
 	}
 	if len(sets) == 0 && in.RoleIDs == nil {
 		fail(w, http.StatusUnprocessableEntity, "VALIDATION_FAILED", "没有可更新字段")

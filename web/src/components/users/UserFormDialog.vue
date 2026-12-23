@@ -41,6 +41,16 @@
           <small class="access-field-hint">{{ t('users.form.dailyOnboardHint') }}</small>
         </el-form-item>
       </div>
+      <el-form-item :label="t('users.form.remark')">
+        <el-input
+          v-model="form.remark"
+          type="textarea"
+          :rows="2"
+          maxlength="200"
+          show-word-limit
+          :placeholder="t('users.form.remarkPlaceholder')"
+        />
+      </el-form-item>
       <el-form-item required>
         <template #label
           >{{ t('users.form.rolesLabel')
@@ -105,12 +115,14 @@ const { user: me } = useSession()
 const form = reactive<{
   username: string
   nickname: string
+  remark: string
   password: string
   role_ids: string[]
   daily_onboard_limit: number
 }>({
   username: '',
   nickname: '',
+  remark: '',
   password: '',
   role_ids: [],
   daily_onboard_limit: 0,
@@ -122,6 +134,7 @@ const ready = computed(
     /^[a-zA-Z0-9._@-]{2,64}$/.test(form.username) &&
     form.role_ids.length > 0 &&
     [...form.nickname].length <= 32 &&
+    [...form.remark].length <= 200 &&
     (props.user ? true : form.password.length >= 12),
 )
 const passwordHint = computed(() => {
@@ -138,6 +151,7 @@ watch(
     Object.assign(form, {
       username: props.user?.username || '',
       nickname: props.user?.nickname || '',
+      remark: props.user?.remark || '',
       password: '',
       role_ids: props.user ? props.user.roles.map((r) => r.id) : [],
       daily_onboard_limit: props.user?.daily_onboard_limit ?? 0,
@@ -164,6 +178,7 @@ async function save() {
         body: JSON.stringify({
           role_ids: form.role_ids,
           nickname: form.nickname.trim(),
+          remark: form.remark.trim(),
           daily_onboard_limit: Math.max(0, Math.min(100000, Math.floor(Number(form.daily_onboard_limit) || 0))),
           expected_version: props.user.version,
         }),
@@ -174,6 +189,7 @@ async function save() {
         body: JSON.stringify({
           username: form.username.trim(),
           nickname: form.nickname.trim(),
+          remark: form.remark.trim(),
           password: form.password,
           role_ids: form.role_ids,
         }),

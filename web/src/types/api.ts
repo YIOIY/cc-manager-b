@@ -83,6 +83,7 @@ export interface User {
   id: string
   username: string
   nickname: string
+  remark: string
   enabled: boolean
   can_onboard: boolean
   daily_onboard_limit: number
