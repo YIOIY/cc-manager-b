@@ -1104,7 +1104,11 @@ export default {
       createUser: '创建用户',
       passwordOk: '长度满足要求',
       passwordNeed: '至少 12 位，还差 {n} 位',
-      passwordSuggest: '至少 12 位，建议用密码管理器生成',
+      autoPassword: '留空自动生成 20 位随机密码',
+      passwordSuggest: '手动设置时至少 12 位',
+      created: '用户创建成功',
+      copyHint: '请及时复制登录信息，关闭后无法再次查看密码。',
+      copyAll: '一键复制',
     },
   },
   channelUsage: {

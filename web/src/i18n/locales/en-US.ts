@@ -1105,7 +1105,11 @@ export default {
       createUser: 'Create user',
       passwordOk: 'Length OK',
       passwordNeed: 'At least 12 characters; {n} more needed',
-      passwordSuggest: 'At least 12 characters—a password manager helps',
+      autoPassword: 'Leave blank for a random 20-character password',
+      passwordSuggest: 'Use at least 12 characters for a custom password',
+      created: 'User created',
+      copyHint: 'Copy the login details before closing. The password is shown only once.',
+      copyAll: 'Copy all',
     },
   },
   channelUsage: {

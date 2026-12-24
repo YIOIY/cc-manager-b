@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -613,7 +614,7 @@ func applyAccountOwnerScope(f *listFilter, scope string) {
 }
 
 // applyAccountOwnerFilter limits the list to selected owners. Admins only;
-// non-admins already have their own created_by scope and the param is ignored.
+// the owner selection parameter is ignored for other roles.
 // owner_user_id / owner_user_ids accept user ids (comma-separated) or
 // "unassigned" for rows with an empty created_by_user_id.
 func applyAccountOwnerFilter(f *listFilter, q url.Values, admin bool) {
@@ -676,8 +677,18 @@ func (a *App) listAccounts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	scope := ownershipFrom(r)
-	scope.filterCreatedBy(&f, "t.created_by_user_id")
-	applyAccountOwnerFilter(&f, r.URL.Query(), scope.Admin)
+	// Operators can list all accounts. Keep detail and mutation ownership checks intact.
+	canListAll := scope.Admin || slices.ContainsFunc(sessionUser(r).Access.Roles, func(role roleRef) bool {
+		return role.ID == roleOperatorID
+	})
+	filterOwners := func(filter *listFilter) {
+		if !canListAll {
+			scope.filterCreatedBy(filter, "t.created_by_user_id")
+			return
+		}
+		applyAccountOwnerFilter(filter, r.URL.Query(), scope.Admin)
+	}
+	filterOwners(&f)
 	applyAccountOwnerScope(&f, ownerScope)
 	ctx := r.Context()
 	total := 0
@@ -762,8 +773,7 @@ func (a *App) listAccounts(w http.ResponseWriter, r *http.Request) {
 		payload := pagedEnvelope(out, page, size, total)
 		baseF, ok := accountListFilterSansStatus(w, r.URL.Query())
 		if ok {
-			scope.filterCreatedBy(&baseF, "t.created_by_user_id")
-			applyAccountOwnerFilter(&baseF, r.URL.Query(), scope.Admin)
+			filterOwners(&baseF)
 			if counts, err := a.accountStatusTabCounts(ctx, baseF, ownerScope != ""); err != nil {
 				writeError(w, r, storageError(err, "账号统计失败"))
 				return

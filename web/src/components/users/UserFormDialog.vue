@@ -26,13 +26,13 @@
             autocomplete="off"
           />
         </el-form-item>
-        <el-form-item v-if="!user" :label="t('users.form.initialPassword')" required>
+        <el-form-item v-if="!user" :label="t('users.form.initialPassword')">
           <el-input
             v-model="form.password"
             type="password"
             show-password
             autocomplete="new-password"
-            :placeholder="t('users.passwordMin')"
+            :placeholder="t('users.form.autoPassword')"
           />
           <small class="access-field-hint" :class="{ 'is-ok': form.password.length >= 12 }">{{ passwordHint }}</small>
         </el-form-item>
@@ -90,11 +90,27 @@
       }}</el-button>
     </template>
   </el-dialog>
+  <el-dialog
+    :model-value="!!credentials"
+    :title="t('users.form.created')"
+    width="min(460px, 94vw)"
+    :close-on-click-modal="false"
+    destroy-on-close
+    @close="credentials = ''"
+  >
+    <p>{{ t('users.form.copyHint') }}</p>
+    <textarea ref="credentialText" class="user-credentials" readonly rows="3" :value="credentials" />
+    <template #footer>
+      <el-button @click="credentials = ''">{{ t('common.close') }}</el-button>
+      <el-button type="primary" @click="copyCredentials">{{ t('users.form.copyAll') }}</el-button>
+    </template>
+  </el-dialog>
 </template>
 
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { ElMessage } from 'element-plus'
 import { Check } from 'lucide-vue-next'
 import { api, errorMessage } from '../../api'
 import { useSession } from '../../composables/useSession'
@@ -135,7 +151,7 @@ const ready = computed(
     form.role_ids.length > 0 &&
     [...form.nickname].length <= 32 &&
     [...form.remark].length <= 200 &&
-    (props.user ? true : form.password.length >= 12),
+    (!!props.user || !form.password || form.password.length >= 12),
 )
 const passwordHint = computed(() => {
   const missing = 12 - form.password.length
@@ -147,7 +163,10 @@ const effectiveCount = computed(() => effectivePermissionCount(form.role_ids, pr
 watch(
   () => props.modelValue,
   (open) => {
-    if (!open) return
+    if (!open) {
+      form.password = ''
+      return
+    }
     Object.assign(form, {
       username: props.user?.username || '',
       nickname: props.user?.nickname || '',
@@ -167,6 +186,32 @@ function toggleRoleId(id: string) {
   else form.role_ids.push(id)
 }
 
+const credentials = ref('')
+const credentialText = ref<HTMLTextAreaElement>()
+
+function generatePassword() {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'
+  return Array.from(crypto.getRandomValues(new Uint8Array(20)), (byte) => alphabet[byte & 63]).join('')
+}
+
+async function copyCredentials() {
+  const area = credentialText.value
+  if (!area || !credentials.value) return
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(credentials.value)
+    } else {
+      // On HTTP keep the selection inside the dialog's focus trap.
+      area.select()
+      if (!document.execCommand('copy')) throw new Error('Copy unavailable')
+    }
+    ElMessage.success(t('common.copied'))
+  } catch {
+    area.select()
+    ElMessage.warning(t('common.copyFailed'))
+  }
+}
+
 async function save() {
   if (!ready.value || saving.value) return
   saving.value = true
@@ -184,16 +229,19 @@ async function save() {
         }),
       })
     } else {
+      const username = form.username.trim()
+      const password = form.password || generatePassword()
       await api('/users', {
         method: 'POST',
         body: JSON.stringify({
-          username: form.username.trim(),
+          username,
           nickname: form.nickname.trim(),
           remark: form.remark.trim(),
-          password: form.password,
+          password,
           role_ids: form.role_ids,
         }),
       })
+      credentials.value = `http://cc.tkmaster.online:18081\n用户名:${username}\n密码:${password}`
     }
     form.password = ''
     emit('update:modelValue', false)
@@ -207,6 +255,16 @@ async function save() {
 </script>
 
 <style>
+.user-credentials {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  line-height: 1.8;
+  white-space: pre;
+  resize: vertical;
+}
 .access-label-hint {
   margin-left: 8px;
   font-weight: 400;

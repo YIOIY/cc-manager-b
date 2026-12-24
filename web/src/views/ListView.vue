@@ -358,7 +358,8 @@ const accountStatusTabs = computed(() => {
     { key: 'ban', label: 'list.statusTab.ban' },
     { key: 'abnormal', label: 'list.statusTab.abnormal' },
   ]
-  if (isAdmin.value) tabs.push({ key: 'unassigned', label: 'list.statusTab.unassigned' })
+  if (isAdmin.value || user.value?.roles.some((role) => role.id === 'role-operator'))
+    tabs.push({ key: 'unassigned', label: 'list.statusTab.unassigned' })
   return tabs
 })
 const canCreate = computed(
