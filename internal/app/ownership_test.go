@@ -55,15 +55,16 @@ func TestOwnershipScopesAccountsProxiesJobsDashboard(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Operator A sees only own account / proxy / job.
-	assertListIDs(t, opsA.do(http.MethodGet, "/api/v1/accounts?page=1&page_size=20", ""), []string{accA})
+	// Operators list every account, but only their own proxies and jobs.
+	allAccounts := []string{accA, accB, "orphan"}
+	assertListIDs(t, opsA.do(http.MethodGet, "/api/v1/accounts?page=1&page_size=20", ""), allAccounts)
 	assertListIDs(t, opsA.do(http.MethodGet, "/api/v1/proxies", ""), []string{proxyA})
 	// Bound proxies are hidden from the picker unless keep=account_id.
 	assertListIDs(t, opsA.do(http.MethodGet, "/api/v1/lookups/proxies", ""), nil)
 	assertListIDs(t, opsA.do(http.MethodGet, "/api/v1/lookups/proxies?account_id="+accA, ""), []string{proxyA})
 	assertListIDs(t, opsA.do(http.MethodGet, "/api/v1/jobs?page=1&page_size=20", ""), []string{"job-a"})
 
-	// Operator B cannot see or mutate A's resources.
+	// Listing A's account does not grant B detail, edit or proxy access.
 	assertEnvelope(t, opsB.do(http.MethodGet, "/api/v1/accounts/"+accA, ""), http.StatusNotFound, "NOT_FOUND")
 	assertEnvelope(t, opsB.do(http.MethodPatch, "/api/v1/accounts/"+accA, `{"plan":"claude/cc-max-5x","expected_version":1}`), http.StatusNotFound, "NOT_FOUND")
 	assertEnvelope(t, opsB.do(http.MethodGet, "/api/v1/proxies/"+proxyA+"/checks", ""), http.StatusNotFound, "NOT_FOUND")
@@ -77,7 +78,7 @@ func TestOwnershipScopesAccountsProxiesJobsDashboard(t *testing.T) {
 		t.Fatalf("admin get other=%d", res.StatusCode)
 	}
 
-	// Empty-creator accounts are admin-only; admin may mutate them.
+	// Only admins can open or edit an unassigned account.
 	assertEnvelope(t, opsA.do(http.MethodGet, "/api/v1/accounts/orphan", ""), http.StatusNotFound, "NOT_FOUND")
 	if res := admin.do(http.MethodGet, "/api/v1/accounts/orphan", ""); res.StatusCode != http.StatusOK {
 		t.Fatalf("admin get orphan=%d", res.StatusCode)
@@ -113,7 +114,7 @@ func TestOwnershipScopesAccountsProxiesJobsDashboard(t *testing.T) {
 		t.Fatalf("opsA dashboard=%+v", dash.Data)
 	}
 
-	// Admin can filter accounts by owner; operators ignore the param (still scoped to self).
+	// Admin can filter accounts by owner; operators ignore the param and see all accounts.
 	var meA struct {
 		Data struct {
 			User struct {
@@ -127,10 +128,12 @@ func TestOwnershipScopesAccountsProxiesJobsDashboard(t *testing.T) {
 	q.Set("owner_user_id", "unassigned")
 	assertListIDs(t, admin.do(http.MethodGet, "/api/v1/accounts?"+q.Encode(), ""), []string{"orphan"})
 	q.Set("owner_user_id", meA.Data.User.ID)
-	assertListIDs(t, opsA.do(http.MethodGet, "/api/v1/accounts?"+q.Encode(), ""), []string{accA})
-	assertListIDs(t, opsB.do(http.MethodGet, "/api/v1/accounts?"+q.Encode(), ""), []string{accB})
+	assertListIDs(t, opsA.do(http.MethodGet, "/api/v1/accounts?"+q.Encode(), ""), allAccounts)
+	assertListIDs(t, opsB.do(http.MethodGet, "/api/v1/accounts?"+q.Encode(), ""), allAccounts)
 
-	// owner_scope splits the admin inventory into assigned rows and the 未分配 tab.
+	// Both roles can separate assigned accounts from the 未分配 tab.
+	assertListIDs(t, opsA.do(http.MethodGet, "/api/v1/accounts?page=1&page_size=20&owner_scope=assigned", ""), []string{accA, accB})
+	assertListIDs(t, opsA.do(http.MethodGet, "/api/v1/accounts?page=1&page_size=20&owner_scope=unassigned", ""), []string{"orphan"})
 	assertListIDs(t, admin.do(http.MethodGet, "/api/v1/accounts?page=1&page_size=20&owner_scope=unassigned", ""), []string{"orphan"})
 	var scoped struct {
 		Data struct {
