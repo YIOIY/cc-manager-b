@@ -2,6 +2,12 @@ import { permissionModuleLabel, permissionModuleNav } from '../../i18n/permissio
 import type { Permission, PermissionModule, RoleRecord, SessionUser } from '../../types/api'
 
 export const ADMIN_ROLE = 'role-admin'
+export const AGENT_ROLE = 'role-agent'
+export const SUBACCOUNT_ROLE = 'role-subaccount'
+
+export function isHierarchyRole(id: string): boolean {
+  return id === AGENT_ROLE || id === SUBACCOUNT_ROLE
+}
 
 /** The ".view" permission that reveals a module's page in the navigation. */
 export const viewKey = (mod: PermissionModule) => (mod.key + '.view') as Permission

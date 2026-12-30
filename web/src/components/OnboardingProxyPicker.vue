@@ -1,31 +1,43 @@
 <template>
   <div class="onboarding-proxy-picker">
-    <div class="proxy-source" role="radiogroup" :aria-label="t('components.onboardingProxy.sourceAria')">
-      <button
-        type="button"
+    <el-radio-group
+      class="proxy-source"
+      :model-value="mode"
+      :disabled="disabled || saving"
+      :aria-label="t('components.onboardingProxy.sourceAria')"
+      @update:model-value="changeMode($event as ProxySource)"
+    >
+      <el-radio
+        v-if="!hideSystem"
+        value="system"
         class="proxy-source-tab"
+        data-proxy-source="system"
+        :class="{ 'is-active': mode === 'system' }"
+        :disabled="disabled || saving || systemUnsupported"
+        :title="systemUnsupported ? t('onboard.hintRegionCustomProxy') : undefined"
+      >
+        {{ t('components.onboardingProxy.useSystem') }}
+      </el-radio>
+      <el-radio
+        value="existing"
+        class="proxy-source-tab"
+        data-proxy-source="existing"
         :class="{ 'is-active': mode === 'existing' }"
         :disabled="disabled || saving"
-        :aria-pressed="mode === 'existing'"
-        @click="changeMode('existing')"
       >
         {{ t('components.onboardingProxy.pickExisting') }}
-      </button>
-      <button
-        type="button"
+      </el-radio>
+      <el-radio
+        value="new"
         class="proxy-source-tab"
+        data-proxy-source="new"
         :class="{ 'is-active': mode === 'new' }"
         :disabled="disabled || saving || !canCreate"
-        :aria-pressed="mode === 'new'"
         :title="canCreate ? undefined : t('components.onboardingProxy.noCreatePerm')"
-        @click="changeMode('new')"
       >
         {{ t('components.onboardingProxy.createNew') }}
-      </button>
-      <span class="proxy-source-soon"
-        >{{ t('components.onboardingProxy.autoAssign') }} · {{ t('components.onboardingProxy.comingSoon') }}</span
-      >
-    </div>
+      </el-radio>
+    </el-radio-group>
     <div v-if="mode === 'existing'" class="proxy-existing">
       <el-select
         :model-value="modelValue"
@@ -53,7 +65,7 @@
         {{ t('components.onboardingProxy.hintEmpty') }}
       </p>
     </div>
-    <div v-else class="proxy-inline-create">
+    <div v-else-if="mode === 'new'" class="proxy-inline-create">
       <label class="proxy-field-label" for="onboarding-proxy-host">{{ t('components.onboardingProxy.host') }}</label>
       <el-input
         id="onboarding-proxy-host"
@@ -155,9 +167,18 @@ import type { ProxyOption } from '../types/api'
 import ErrorNotice from './ErrorNotice.vue'
 
 const { t } = useI18n()
-const props = defineProps<{ modelValue?: string; proxies: ProxyOption[]; disabled?: boolean }>()
+type ProxySource = 'system' | 'existing' | 'new'
+const props = defineProps<{
+  modelValue?: string
+  proxies: ProxyOption[]
+  disabled?: boolean
+  source?: ProxySource
+  hideSystem?: boolean
+  systemUnsupported?: boolean
+}>()
 const emit = defineEmits<{
   'update:modelValue': [id: string]
+  'update:source': [source: ProxySource]
   created: [proxy: ProxyOption]
   busy: [busy: boolean]
   dirty: [dirty: boolean]
@@ -165,9 +186,22 @@ const emit = defineEmits<{
 }>()
 const proxySchemes = ['http', 'https', 'socks5', 'socks5h'] as const
 const canCreate = computed(() => can('proxies.create'))
-const mode = ref<'existing' | 'new'>(
-  !props.modelValue && !props.proxies.some((p) => p.enabled) && can('proxies.create') ? 'new' : 'existing',
+const localMode = ref<ProxySource>(
+  props.modelValue
+    ? 'existing'
+    : !props.hideSystem
+      ? props.systemUnsupported
+        ? 'existing'
+        : 'system'
+      : !props.proxies.some((p) => p.enabled) && can('proxies.create')
+        ? 'new'
+        : 'existing',
 )
+const mode = computed(() => props.source ?? localMode.value)
+function setMode(value: ProxySource) {
+  localMode.value = value
+  emit('update:source', value)
+}
 const blank = () => ({
   name: '',
   scheme: 'http' as (typeof proxySchemes)[number],
@@ -197,14 +231,17 @@ watch(
   () => mode.value === 'new' && (chosenNew.value || !!form.value.host.trim()),
   (pending) => emit('pending', pending),
 )
-function changeMode(value: 'existing' | 'new') {
+function changeMode(value: ProxySource) {
   if (props.disabled || saving.value || (value === 'new' && !canCreate.value)) return
+  if (value === 'system' && props.systemUnsupported) return
   if (mode.value === value) return
-  mode.value = value
   chosenNew.value = value === 'new'
   notice.value = null
   recognized.value = ''
-  emit('update:modelValue', '')
+  created.value = false
+  setMode(value)
+  // A controlling parent clears the selection itself and may refuse the switch.
+  if (props.source === undefined) emit('update:modelValue', '')
 }
 /** Splits a pasted full address into the separate fields. */
 function recognizeAddress(value: string) {
@@ -274,7 +311,7 @@ async function save() {
     emit('update:modelValue', data.id)
     form.value = blank()
     recognized.value = ''
-    mode.value = 'existing'
+    localMode.value = 'existing'
     emit('pending', false)
     created.value = true
   } catch (e) {
@@ -298,33 +335,14 @@ onBeforeUnmount(() => {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  margin-bottom: 12px;
+  min-height: 32px;
 }
-.proxy-source-tab {
-  border: 1px solid var(--line);
-  background: var(--surface-soft, #f5f6f8);
-  color: var(--ink-mid, #606266);
-  border-radius: 6px;
-  padding: 6px 12px;
-  font: inherit;
-  font-size: 13px;
-  cursor: pointer;
+.proxy-source .el-radio:last-child {
+  margin-right: 0;
 }
-.proxy-source-tab.is-active {
-  background: var(--surface, #fff);
-  color: var(--accent-dark);
-  border-color: var(--accent);
-  font-weight: 600;
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 12%, transparent);
-}
-.proxy-source-tab:disabled {
-  cursor: not-allowed;
-  opacity: 0.55;
-}
-.proxy-source-soon {
-  color: var(--muted);
-  font-size: 12px;
+.proxy-source + .proxy-existing,
+.proxy-source + .proxy-inline-create {
+  margin-top: 10px;
 }
 .proxy-existing,
 .proxy-inline-create {

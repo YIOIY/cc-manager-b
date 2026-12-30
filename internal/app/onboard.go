@@ -364,7 +364,9 @@ func (a *App) writeOnboardAccount(ctx context.Context, tx *sql.Tx, req *onboardI
 		if e := checkProxySharing(ctx, tx, req.proxyID, accountID, vendor); e != nil {
 			return 0, e
 		}
-		if _, err := tx.Exec(`INSERT INTO accounts(id,account,vendor,plan,register_location,register_time,plan_start_time,plan_end_time,proxy_id,metadata_json,credentials_json,created_at,updated_at,created_by_user_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, accountID, req.account, vendor, req.plan, str(in, "register_location"), str(in, "register_time"), str(in, "plan_start_time"), str(in, "plan_end_time"), req.proxyID, string(metadataJSON), sealedAuth, stamp, stamp, createdByUserID); err != nil {
+		agentID := ""
+		_ = tx.QueryRow(`SELECT COALESCE(agent_id,'') FROM users WHERE id=?`, createdByUserID).Scan(&agentID)
+		if _, err := tx.Exec(`INSERT INTO accounts(id,account,vendor,plan,register_location,register_time,plan_start_time,plan_end_time,proxy_id,metadata_json,credentials_json,created_at,updated_at,created_by_user_id,agent_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, accountID, req.account, vendor, req.plan, str(in, "register_location"), str(in, "register_time"), str(in, "plan_start_time"), str(in, "plan_end_time"), req.proxyID, string(metadataJSON), sealedAuth, stamp, stamp, createdByUserID, agentID); err != nil {
 			return 0, dbStepConflict(err, "ACCOUNT_EXISTS", "账号已存在，请在账号详情查看上号状态", "账号保存失败")
 		}
 		return 1, nil

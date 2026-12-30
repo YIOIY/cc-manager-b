@@ -88,6 +88,7 @@ func (a *App) Handler() http.Handler {
 	// pickers without granting the proxies/connections modules themselves.
 	needAny("GET /api/v1/lookups/proxies", a.lookupProxies, PermAccountsView, PermAccountsOnboard)
 	needAny("GET /api/v1/lookups/platform-connections", a.lookupConnections, PermAccountsView, PermBillsView, PermChannelUsageView)
+	need("GET /api/v1/lookups/owners", PermAccountsView, a.lookupOwners)
 	need("POST /api/v1/proxies/{id}/test", PermProxiesTest, a.proxyTest)
 	need("GET /api/v1/proxies/{id}/checks", PermProxiesView, func(w http.ResponseWriter, r *http.Request) { a.proxyChecks(w, r, r.PathValue("id")) })
 
@@ -112,6 +113,15 @@ func (a *App) Handler() http.Handler {
 	need("POST /api/v1/users", PermUsersCreate, a.createUser)
 	need("PATCH /api/v1/users/{id}", PermUsersUpdate, a.updateUser)
 	need("DELETE /api/v1/users/{id}", PermUsersDelete, a.deleteUser)
+	need("GET /api/v1/agents", PermAgentsView, a.listAgents)
+	need("POST /api/v1/agents", PermAgentsCreate, a.createAgent)
+	need("PATCH /api/v1/agents/{id}", PermAgentsUpdate, a.updateAgent)
+	need("GET /api/v1/agents/{id}/subaccounts", PermAgentsView, a.listAgentSubaccounts)
+	need("POST /api/v1/agents/{id}/subaccounts", PermAgentsUpdate, a.createAgentSubaccount)
+	need("PATCH /api/v1/agents/{id}/subaccounts/{userId}", PermAgentsUpdate, a.updateAgentSubaccount)
+	need("GET /api/v1/subaccounts", PermSubaccountsView, a.listSubaccounts)
+	need("POST /api/v1/subaccounts", PermSubaccountsCreate, a.createSubaccount)
+	need("PATCH /api/v1/subaccounts/{id}", PermSubaccountsUpdate, a.updateSubaccount)
 	need("GET /api/v1/permissions", PermRolesView, a.permissionCatalogueHandler)
 	need("GET /api/v1/roles", PermRolesView, a.listRoles)
 	need("POST /api/v1/roles", PermRolesManage, a.createRole)

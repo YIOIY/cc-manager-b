@@ -101,7 +101,7 @@
           {{
             card.platform?.status === 'sync_failed' || card.platform_status === 'sync_failed'
               ? t('components.accountCards.reauthSyncFailed')
-              : t('components.accountCards.reauthLoginFailed')
+              : t('components.accountCards.reauthLoginFailed', { vendor: vendorName(card) })
           }}
         </div>
         <PlatformUsageBlock :usage="card.platform.usage" :observed-at="card.platform.observed_at" />
@@ -192,7 +192,7 @@
           class="card-action"
           type="primary"
           size="small"
-          :title="t('components.accountCards.reauthTitle')"
+          :title="t('components.accountCards.reauthTitle', { vendor: vendorName(card) })"
           @click="emit('reauthorize', card)"
         >
           {{ t('components.accountCards.reauth') }} <KeyRound :size="13" />
@@ -270,6 +270,12 @@ const canReauth = computed(() => can('accounts.credentials') || canOnboard())
 // Admins can edit platform profiles across owners; other users need ownership.
 function canEditPlatform(card: Account): boolean {
   return canEditPlatformProfile(card, { owns, can, isAdmin: isAdmin.value })
+}
+
+function vendorName(row: Account): string {
+  if (row.vendor === 'agy') return 'AGY'
+  if (row.vendor === 'copilot') return 'Copilot'
+  return 'Claude'
 }
 
 function ownerLabel(row: Account): string {

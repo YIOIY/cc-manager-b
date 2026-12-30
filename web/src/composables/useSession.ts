@@ -57,6 +57,10 @@ export function owns(createdByUserId?: string | null): boolean {
   return !createdByUserId && !!me.is_admin
 }
 
+export function isAgent(): boolean {
+  return user.value?.kind === 'agent'
+}
+
 onUnauthorized(() => {
   authenticated.value = false
   user.value = null
@@ -141,6 +145,7 @@ export function useSession() {
     checked: computed(() => checked.value),
     user: computed(() => user.value),
     can,
+    isAgent,
     onboardAllowed,
     onboardBlockedMessage,
     canOnboard,

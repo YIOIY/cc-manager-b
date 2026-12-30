@@ -37,6 +37,8 @@ type sessionState struct {
 type sessionUserInfo struct {
 	ID                string
 	Username          string
+	Kind              string
+	AgentID           string
 	CanOnboard        bool
 	DailyOnboardLimit int
 	Access            access
@@ -295,7 +297,7 @@ func (a *App) authSession(w http.ResponseWriter, r *http.Request) {
 	}
 	body := map[string]any{"authenticated": false, "csrf_token": s.csrf}
 	if s.auth {
-		if u, err := a.userByID(s.userID); err == nil && u.Enabled {
+		if u, err := a.userByID(s.userID); err == nil && a.userLoginAllowed(u) {
 			ac, _ := a.userAccess(u.ID)
 			body["authenticated"] = true
 			body["user"] = a.sessionUserPayload(u, ac)
@@ -340,7 +342,7 @@ func (a *App) authLogin(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		hash = unknownUserHash
 	}
-	if !verifyPassword(in.Password, "", hash) || err != nil || !user.Enabled {
+	if !verifyPassword(in.Password, "", hash) || err != nil || !a.userLoginAllowed(user) {
 		wait := a.logins.fail(key, now)
 		a.auditAs(username, "auth.login_failed", "user", username, ip)
 		if wait > 0 {
@@ -395,7 +397,7 @@ func (a *App) protect(next http.HandlerFunc) http.HandlerFunc {
 		// The user row is authoritative: a disabled or deleted user loses
 		// access on the next request even with a valid cookie.
 		u, err := a.userByID(s.userID)
-		if err != nil || !u.Enabled {
+		if err != nil || !a.userLoginAllowed(u) {
 			a.sessions.delete(id)
 			writeError(w, r, errs.New(errs.CodeUserDisabled))
 			return
@@ -405,7 +407,7 @@ func (a *App) protect(next http.HandlerFunc) http.HandlerFunc {
 			writeError(w, r, storageError(err, "读取权限失败"))
 			return
 		}
-		ctx := context.WithValue(r.Context(), sessionUserKey, sessionUserInfo{ID: u.ID, Username: u.Username, CanOnboard: u.CanOnboard, DailyOnboardLimit: u.DailyOnboardLimit, Access: ac})
+		ctx := context.WithValue(r.Context(), sessionUserKey, sessionUserInfo{ID: u.ID, Username: u.Username, Kind: u.Kind, AgentID: u.AgentID, CanOnboard: u.CanOnboard, DailyOnboardLimit: u.DailyOnboardLimit, Access: ac})
 		next(w, r.WithContext(ctx))
 	}
 }

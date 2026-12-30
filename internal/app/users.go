@@ -22,6 +22,8 @@ type userRecord struct {
 	CreatedAt         string
 	UpdatedAt         string
 	LastLogin         string
+	Kind              string
+	AgentID           string
 }
 
 var usernamePattern = regexp.MustCompile(`^[a-zA-Z0-9._@-]{2,64}$`)
@@ -53,7 +55,7 @@ func normalizeNickname(raw string) (string, string) {
 
 func (a *App) userPublic(u userRecord) map[string]any {
 	ac, _ := a.userAccess(u.ID)
-	return map[string]any{"id": u.ID, "username": u.Username, "nickname": u.Nickname, "remark": u.Remark, "enabled": u.Enabled, "can_onboard": u.CanOnboard, "daily_onboard_limit": u.DailyOnboardLimit, "version": u.Version, "created_at": u.CreatedAt, "updated_at": u.UpdatedAt, "last_login_at": u.LastLogin, "roles": ac.Roles, "permissions": ac.list(), "is_admin": ac.Super}
+	return map[string]any{"id": u.ID, "username": u.Username, "nickname": u.Nickname, "remark": u.Remark, "enabled": u.Enabled, "can_onboard": u.CanOnboard, "daily_onboard_limit": u.DailyOnboardLimit, "version": u.Version, "created_at": u.CreatedAt, "updated_at": u.UpdatedAt, "last_login_at": u.LastLogin, "kind": u.Kind, "agent_id": u.AgentID, "roles": ac.Roles, "permissions": ac.list(), "is_admin": ac.Super}
 }
 
 func (a *App) sessionUserPayload(u userRecord, ac access) map[string]any {
@@ -61,9 +63,10 @@ func (a *App) sessionUserPayload(u userRecord, ac access) map[string]any {
 		"id": u.ID, "username": u.Username, "nickname": u.Nickname,
 		"can_onboard": u.CanOnboard, "daily_onboard_limit": u.DailyOnboardLimit,
 		"roles": ac.Roles, "permissions": ac.list(), "is_admin": ac.Super,
+		"kind": u.Kind, "agent_id": u.AgentID,
 		"onboard_allowed": true, "onboard_block_code": "",
 	}
-	info := sessionUserInfo{ID: u.ID, Username: u.Username, CanOnboard: u.CanOnboard, DailyOnboardLimit: u.DailyOnboardLimit, Access: ac}
+	info := sessionUserInfo{ID: u.ID, Username: u.Username, Kind: u.Kind, AgentID: u.AgentID, CanOnboard: u.CanOnboard, DailyOnboardLimit: u.DailyOnboardLimit, Access: ac}
 	if err := a.checkOnboardAllowed(info); err != nil {
 		out["onboard_allowed"] = false
 		var e *errs.Error
@@ -93,7 +96,7 @@ func (a *App) ensureBootstrapAdmin() error {
 		}
 	}
 	id, stamp := newID(), now()
-	if _, err := a.DB.Exec(`INSERT INTO users(id,username,password_hash,enabled,version,created_at,updated_at) VALUES(?,?,?,1,1,?,?)`, id, a.cfg.AdminUser, hash, stamp, stamp); err != nil {
+	if _, err := a.DB.Exec(`INSERT INTO users(id,username,password_hash,enabled,version,created_at,updated_at,kind,agent_id) VALUES(?,?,?,1,1,?,?,?,?)`, id, a.cfg.AdminUser, hash, stamp, stamp, kindPlatform, ""); err != nil {
 		return err
 	}
 	if _, err := a.DB.Exec(`INSERT INTO user_roles(user_id,role_id) VALUES(?,?)`, id, roleAdminID); err != nil {
@@ -107,13 +110,16 @@ func scanUser(row interface{ Scan(...any) error }) (userRecord, string, error) {
 	var u userRecord
 	var hash string
 	var enabled, canOnboard int
-	err := row.Scan(&u.ID, &u.Username, &u.Nickname, &u.Remark, &hash, &enabled, &canOnboard, &u.DailyOnboardLimit, &u.Version, &u.CreatedAt, &u.UpdatedAt, &u.LastLogin)
+	err := row.Scan(&u.ID, &u.Username, &u.Nickname, &u.Remark, &hash, &enabled, &canOnboard, &u.DailyOnboardLimit, &u.Version, &u.CreatedAt, &u.UpdatedAt, &u.LastLogin, &u.Kind, &u.AgentID)
 	u.Enabled = enabled == 1
 	u.CanOnboard = canOnboard == 1
+	if u.Kind == "" {
+		u.Kind = kindPlatform
+	}
 	return u, hash, err
 }
 
-const userColumns = `id,username,COALESCE(nickname,''),COALESCE(remark,''),password_hash,enabled,can_onboard,daily_onboard_limit,version,created_at,updated_at,COALESCE(last_login_at,'')`
+const userColumns = `id,username,COALESCE(nickname,''),COALESCE(remark,''),password_hash,enabled,can_onboard,daily_onboard_limit,version,created_at,updated_at,COALESCE(last_login_at,''),COALESCE(kind,'platform'),COALESCE(agent_id,'')`
 
 func (a *App) userByName(username string) (userRecord, string, error) {
 	return scanUser(a.DB.QueryRow(`SELECT `+userColumns+` FROM users WHERE username=?`, username))
@@ -122,6 +128,23 @@ func (a *App) userByName(username string) (userRecord, string, error) {
 func (a *App) userByID(id string) (userRecord, error) {
 	u, _, err := scanUser(a.DB.QueryRow(`SELECT `+userColumns+` FROM users WHERE id=?`, id))
 	return u, err
+}
+
+// userLoginAllowed is true when the user is enabled and, for a subaccount,
+// the owning agent is also enabled. Disabled agents and their subaccounts
+// share the same login failure so the reason is not leaked.
+func (a *App) userLoginAllowed(u userRecord) bool {
+	if !u.Enabled {
+		return false
+	}
+	if u.Kind != kindSubaccount {
+		return true
+	}
+	if u.AgentID == "" {
+		return false
+	}
+	agent, err := a.userByID(u.AgentID)
+	return err == nil && agent.Kind == kindAgent && agent.Enabled
 }
 
 // ResetPassword sets a new password for username, re-enables the account and
@@ -174,6 +197,9 @@ func (a *App) validateRoleIDs(ids []string, actor access) ([]string, string) {
 		if id == roleAdminID && !actor.Super {
 			return nil, "只有管理员可以授予管理员角色"
 		}
+		if id == roleAgentID || id == roleSubaccountID {
+			return nil, "代理商和子账号角色不能授予平台用户"
+		}
 		seen[id] = true
 		out = append(out, id)
 	}
@@ -186,7 +212,7 @@ func (a *App) validateRoleIDs(ids []string, actor access) ([]string, string) {
 // ---- handlers ----
 
 func (a *App) listUsers(w http.ResponseWriter, r *http.Request) {
-	rows, err := a.DB.QueryContext(r.Context(), `SELECT `+userColumns+` FROM users ORDER BY created_at,rowid`)
+	rows, err := a.DB.QueryContext(r.Context(), `SELECT `+userColumns+` FROM users WHERE COALESCE(kind,'platform')=? ORDER BY created_at,rowid`, kindPlatform)
 	if err != nil {
 		writeError(w, r, storageError(err, "读取用户失败"))
 		return
@@ -257,7 +283,7 @@ func (a *App) createUser(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback()
 	id, stamp := newID(), now()
-	if _, err = tx.Exec(`INSERT INTO users(id,username,nickname,remark,password_hash,enabled,version,created_at,updated_at) VALUES(?,?,?,?,?,1,1,?,?)`, id, in.Username, nickname, remark, hash, stamp, stamp); err != nil {
+	if _, err = tx.Exec(`INSERT INTO users(id,username,nickname,remark,password_hash,enabled,version,created_at,updated_at,kind,agent_id) VALUES(?,?,?,?,?,1,1,?,?,?,?)`, id, in.Username, nickname, remark, hash, stamp, stamp, kindPlatform, ""); err != nil {
 		dbError(w, r, err, "USER_EXISTS", "账号已存在", "用户保存失败")
 		return
 	}
@@ -301,6 +327,10 @@ func (a *App) updateUser(w http.ResponseWriter, r *http.Request) {
 	}
 	if in.ExpectedVersion != 0 && in.ExpectedVersion != target.Version {
 		fail(w, http.StatusConflict, "VERSION_CONFLICT", "用户资料已更新，请刷新后重试")
+		return
+	}
+	if target.Kind != kindPlatform {
+		fail(w, http.StatusNotFound, "NOT_FOUND", "用户不存在")
 		return
 	}
 	if in.Password != "" && !actor.Access.allows(PermUsersResetPassword) {
@@ -431,6 +461,10 @@ func (a *App) deleteUser(w http.ResponseWriter, r *http.Request) {
 	target, err := a.userByID(id)
 	if err != nil {
 		fail(w, http.StatusNotFound, "NOT_FOUND", "用户不存在")
+		return
+	}
+	if target.Kind != kindPlatform {
+		fail(w, http.StatusUnprocessableEntity, "VALIDATION_FAILED", "代理商和子账号只能停用，不能删除")
 		return
 	}
 	roles, _ := a.userRoleIDs(id)

@@ -70,9 +70,9 @@ const stubs = {
   },
   'el-radio-group': radioGroupStub,
   'el-radio': {
-    props: ['value'],
+    props: ['value', 'disabled'],
     template:
-      '<button type="button" :data-vendor-radio="value" @click="$parent.$emit(\'update:modelValue\', value)"><slot /></button>',
+      '<button type="button" :disabled="disabled" :data-vendor-radio="value" @click="$parent.$emit(\'update:modelValue\', value)"><slot /></button>',
   },
   'el-button': {
     props: ['disabled', 'loading'],
@@ -138,7 +138,9 @@ test('selecting Copilot shows guide entry button and opens CopilotGuideDialog wi
   // Before selecting Copilot, guide button is hidden.
   expect(wrapper.find('[data-copilot-guide-btn]').exists()).toBe(false)
 
-  await wrapper.find('[data-vendor-radio="copilot"]').trigger('click')
+  expect(wrapper.find('[data-vendor-radio="copilot"]').exists()).toBe(false)
+  wrapper.getComponent({ name: 'ElRadioGroupStub' }).vm.$emit('update:modelValue', 'copilot')
+  await flushPromises()
   await flushPromises()
 
   const guideBtn = wrapper.find('[data-copilot-guide-btn]')
@@ -159,16 +161,15 @@ test('Copilot one-click mode requires proxy even for US; manual mode allows US w
   const wrapper = mountDialog([])
   await flushPromises()
 
-  await wrapper.find('[data-vendor-radio="copilot"]').trigger('click')
+  wrapper.getComponent({ name: 'ElRadioGroupStub' }).vm.$emit('update:modelValue', 'copilot')
+  await flushPromises()
   await flushPromises()
 
-  // One-click mode without proxy on US blocks login and disables start.
-  expect(wrapper.get('[data-oauth-blocker]').text()).toContain('先选择或添加代理')
-  expect(wrapper.find('[data-copilot-start]').attributes('disabled')).toBeDefined()
-
-  // Switch to manual auth.json mode.
-  await wrapper.find('[data-copilot-mode="manual"]').trigger('click')
-  await flushPromises()
+  // The system proxy keeps manual mode and locks one-click authorization.
+  expect(wrapper.get('[data-copilot-mode="manual"]').classes()).toContain('is-active')
+  expect(wrapper.get('[data-copilot-mode="oauth"]').attributes('disabled')).toBeDefined()
+  expect(wrapper.find('[data-system-proxy-hint]').exists()).toBe(true)
+  expect(wrapper.find('[data-copilot-start]').exists()).toBe(false)
 
   // Free plan is rejected immediately with clear alert.
   const manualInput = wrapper.find('[data-copilot-manual-input]')
@@ -254,10 +255,12 @@ test('Copilot one-click Device Flow starts, polls until ready, and submits vendo
 
   // Select proxy and Copilot vendor.
   await wrapper.find('[data-proxy-picker]').setValue('px-1')
-  await wrapper.find('[data-vendor-radio="copilot"]').trigger('click')
+  wrapper.getComponent({ name: 'ElRadioGroupStub' }).vm.$emit('update:modelValue', 'copilot')
+  await flushPromises()
   await flushPromises()
 
   // Enter GitHub username and start Device Flow.
+  await wrapper.find('[data-copilot-mode="oauth"]').trigger('click')
   await wrapper.find('[data-copilot-login-input]').setValue('demo-hash')
   await wrapper.find('[data-copilot-start]').trigger('click')
   await flushPromises()
@@ -373,7 +376,8 @@ test('Switching from AGY (with an AGY plan) to Copilot clears AGY plans and neve
   // Go back to Step 1, switch vendor to Copilot, parse Copilot manual JSON, and enter Step 2.
   await wrapper.find('[data-back]').trigger('click')
   await flushPromises()
-  await wrapper.find('[data-vendor-radio="copilot"]').trigger('click')
+  wrapper.getComponent({ name: 'ElRadioGroupStub' }).vm.$emit('update:modelValue', 'copilot')
+  await flushPromises()
   await flushPromises()
   await wrapper.find('[data-copilot-mode="manual"]').trigger('click')
   await wrapper.find('[data-copilot-manual-input]').setValue(
@@ -410,8 +414,10 @@ test.each(['manual', 'restart'])('Copilot clears the authorization when switchin
   const wrapper = mountDialog()
   await flushPromises()
   await wrapper.find('[data-proxy-picker]').setValue('px-1')
-  await wrapper.find('[data-vendor-radio="copilot"]').trigger('click')
+  wrapper.getComponent({ name: 'ElRadioGroupStub' }).vm.$emit('update:modelValue', 'copilot')
   await flushPromises()
+  await flushPromises()
+  await wrapper.find('[data-copilot-mode="oauth"]').trigger('click')
   await wrapper.find('[data-copilot-login-input]').setValue('demo-hash')
   await wrapper.find('[data-copilot-start]').trigger('click')
   await flushPromises()
@@ -434,7 +440,8 @@ test.each(['manual', 'restart'])('Copilot clears the authorization when switchin
 test.each(['paste', 'file'])('Copilot manual import reads nested JSON via %s', async (source) => {
   const wrapper = mountDialog([])
   await flushPromises()
-  await wrapper.get('[data-vendor-radio="copilot"]').trigger('click')
+  wrapper.getComponent({ name: 'ElRadioGroupStub' }).vm.$emit('update:modelValue', 'copilot')
+  await flushPromises()
   await wrapper.get('[data-copilot-mode="manual"]').trigger('click')
   const auth = { type: 'github_oauth', oauth_token: 'test', expected_login: 'demo-hash', expected_plan: 'business' }
   const text = JSON.stringify({ data: { auth_json: JSON.stringify(auth) } })

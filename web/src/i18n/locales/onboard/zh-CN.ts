@@ -20,7 +20,7 @@ export default {
   agyGuideButton: 'AGY 上号指引',
   oneCredential: '请一次只导入一份凭据 JSON 对象。',
   agyErrors: {
-    invalidJson: '不是合法的 JSON，请粘贴 RT 简写或完整 Antigravity CLI auth_json',
+    invalidJson: '不是合法的 JSON，请填写 RT 或粘贴完整 Antigravity CLI auth_json',
     jsonObject: 'auth_json 必须是 JSON 对象',
     unrecognized:
       '未识别到 AGY 凭据。请粘贴包含 token、auth_method 和 id_token_email 的完整对象，或仅含 refresh_token 的对象。',
@@ -81,8 +81,11 @@ export default {
   regionAria: '注册地区',
   selectRegion: '选择注册地区',
   hintRegionUS: '美国账号可不填自定义代理，平台会自动分配美国地区代理。',
-  hintRegionCustomProxy: '非美国地区须自备自定义代理；未填时平台会显示账号「绑定失败」。',
+  hintRegionCustomProxy: '仅美国（US）地区可使用平台自有代理',
+  authModeLabel: '授权方式',
   proxyLabel: '授权与上号代理',
+  systemProxy: '平台自有代理',
+  systemProxyNoOneClick: '使用平台自有代理不支持代理一键授权，如需使用请先选择已有代理或填写新代理。',
   hintProxySaved: '未更换代理时沿用已保存凭证中的代理。',
   hintProxyChange: '更换代理后需要重新授权，已填写的交付资料会保留。',
   hintProxyKeep: '沿用已保存凭证时请保持原代理；更换或清空代理选择后需要重新授权。',

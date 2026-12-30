@@ -141,6 +141,17 @@ test('a linked login_failed account offers reauthorize', async () => {
   expect(reauthButton(render(account(platform())))).toBeFalsy()
 })
 
+test.each([
+  [undefined, 'Claude'],
+  ['claude', 'Claude'],
+  ['agy', 'AGY'],
+  ['copilot', 'Copilot'],
+] as const)('the reauthorize copy names the %s vendor', (vendor, name) => {
+  const w = render({ ...account(platform({ status: 'login_failed', status_raw: 'login_failed' })), vendor })
+  expect(w.find('.platform-reauth-hint').text()).toBe(`${name} 登录失败，可重新授权后同步到平台。`)
+  expect(reauthButton(w)!.attributes('title')).toBe(`重新登录 ${name} 并更新平台凭证`)
+})
+
 test('a linked sync_failed account offers reauthorize', async () => {
   const w = render(
     account(platform({ status: 'sync_failed', status_raw: 'sync_failed', reason_text: 'cookie expired' })),

@@ -47,12 +47,45 @@ var migrations = []migration{
 	{26, "usage-snapshot-delivery-index", migrateUsageSnapshotDeliveryIndexV26},
 	{27, "bill-models-covering-index", migrateBillModelsCoveringIndexV27},
 	{28, "user-remark", migrateUserRemarkV28},
+	{29, "agent-hierarchy", migrateAgentHierarchyV29},
 }
 
 // migrateUserRemarkV28 stores a free-text note on each login account so
 // operators can tell accounts apart in the user list.
 func migrateUserRemarkV28(tx *sql.Tx) error {
 	return addColumns(tx, "users", []string{"remark TEXT NOT NULL DEFAULT ''"})
+}
+
+// migrateAgentHierarchyV29 adds the two-level agent tree: platform users keep
+// an empty agent_id, agents point at themselves, and subaccounts point at
+// their agent. Existing rows stay platform-direct.
+func migrateAgentHierarchyV29(tx *sql.Tx) error {
+	if err := addColumns(tx, "users", []string{
+		"kind TEXT NOT NULL DEFAULT 'platform'",
+		"agent_id TEXT NOT NULL DEFAULT ''",
+	}); err != nil {
+		return err
+	}
+	if err := addColumns(tx, "accounts", []string{"agent_id TEXT NOT NULL DEFAULT ''"}); err != nil {
+		return err
+	}
+	if err := addColumns(tx, "proxies", []string{"agent_id TEXT NOT NULL DEFAULT ''"}); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`UPDATE users SET kind='platform' WHERE COALESCE(kind,'')=''`); err != nil {
+		return err
+	}
+	if err := execAll(tx,
+		`CREATE INDEX IF NOT EXISTS ix_users_kind ON users(kind)`,
+		`CREATE INDEX IF NOT EXISTS ix_users_agent_id ON users(agent_id)`,
+		`CREATE INDEX IF NOT EXISTS ix_accounts_agent_id ON accounts(agent_id)`,
+		`CREATE INDEX IF NOT EXISTS ix_accounts_created_by ON accounts(created_by_user_id)`,
+		`CREATE INDEX IF NOT EXISTS ix_proxies_agent_id ON proxies(agent_id)`,
+		`CREATE INDEX IF NOT EXISTS ix_proxies_created_by ON proxies(created_by_user_id)`,
+	); err != nil {
+		return err
+	}
+	return seedBuiltinRoles(tx)
 }
 
 // migrateBillModelsCoveringIndexV27 lets channel usage and the model bill

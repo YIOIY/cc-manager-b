@@ -55,9 +55,8 @@ func TestOwnershipScopesAccountsProxiesJobsDashboard(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Operators list every account, but only their own proxies and jobs.
-	allAccounts := []string{accA, accB, "orphan"}
-	assertListIDs(t, opsA.do(http.MethodGet, "/api/v1/accounts?page=1&page_size=20", ""), allAccounts)
+	// Operators list only their own accounts, proxies and jobs.
+	assertListIDs(t, opsA.do(http.MethodGet, "/api/v1/accounts?page=1&page_size=20", ""), []string{accA})
 	assertListIDs(t, opsA.do(http.MethodGet, "/api/v1/proxies", ""), []string{proxyA})
 	// Bound proxies are hidden from the picker unless keep=account_id.
 	assertListIDs(t, opsA.do(http.MethodGet, "/api/v1/lookups/proxies", ""), nil)
@@ -114,7 +113,7 @@ func TestOwnershipScopesAccountsProxiesJobsDashboard(t *testing.T) {
 		t.Fatalf("opsA dashboard=%+v", dash.Data)
 	}
 
-	// Admin can filter accounts by owner; operators ignore the param and see all accounts.
+	// Admin can filter accounts by owner; operators ignore the param and still see only their own.
 	var meA struct {
 		Data struct {
 			User struct {
@@ -128,12 +127,12 @@ func TestOwnershipScopesAccountsProxiesJobsDashboard(t *testing.T) {
 	q.Set("owner_user_id", "unassigned")
 	assertListIDs(t, admin.do(http.MethodGet, "/api/v1/accounts?"+q.Encode(), ""), []string{"orphan"})
 	q.Set("owner_user_id", meA.Data.User.ID)
-	assertListIDs(t, opsA.do(http.MethodGet, "/api/v1/accounts?"+q.Encode(), ""), allAccounts)
-	assertListIDs(t, opsB.do(http.MethodGet, "/api/v1/accounts?"+q.Encode(), ""), allAccounts)
+	assertListIDs(t, opsA.do(http.MethodGet, "/api/v1/accounts?"+q.Encode(), ""), []string{accA})
+	assertListIDs(t, opsB.do(http.MethodGet, "/api/v1/accounts?"+q.Encode(), ""), []string{accB})
 
-	// Both roles can separate assigned accounts from the 未分配 tab.
-	assertListIDs(t, opsA.do(http.MethodGet, "/api/v1/accounts?page=1&page_size=20&owner_scope=assigned", ""), []string{accA, accB})
-	assertListIDs(t, opsA.do(http.MethodGet, "/api/v1/accounts?page=1&page_size=20&owner_scope=unassigned", ""), []string{"orphan"})
+	// Only admins see the 未分配 tab; operators stay on their own assigned rows.
+	assertListIDs(t, opsA.do(http.MethodGet, "/api/v1/accounts?page=1&page_size=20&owner_scope=assigned", ""), []string{accA})
+	assertListIDs(t, opsA.do(http.MethodGet, "/api/v1/accounts?page=1&page_size=20&owner_scope=unassigned", ""), nil)
 	assertListIDs(t, admin.do(http.MethodGet, "/api/v1/accounts?page=1&page_size=20&owner_scope=unassigned", ""), []string{"orphan"})
 	var scoped struct {
 		Data struct {

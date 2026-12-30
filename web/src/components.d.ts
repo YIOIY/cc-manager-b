@@ -23,6 +23,7 @@ declare module 'vue' {
     AnnouncementDialog: typeof import('./components/AnnouncementDialog.vue')['default']
     AssignUserDialog: typeof import('./components/AssignUserDialog.vue')['default']
     AttentionList: typeof import('./components/AttentionList.vue')['default']
+    AuthModeField: typeof import('./components/AuthModeField.vue')['default']
     BillModelsPanel: typeof import('./components/BillModelsPanel.vue')['default']
     BillSyncDialog: typeof import('./components/BillSyncDialog.vue')['default']
     BillSyncProgress: typeof import('./components/BillSyncProgress.vue')['default']

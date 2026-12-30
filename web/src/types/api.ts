@@ -43,6 +43,14 @@ export type Permission =
   | 'announcement.manage'
   | 'settings.view'
   | 'settings.manage'
+  | 'agents.view'
+  | 'agents.create'
+  | 'agents.update'
+  | 'agents.reset_password'
+  | 'subaccounts.view'
+  | 'subaccounts.create'
+  | 'subaccounts.update'
+  | 'subaccounts.reset_password'
 
 export interface RoleRef {
   id: string
@@ -64,6 +72,8 @@ export interface SessionUser {
   roles: RoleRef[]
   permissions: Permission[]
   is_admin: boolean
+  kind?: 'platform' | 'agent' | 'subaccount'
+  agent_id?: string
 }
 
 export interface SystemSettings {
@@ -94,6 +104,10 @@ export interface User {
   roles: RoleRef[]
   permissions: Permission[]
   is_admin: boolean
+  kind?: 'platform' | 'agent' | 'subaccount'
+  agent_id?: string
+  subaccount_count?: number
+  account_count?: number
 }
 
 export interface RoleRecord {

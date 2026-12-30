@@ -340,14 +340,14 @@ import type {
   PlatformProfileResult,
   Proxy,
   ProxyOption,
-  User,
 } from '../types/api'
 
 const { t, te } = useI18n()
 const route = useRoute()
 const router = useRouter()
-const { can, canOnboard, onboardAllowed, onboardBlockedMessage, owns, user, check } = useSession()
+const { can, canOnboard, onboardAllowed, onboardBlockedMessage, owns, user, check, isAgent } = useSession()
 const isAdmin = computed(() => !!user.value?.is_admin)
+const canFilterOwners = computed(() => isAdmin.value || isAgent())
 const listKey = computed(() => route.meta.list || 'accounts')
 // 未分配 accounts are visible to admins only, so only they get that tab.
 const accountStatusTabs = computed(() => {
@@ -358,8 +358,7 @@ const accountStatusTabs = computed(() => {
     { key: 'ban', label: 'list.statusTab.ban' },
     { key: 'abnormal', label: 'list.statusTab.abnormal' },
   ]
-  if (isAdmin.value || user.value?.roles.some((role) => role.id === 'role-operator'))
-    tabs.push({ key: 'unassigned', label: 'list.statusTab.unassigned' })
+  if (isAdmin.value) tabs.push({ key: 'unassigned', label: 'list.statusTab.unassigned' })
   return tabs
 })
 const canCreate = computed(
@@ -372,7 +371,7 @@ const ownerChoices = ref<Choice[]>([])
 const config = computed(() => {
   const base = listConfigs[listKey.value] || listConfigs.accounts!
   const filters = base.filters
-    .filter((f) => !f.adminOnly || isAdmin.value)
+    .filter((f) => !f.adminOnly || canFilterOwners.value)
     .map((f) => (f.key === 'owner_user_id' ? { ...f, options: ownerChoices.value } : f))
   return { ...base, filters }
 })
@@ -382,9 +381,9 @@ const connections = ref<ConnectionOption[]>([])
 const reconcileOpen = ref(false)
 const reconcileConnection = computed(() => connections.value.find((c) => c.web_configured && c.enabled) || null)
 async function loadOwnerChoices() {
-  if (!isAdmin.value || listKey.value !== 'accounts') return
+  if (!canFilterOwners.value || listKey.value !== 'accounts') return
   try {
-    const res = await api<User[]>('/users')
+    const res = await api<{ id: string; username: string; nickname: string }[]>('/lookups/owners')
     const users = (res.data || [])
       .slice()
       .sort((a, b) => (a.nickname || a.username).localeCompare(b.nickname || b.username, 'zh'))
@@ -411,7 +410,7 @@ async function loadLookups(keepAccountId?: string) {
   connections.value = c.data
   await loadOwnerChoices()
 }
-watch(isAdmin, () => {
+watch(canFilterOwners, () => {
   void loadOwnerChoices()
 })
 async function refreshOnboardingProxies() {

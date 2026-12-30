@@ -71,9 +71,9 @@ const stubs = {
   },
   'el-radio-group': radioGroupStub,
   'el-radio': {
-    props: ['value'],
+    props: ['value', 'disabled'],
     template:
-      '<button type="button" :data-vendor-radio="value" @click="$parent.$emit(\'update:modelValue\', value)"><slot /></button>',
+      '<button type="button" :disabled="disabled" :data-vendor-radio="value" @click="$parent.$emit(\'update:modelValue\', value)"><slot /></button>',
   },
   'el-button': {
     props: ['disabled', 'loading'],
@@ -160,7 +160,8 @@ test('proxies already shared by Copilot accounts are offered to Copilot only', a
   await wrapper.find('[data-vendor-radio="agy"]').trigger('click')
   await flushPromises()
   expect(options()).toEqual(['', 'free'])
-  await wrapper.find('[data-vendor-radio="copilot"]').trigger('click')
+  wrapper.getComponent({ name: 'ElRadioGroupStub' }).vm.$emit('update:modelValue', 'copilot')
+  await flushPromises()
   await flushPromises()
   expect(options()).toEqual(['', 'free', 'shared'])
   await wrapper.get('[data-proxy-picker]').setValue('shared')
@@ -168,8 +169,10 @@ test('proxies already shared by Copilot accounts are offered to Copilot only', a
   await flushPromises()
   expect(options()).toEqual(['', 'free'])
   expect((wrapper.get('[data-proxy-picker]').element as HTMLSelectElement).value).toBe('')
+  await wrapper.get('[data-agy-mode="oauth"]').trigger('click')
   expect(wrapper.get('[data-agy-start]').attributes('disabled')).toBeDefined()
-  await wrapper.find('[data-vendor-radio="copilot"]').trigger('click')
+  wrapper.getComponent({ name: 'ElRadioGroupStub' }).vm.$emit('update:modelValue', 'copilot')
+  await flushPromises()
   await flushPromises()
   await wrapper.get('[data-proxy-picker]').setValue('shared')
   await wrapper.find('[data-vendor-radio="claude"]').trigger('click')
@@ -198,7 +201,9 @@ test('selecting AGY shows guide entry button and opens AgyGuideDialog with RT/CL
   expect(wrapper.text()).toContain('~/.gemini/antigravity-cli/antigravity-oauth-token')
   expect(wrapper.text()).toContain('invalid_grant')
   expect(wrapper.text()).toContain('agy:account_ineligible')
-  expect(wrapper.find('[data-copy-agy-rt]').exists()).toBe(true)
+  expect(wrapper.get('[data-agy-rt-example]').text()).toBe('EXAMPLE_REFRESH_TOKEN')
+  expect(wrapper.get('[data-agy-rt-submit]').text()).toBe('{"refresh_token":"EXAMPLE_REFRESH_TOKEN"}')
+  expect(wrapper.find('[data-copy-agy-rt]').exists()).toBe(false)
   expect(wrapper.find('[data-copy-agy-feedback]').exists()).toBe(true)
 })
 
@@ -220,15 +225,17 @@ test('AGY one-click requires proxy even for US; manual RT on US submits without 
   await wrapper.find('[data-vendor-radio="agy"]').trigger('click')
   await flushPromises()
 
-  // One-click mode without proxy on US blocks login and disables login.
-  expect(wrapper.get('[data-oauth-blocker]').text()).toContain('先选择或添加代理')
-  expect(wrapper.find('[data-agy-start]').attributes('disabled')).toBeDefined()
+  // The system proxy keeps manual mode and locks one-click authorization.
+  expect(wrapper.get('[data-agy-mode="manual"]').classes()).toContain('is-active')
+  expect(wrapper.get('[data-agy-mode="oauth"]').attributes('disabled')).toBeDefined()
+  expect(wrapper.find('[data-system-proxy-hint]').exists()).toBe(true)
+  expect(wrapper.find('[data-agy-start]').exists()).toBe(false)
+  expect(wrapper.find('[data-agy-fill-rt]').exists()).toBe(false)
+  expect((wrapper.get('[data-agy-manual-input]').element as HTMLInputElement).value).toBe('')
+  expect(wrapper.get('[data-agy-manual-parse]').attributes('disabled')).toBeDefined()
 
-  // Switch to manual auth_json mode and paste RT shorthand.
-  await wrapper.find('[data-agy-mode="manual"]').trigger('click')
-  await flushPromises()
-
-  await wrapper.find('[data-agy-manual-input]').setValue('{"refresh_token":"1//real-rt"}')
+  // A bare RT is wrapped into the RT shorthand on submit.
+  await wrapper.find('[data-agy-manual-input]').setValue('1//real-rt')
   await wrapper.find('[data-agy-manual-parse]').trigger('click')
   await flushPromises()
   expect(wrapper.find('[data-agy-manual-done]').exists()).toBe(true)

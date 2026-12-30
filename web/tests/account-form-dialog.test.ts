@@ -100,7 +100,11 @@ const stubs = {
     props: ['value', 'label', 'disabled'],
   },
   'el-radio-group': radioGroup,
-  'el-radio': { template: '<label><slot /></label>' },
+  'el-radio': {
+    props: ['value', 'disabled'],
+    template:
+      '<label :disabled="disabled || undefined" @click="!disabled && $parent.$emit(\'update:modelValue\', value)"><slot /></label>',
+  },
   'el-alert': { template: '<div class="alert">{{ title }}</div>', props: ['title'] },
   'el-button': {
     template: '<button type="button" :disabled="disabled || loading" @click="$emit(\'click\')"><slot /></button>',
@@ -139,8 +143,19 @@ function setup(account: Account | null = null) {
   wrappers.push(w)
   return w
 }
+async function pickProxy(w: VueWrapper, id = 'px') {
+  await w.get('[data-proxy-source="existing"]').trigger('click')
+  await w.get('#field-proxy select').setValue(id)
+}
+async function oneClickTab(w: VueWrapper) {
+  await w.get('[data-proxy-source="existing"]').trigger('click')
+  await w.get('[data-claude-mode="oauth"]').trigger('click')
+  await flushPromises()
+}
 async function authorize(w: VueWrapper) {
-  await w.get('#field-proxy select').setValue('px')
+  await pickProxy(w)
+  await w.get('[data-claude-mode="oauth"]').trigger('click')
+  await flushPromises()
   await w.get('.fake-oauth').trigger('click')
   await flushPromises()
 }
@@ -165,23 +180,30 @@ test('Claude offers proxy one-click and manual auth.json tabs with a guide, with
   const w = setup()
   const tabs = w.findAll('[data-claude-mode]')
   expect(tabs.map((tab) => tab.text())).toEqual(['代理一键授权', '手动填 / 上传 auth.json'])
-  expect(w.get('[data-claude-mode="oauth"]').classes()).toContain('is-active')
-  expect(w.find('.fake-oauth').exists()).toBe(true)
-  expect(w.find('[data-import-input]').exists()).toBe(false)
+  expect(w.get('[data-claude-mode="manual"]').classes()).toContain('is-active')
+  expect(w.get('[data-claude-mode="oauth"]').attributes('disabled')).toBeDefined()
+  expect(w.get('[data-system-proxy-hint]').text()).toContain('使用平台自有代理不支持代理一键授权')
+  expect(w.find('.fake-oauth').exists()).toBe(false)
+  expect(w.find('[data-import-input]').exists()).toBe(true)
   expect(w.text()).not.toContain('手动填写凭证')
   expect(w.get('[data-claude-guide-btn]').text()).toContain('CC 上号指引')
   expect(w.get('[data-download-claude-script]').attributes('href')).toBe('/downloads/claude_oauth.py')
   expect(w.text()).toContain('read -rs PROXY && echo && python3 claude_oauth.py --proxy "$PROXY"')
 
-  await manualTab(w)
+  await oneClickTab(w)
+  expect(w.find('.fake-oauth').exists()).toBe(true)
+  expect(w.find('[data-system-proxy-hint]').exists()).toBe(false)
+  await w.get('[data-proxy-source="system"]').trigger('click')
+  await flushPromises()
   expect(w.find('.fake-oauth').exists()).toBe(false)
+  expect(w.get('[data-claude-mode="oauth"]').attributes('disabled')).toBeDefined()
   expect(w.get('[data-claude-panel-download]').attributes('href')).toBe('/downloads/claude_oauth.py')
   expect(w.get('[data-claude-file-input]').attributes('accept')).toContain('.json')
 })
 
 test.each(['switch-tab', 'reopen'])('a Claude JSON file still being read is discarded after %s', async (action) => {
   const w = setup()
-  await w.get('#field-proxy select').setValue('px')
+  await pickProxy(w)
   await manualTab(w)
   let finishRead!: (text: string) => void
   const file = { text: () => new Promise<string>((resolve) => (finishRead = resolve)) }
@@ -265,7 +287,15 @@ test('starts with connection and region before proxy, and does not expose busine
   const w = setup()
   await flushPromises()
   expect(w.find('#field-password').exists()).toBe(false)
-  expect(w.find('#field-register-location').exists()).toBe(true)
+  expect((w.get('#field-register-location select').element as HTMLSelectElement).value).toBe('US')
+  const vendor = w.get('.vendor-row').element
+  expect(
+    w.get('#field-connection').element.compareDocumentPosition(vendor) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy()
+  expect(
+    vendor.compareDocumentPosition(w.get('#field-register-location').element) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy()
+  await oneClickTab(w)
   // One-click authorization needs a proxy in every region, US included.
   expect(w.get('.fake-oauth').attributes('disabled')).toBeDefined()
   expect(w.get('[data-oauth-blocker]').text()).toContain('先选择或添加代理')
@@ -412,26 +442,26 @@ test('after a Claude submission the wizard keeps the platform and requires a dif
   expect(JSON.parse(second[1].body).auth_json.claude_device_ids).toEqual(['dev-1', 'dev-2'])
 })
 
-test('the last used proxy is preselected next time while an unusable one is ignored', async () => {
+test('a new account always starts on the system proxy', async () => {
   localStorage.setItem('cc-manager:last-proxy', 'px2')
   const w = setup()
   await flushPromises()
-  expect((w.get('#field-proxy select').element as HTMLSelectElement).value).toBe('px2')
-  expect(w.get('.fake-oauth').attributes('disabled')).toBeUndefined()
-  w.unmount()
-  localStorage.setItem('cc-manager:last-proxy', 'gone')
-  const again = setup()
+  expect(w.get('.proxy-source-tab.is-active').attributes('data-proxy-source')).toBe('system')
+  expect(w.find('#field-proxy select').exists()).toBe(false)
+  await pickProxy(w, 'px2')
+  await w.get('[data-claude-mode="oauth"]').trigger('click')
   await flushPromises()
-  // The stale proxy is ignored, and US one-click login still needs a pool proxy.
-  expect(again.get('.fake-oauth').attributes('disabled')).toBeDefined()
-  await again.get('#field-register-location select').setValue('JP')
-  expect(again.get('.fake-oauth').attributes('disabled')).toBeDefined()
-  expect(again.get('[data-oauth-blocker]').text()).toContain('先选择或添加代理')
+  expect(w.get('.fake-oauth').attributes('disabled')).toBeUndefined()
+  await w.get('[data-proxy-source="system"]').trigger('click')
+  await flushPromises()
+  expect(w.get('[data-claude-mode="manual"]').classes()).toContain('is-active')
+  expect(w.get('[data-claude-mode="oauth"]').attributes('disabled')).toBeDefined()
 })
 
 test('the disabled login button says what is missing and jumps to that field', async () => {
   const w = setup()
   await flushPromises()
+  await oneClickTab(w)
   await w.get('#field-register-location select').setValue('JP')
   expect(w.get('[data-oauth-blocker]').text()).toContain('先选择或添加代理')
   await w.get('#field-proxy select').setValue('px')
@@ -507,7 +537,7 @@ test('explicit account replacement clears old password, subscription dates and d
 })
 test('complete JSON imports can reach review and partial imports retain missing-field guidance', async () => {
   const w = setup()
-  await w.get('#field-proxy select').setValue('px')
+  await pickProxy(w)
   await manualTab(w)
   await w.get('[data-import-input]').setValue(
     JSON.stringify({
@@ -527,7 +557,7 @@ test('complete JSON imports can reach review and partial imports retain missing-
 })
 test('partial imports expose required credential fields instead of falsely permitting review', async () => {
   const w = setup()
-  await w.get('#field-proxy select').setValue('px')
+  await pickProxy(w)
   await manualTab(w)
   await w.get('[data-import-input]').setValue('{"access_token":"a","refresh_token":"r"}')
   await w.get('[data-import]').trigger('click')
@@ -603,7 +633,8 @@ test('close asks before discarding entered credentials, cancellation keeps the f
   expect(w.emitted('update:modelValue')?.at(-1)).toEqual([false])
   await w.setProps({ modelValue: false })
   await w.setProps({ modelValue: true })
-  expect(w.get('.fake-oauth').text()).toBe('登录 Claude')
+  expect(w.get('[data-claude-mode="manual"]').classes()).toContain('is-active')
+  expect((w.get('[data-import-input]').element as HTMLInputElement).value).toBe('')
   expect(w.find('#field-password').exists()).toBe(false)
 })
 
@@ -688,7 +719,7 @@ test('an unsaved new proxy blocks advancing even when the saved credential alrea
     credentials_configured: true,
     password_configured: true,
   } as Account)
-  await w.get('.proxy-source-tab:not(.is-active)').trigger('click')
+  await w.get('[data-proxy-source="new"]').trigger('click')
   await w.get('[data-proxy-address]').setValue('host:8080')
   await next(w)
   expect(w.find('[data-review]').exists()).toBe(false)
@@ -741,13 +772,15 @@ test('saved credential errors return to reauthorization while retaining business
   await w.get('[data-submit]').trigger('click')
   await flushPromises()
   // Validation may land on step 2 (资料); return to connection to re-authorize.
-  if (w.find('.fake-oauth').exists() === false) {
+  if (w.find('[data-claude-mode-switch]').exists() === false) {
     await w.get('[data-back]').trigger('click')
     await flushPromises()
   }
-  expect(w.get('.fake-oauth').isVisible()).toBe(true)
+  expect(w.get('[data-claude-mode-switch]').isVisible()).toBe(true)
   expect(w.text()).toContain('req-saved')
   authorization = { ...fixture, auth_json: { ...fixture.auth_json, email: 'old@example.com' } }
+  await w.get('[data-claude-mode="oauth"]').trigger('click')
+  await flushPromises()
   await w.get('.fake-oauth').trigger('click')
   await next(w)
   expect(w.get('[data-review]').text()).toContain('2026-01-01')
@@ -1164,6 +1197,9 @@ test('AGY keeps credentials through review and renews an expired session without
   w.getComponent({ name: radioGroup.name }).vm.$emit('update:modelValue', 'agy')
   await flushPromises()
   expect(w.find('[data-claude-mode-switch]').exists()).toBe(false)
+  await w.get('[data-proxy-source="existing"]').trigger('click')
+  await w.get('[data-agy-mode="oauth"]').trigger('click')
+  await flushPromises()
   expect(w.get('[data-oauth-blocker]').text()).toContain('先选择或添加代理')
   await w.get('#field-proxy select').setValue('px')
   await authorizeAgy(w, 'agy-session')
@@ -1286,9 +1322,10 @@ test('a proxy saved inside the wizard becomes the selection and enables login fo
   const w = setup()
   await flushPromises()
   await w.get('#field-register-location select').setValue('JP')
+  await oneClickTab(w)
   expect(w.get('.fake-oauth').attributes('disabled')).toBeDefined()
   fetchMock.mockResolvedValueOnce(response({ id: 'px3' }))
-  await w.get('.proxy-source-tab:not(.is-active)').trigger('click')
+  await w.get('[data-proxy-source="new"]').trigger('click')
   await w.get('[data-proxy-address]').setValue('http://proxy.example.com:8080')
   // The picker reports busy while it saves, then hands over the new id as the
   // selection; the busy signal must not swallow that selection.

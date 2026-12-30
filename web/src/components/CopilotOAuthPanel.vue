@@ -1,29 +1,14 @@
 <template>
   <div class="copilot-oauth-panel claude-oauth-panel">
-    <div class="copilot-mode-switch" role="tablist">
-      <button
-        type="button"
-        role="tab"
-        data-copilot-mode="oauth"
-        :aria-selected="mode === 'oauth'"
-        :class="['copilot-mode-tab', { 'is-active': mode === 'oauth' }]"
-        :disabled="busy"
-        @click="switchMode('oauth')"
-      >
-        {{ t('components.copilotOAuth.modeOneClick') }}
-      </button>
-      <button
-        type="button"
-        role="tab"
-        data-copilot-mode="manual"
-        :aria-selected="mode === 'manual'"
-        :class="['copilot-mode-tab', { 'is-active': mode === 'manual' }]"
-        :disabled="busy"
-        @click="switchMode('manual')"
-      >
-        {{ t('components.copilotOAuth.modeManual') }}
-      </button>
-    </div>
+    <AuthModeField
+      vendor="copilot"
+      :mode="mode"
+      :one-click-label="t('components.copilotOAuth.modeOneClick')"
+      :manual-label="t('components.copilotOAuth.modeManual')"
+      :disabled="busy"
+      :system-proxy="systemProxy"
+      @change="switchMode"
+    />
 
     <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon />
 
@@ -187,6 +172,7 @@ import { api, ApiError, errorMessage } from '../api'
 import { copyText } from '../utils/clipboard'
 import { onboardAllowed, onboardBlockedMessage } from '../composables/useSession'
 import { GITHUB_USERNAME_PATTERN, parseCopilotAuthJson, type CopilotAuthPayload } from '../model/account-form'
+import AuthModeField from './AuthModeField.vue'
 
 export type CopilotOAuthSummary = {
   oauth_session_id: string
@@ -218,6 +204,7 @@ const props = defineProps<{
   disabled?: boolean
   compact?: boolean
   initialMode?: 'oauth' | 'manual'
+  systemProxy?: boolean
   manualAuth?: CopilotAuthPayload | null
 }>()
 
@@ -233,7 +220,7 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
-const mode = ref<'oauth' | 'manual'>(props.initialMode || 'oauth')
+const mode = ref<'oauth' | 'manual'>(props.systemProxy ? 'manual' : props.initialMode || 'manual')
 const initialLogin = (val?: string) => (val && GITHUB_USERNAME_PATTERN.test(val.trim()) ? val.trim() : '')
 const githubLogin = ref(initialLogin(props.account))
 const pending = ref<Pending | null>(null)
@@ -277,6 +264,7 @@ async function cancelSession(id?: string) {
 
 function switchMode(next: 'oauth' | 'manual') {
   if (mode.value === next || busy.value) return
+  if (next === 'oauth' && props.systemProxy) return
   if (next === 'manual' && pending.value) {
     generation++
     const id = pending.value.id

@@ -43,6 +43,16 @@ func (a *App) auditEvents(w http.ResponseWriter, r *http.Request) {
 	f.contains("resource_id", q.Get("resource_id"))
 	f.dateRange("created_at", q.Get("created_from"), q.Get("created_to"))
 	f.keyword(q.Get("q"), "CAST(id AS TEXT)", "action", "resource_type", "resource_id", "detail")
+	scope := ownershipFrom(r)
+	if !scope.Admin {
+		if scope.Agent {
+			f.where = append(f.where, `actor IN (SELECT username FROM users WHERE agent_id=?)`)
+			f.args = append(f.args, scope.AgentID)
+		} else {
+			f.where = append(f.where, "actor=?")
+			f.args = append(f.args, sessionUser(r).Username)
+		}
+	}
 	total := 0
 	limit, offset := 500, 0
 	if paged {

@@ -26,9 +26,9 @@ func (a *App) lookupProxies(w http.ResponseWriter, r *http.Request) {
 	query := `SELECT p.id,p.name,p.scheme,p.host,p.port,p.enabled,COALESCE(b.shared,0)
 		FROM proxies p LEFT JOIN (` + bound + ` GROUP BY proxy_id) b ON b.proxy_id=p.id
 		WHERE COALESCE(b.exclusive,0)=0`
-	if !scope.Admin {
-		query += ` AND p.created_by_user_id=?`
-		args = append(args, scope.UserID)
+	if frag, ownerArgs := scope.sqlAnd("p.created_by_user_id"); frag != "" {
+		query += frag
+		args = append(args, ownerArgs...)
 	}
 	query += ` ORDER BY p.enabled DESC,p.name,p.host,p.rowid`
 	rows, err := a.DB.QueryContext(r.Context(), query, args...)

@@ -58,7 +58,7 @@ for (const locale of LOCALES) {
     await page.goto('/accounts')
     await page.getByRole('button', { name: labels.newAccount, exact: true }).first().click()
     const wizard = page.locator('.account-wizard')
-    await wizard.getByRole('button', { name: labels.newProxy, exact: true }).click()
+    await wizard.locator('[data-proxy-source="new"]', { hasText: labels.newProxy }).click()
     await expect(wizard.locator('#onboarding-proxy-host')).toBeVisible()
     await expect(wizard.locator('#onboarding-proxy-port')).toBeVisible()
     await expect(wizard.locator('#onboarding-proxy-scheme')).toBeVisible()

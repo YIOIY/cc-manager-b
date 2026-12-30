@@ -21,11 +21,12 @@
           <div class="copilot-guide-mode-card">
             <strong>{{ t('components.agyGuide.modeRtTitle') }}</strong>
             <p>{{ t('components.agyGuide.modeRtDesc') }}</p>
-            <div class="copilot-guide-cmd-row">
+            <div class="copilot-guide-cmd-row" data-agy-rt-example>
               <code>{{ rtExample }}</code>
-              <el-button size="small" data-copy-agy-rt @click="copyRt">
-                <Copy :size="13" />{{ rtCopied ? t('components.agyGuide.rtCopied') : t('components.agyGuide.copyRt') }}
-              </el-button>
+            </div>
+            <p>{{ t('components.agyGuide.rtSubmitLabel') }}</p>
+            <div class="copilot-guide-cmd-row" data-agy-rt-submit>
+              <code>{{ rtSubmitExample }}</code>
             </div>
           </div>
 
@@ -108,7 +109,8 @@ const emit = defineEmits<{ 'update:modelValue': [value: boolean] }>()
 
 const { t, tm } = useI18n()
 
-const rtExample = '{"refresh_token":"EXAMPLE_REFRESH_TOKEN"}'
+const rtExample = 'EXAMPLE_REFRESH_TOKEN'
+const rtSubmitExample = JSON.stringify({ refresh_token: rtExample })
 const proxyExampleNoAuth = 'http://proxy.example.com:8080'
 const proxyExampleWithAuth = 'socks5://USER:PASS@proxy.example.com:1080'
 const cliJsonExample = `{
@@ -129,18 +131,8 @@ const tableRows = computed(
 )
 const feedbackTemplate = computed(() => t('components.agyGuide.feedbackTemplate'))
 
-const rtCopied = ref(false)
 const feedbackCopied = ref(false)
-let rtTimer: ReturnType<typeof setTimeout> | undefined
 let feedbackTimer: ReturnType<typeof setTimeout> | undefined
-
-async function copyRt() {
-  if (await copyText(rtExample)) {
-    rtCopied.value = true
-    clearTimeout(rtTimer)
-    rtTimer = setTimeout(() => (rtCopied.value = false), 1800)
-  }
-}
 
 async function copyFeedback() {
   if (await copyText(feedbackTemplate.value)) {

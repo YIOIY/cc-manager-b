@@ -64,11 +64,20 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
   const step = ref(1)
   const edit = ref<AccountForm>({})
   const source = ref<'oauth' | 'import' | 'manual' | 'saved' | ''>('')
-  const agyMode = ref<'oauth' | 'manual'>('oauth')
+  const agyMode = ref<'oauth' | 'manual'>('manual')
   const agyGuideOpen = ref(false)
-  const copilotMode = ref<'oauth' | 'manual'>('oauth')
+  const copilotMode = ref<'oauth' | 'manual'>('manual')
   const copilotGuideOpen = ref(false)
-  const claudeMode = ref<'oauth' | 'manual'>('oauth')
+  const claudeMode = ref<'oauth' | 'manual'>('manual')
+  const proxySource = ref<'system' | 'existing' | 'new'>('system')
+  // The dedicated reauth flow keeps its one-click default and saved-proxy reuse.
+  const systemProxy = computed(() => !props.forceReauth && proxySource.value === 'system')
+  function resetCredentialModes() {
+    const mode = props.forceReauth ? 'oauth' : 'manual'
+    agyMode.value = mode
+    copilotMode.value = mode
+    claudeMode.value = mode
+  }
   const claudeGuideOpen = ref(false)
   const credentialPaste = ref('')
   const notice = ref<unknown>(null)
@@ -237,7 +246,9 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
           ? t('onboard.proxyFromCredential')
           : savedCredentials.value || canReuseCredentialFields.value
             ? t('onboard.proxyFromSaved')
-            : t('onboard.notSelected')
+            : systemProxy.value
+              ? t('onboard.systemProxy')
+              : t('onboard.notSelected')
   })
   const catalogPlans = ref<Choice[]>([])
   const plansLoading = ref(false)
@@ -379,7 +390,6 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
     { key: 'plan_end_time', label: t('onboard.subscriptionEnd'), anchor: fieldAnchors.planEnd },
   ] as const
   const LAST_CONNECTION_KEY = 'cc-manager:last-connection'
-  const LAST_PROXY_KEY = 'cc-manager:last-proxy'
   const enabledConnections = computed(() => props.connections.filter((c) => c.enabled))
   let initialForm = ''
   let idempotencyKey = ''
@@ -405,24 +415,12 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
     }
     return enabledConnections.value.some((c) => c.id === last) ? last : ''
   }
-  function remembered(key: string) {
-    try {
-      return localStorage.getItem(key) || ''
-    } catch {
-      return ''
-    }
-  }
   function remember(key: string, value: string) {
     try {
       localStorage.setItem(key, value)
     } catch {
       /* optional preference */
     }
-  }
-  // The proxy used last time, as long as it is still in the pool and enabled.
-  function defaultProxy(vendor: string) {
-    const last = remembered(LAST_PROXY_KEY)
-    return proxiesForVendor(vendor).some((p) => p.id === last && p.enabled) ? last : ''
   }
   function blank(vendor: AccountForm['vendor'] = 'claude'): AccountForm {
     return {
@@ -436,7 +434,7 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
       credential_type: 'claude',
       verification_status: 'not_required',
       platform_connection_id: defaultConnection(),
-      proxy_id: defaultProxy(vendor || 'claude'),
+      proxy_id: '',
     }
   }
   function clearCredential(target: AccountForm) {
@@ -506,6 +504,7 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
     resetNotices()
   }
   function setAgyMode(mode: 'oauth' | 'manual') {
+    if (mode === 'oauth' && systemProxy.value) return
     agyMode.value = mode
     delete fieldErrors.value.proxy_id
     resetNotices()
@@ -557,6 +556,7 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
     resetNotices()
   }
   function setCopilotMode(mode: 'oauth' | 'manual') {
+    if (mode === 'oauth' && systemProxy.value) return
     copilotMode.value = mode
     delete fieldErrors.value.proxy_id
     resetNotices()
@@ -663,6 +663,7 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
       }
     rotateIdempotencyKey()
     edit.value.proxy_id = id
+    if (id) proxySource.value = 'existing'
     if (keepSaved) {
       // Changing the exit requires a fresh authorization, including saved-token sync.
       replaceSavedCredential()
@@ -684,6 +685,33 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
     }
     // Keep the mounted panel and pending link until explicit replacement.
     oauthBusy.value = false
+    resetNotices()
+  }
+  async function changeProxySource(next: 'system' | 'existing' | 'new') {
+    if (next === proxySource.value || rebinding) return
+    if (next === 'system' && locationNeedsCustomProxy.value) return
+    if (edit.value.proxy_id) {
+      await changeProxy('')
+      if (edit.value.proxy_id) return
+    }
+    proxySource.value = next
+    if (!systemProxy.value) return
+    const wasOAuth = agyMode.value === 'oauth' || copilotMode.value === 'oauth' || claudeMode.value === 'oauth'
+    if (!wasOAuth) return
+    if (oauthSessionId.value || edit.value.oauth_session_id || source.value === 'oauth') {
+      await releaseOAuthSession()
+      rotateIdempotencyKey()
+      if (source.value === 'oauth') {
+        clearCredential(edit.value)
+        source.value = ''
+        oauthIdentity.value = null
+        oauthWarnings.value = []
+      }
+    }
+    resetCredentialModes()
+    authorizationStarted.value = false
+    proxyChanged.value = false
+    oauthGeneration.value++
     resetNotices()
   }
   function replaceSavedCredential() {
@@ -808,6 +836,7 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
   /** Claude credentials share one set of fields, so switching tabs drops the other tab's result. */
   async function setClaudeMode(mode: 'oauth' | 'manual') {
     if (claudeMode.value === mode || busy.value) return
+    if (mode === 'oauth' && systemProxy.value) return
     if (source.value === 'oauth' || source.value === 'import' || oauthSessionId.value) {
       await releaseOAuthSession()
       rotateIdempotencyKey()
@@ -1080,7 +1109,6 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
       )
       committedOAuthSession()
       remember(LAST_CONNECTION_KEY, String(edit.value.platform_connection_id || ''))
-      remember(LAST_PROXY_KEY, String(edit.value.proxy_id || ''))
       credentialPaste.value = ''
       if (edit.value.id) {
         edit.value = {}
@@ -1323,11 +1351,9 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
       oauthIdentity.value = null
       oauthWarnings.value = []
       source.value = ''
-      agyMode.value = 'oauth'
+      resetCredentialModes()
       agyGuideOpen.value = false
-      copilotMode.value = 'oauth'
       copilotGuideOpen.value = false
-      claudeMode.value = 'oauth'
       claudeGuideOpen.value = false
       oauthBusy.value = false
       proxyBusy.value = false
@@ -1362,9 +1388,12 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
             balance: row.balance === undefined || row.balance === '' ? undefined : Number(row.balance),
             tags: [...new Set((row.tags || []).map(normalizeAccountTag))],
             credential_type: 'claude',
+            register_location: row.register_location || (props.forceReauth ? row.register_location : 'US'),
             platform_connection_id: props.connectionId || row.submission_job?.connection_id || defaultConnection(),
           }
         : blank()
+      proxySource.value =
+        edit.value.proxy_id || props.forceReauth || locationNeedsCustomProxy.value ? 'existing' : 'system'
       if (keepsSavedCredential(edit.value)) {
         source.value = 'saved'
         captureKnown()
@@ -1400,6 +1429,9 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
       void loadPlans(String(connectionId || ''), connectionChanged || vendorChanged)
     },
   )
+  watch(locationNeedsCustomProxy, (needsCustom) => {
+    if (needsCustom && proxySource.value === 'system') proxySource.value = 'existing'
+  })
   watch(
     () => edit.value.account,
     (account, previous) => {
@@ -1413,9 +1445,7 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
     (vendor, previous) => {
       if (!previous || vendor === previous || edit.value.id) return
       if (edit.value.proxy_id && !poolProxyReady.value) edit.value.proxy_id = ''
-      agyMode.value = 'oauth'
-      copilotMode.value = 'oauth'
-      claudeMode.value = 'oauth'
+      resetCredentialModes()
       edit.value.agy_auth_json = null
       edit.value.copilot_auth_json = null
       edit.value.plan = ''
@@ -1553,6 +1583,9 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
     onAuthorizationStarted,
     proxyCreated,
     changeProxy,
+    proxySource,
+    systemProxy,
+    changeProxySource,
     replaceSavedCredential,
     startReauthorize,
     changeAccount,

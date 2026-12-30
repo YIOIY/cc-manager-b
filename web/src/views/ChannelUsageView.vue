@@ -36,7 +36,7 @@
       <el-option v-for="a in filteredAccounts" :key="a.upstream_id" :label="optionLabel(a)" :value="a.upstream_id" />
     </el-select>
     <el-select
-      v-if="isAdmin"
+      v-if="isAdmin || isAgent()"
       class="cu-owners"
       v-model="ownerUserIds"
       multiple
@@ -132,7 +132,7 @@ type DayTotalRow = { kind: 'day_total'; bill_date: string; cost_usd: string }
 type TableRow = DetailRow | DayTotalRow
 
 const { t } = useI18n()
-const { user } = useSession()
+const { user, isAgent } = useSession()
 const isAdmin = computed(() => !!user.value?.is_admin)
 
 const connections = ref<ConnectionOption[]>([])
@@ -237,7 +237,8 @@ function filterParams(includePage: boolean) {
     params.set('page_size', String(pageSize.value))
   }
   if (upstreamIds.value.length) params.set('upstream_ids', upstreamIds.value.join(','))
-  if (isAdmin.value && ownerUserIds.value.length) params.set('owner_user_ids', ownerUserIds.value.join(','))
+  if ((isAdmin.value || isAgent()) && ownerUserIds.value.length)
+    params.set('owner_user_ids', ownerUserIds.value.join(','))
   return params
 }
 

@@ -5,6 +5,16 @@ import { session } from '../src/api'
 const permission = vi.hoisted(() => ({ allowed: true }))
 vi.mock('../src/composables/useSession', () => ({ can: () => permission.allowed }))
 const stubs = {
+  'el-radio-group': {
+    props: ['modelValue'],
+    emits: ['update:modelValue'],
+    template: '<div><slot /></div>',
+  },
+  'el-radio': {
+    props: ['value', 'disabled'],
+    template:
+      '<button type="button" :disabled="disabled" @click="$parent.$emit(\'update:modelValue\', value)"><slot /></button>',
+  },
   'el-input': {
     props: ['modelValue', 'id'],
     template: '<input :id="id" :value="modelValue" @input="$emit(\'update:modelValue\',$event.target.value)" />',
@@ -37,6 +47,7 @@ test('parses an authenticated address, creates once and returns a pool id withou
   const fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify({ data: { id: 'created' } }), { status: 201 }))
   vi.stubGlobal('fetch', fetch)
   const w = mount(OnboardingProxyPicker, { props: { modelValue: '', proxies: [] }, global: { stubs } })
+  await w.get('[data-proxy-source="new"]').trigger('click')
   expect(w.find('[data-proxy-address]').exists()).toBe(true)
   await w.get('[data-proxy-address]').setValue('http://alice:secret@proxy.example.com:8080')
   await flushPromises()
@@ -69,6 +80,7 @@ test('a malformed paste leaves host editable and a failed create preserves input
     )
   vi.stubGlobal('fetch', fetch)
   const w = mount(OnboardingProxyPicker, { props: { modelValue: '', proxies: [] }, global: { stubs } })
+  await w.get('[data-proxy-source="new"]').trigger('click')
   await w.get('[data-proxy-address]').setValue('ftp://host:20')
   await flushPromises()
   expect((w.get('[data-proxy-address]').element as HTMLInputElement).value).toBe('ftp://host:20')
@@ -88,14 +100,14 @@ test('a malformed paste leaves host editable and a failed create preserves input
 test('users without proxy-create permission can select existing proxies but cannot create one', async () => {
   permission.allowed = false
   const w = mount(OnboardingProxyPicker, { props: { modelValue: '', proxies: [] }, global: { stubs } })
-  const tabs = w.findAll('.proxy-source-tab')
-  expect(tabs[1]!.attributes('disabled')).toBeDefined()
-  expect(tabs[0]!.attributes('disabled')).toBeUndefined()
-  await tabs[1]!.trigger('click')
-  expect(tabs[1]!.classes()).not.toContain('is-active')
+  const create = w.get('[data-proxy-source="new"]')
+  expect(create.attributes('disabled')).toBeDefined()
+  expect(w.get('[data-proxy-source="existing"]').attributes('disabled')).toBeUndefined()
+  await create.trigger('click')
+  expect(create.classes()).not.toContain('is-active')
   w.unmount()
 })
-test('with no usable proxy the picker opens on the new-proxy form without blocking until the user commits to it', async () => {
+test('the picker defaults to the system proxy and blocks only while a new proxy is being entered', async () => {
   const w = mount(OnboardingProxyPicker, {
     props: {
       modelValue: '',
@@ -103,22 +115,25 @@ test('with no usable proxy the picker opens on the new-proxy form without blocki
     },
     global: { stubs },
   })
-  expect(w.get('.proxy-source-tab.is-active').attributes('aria-pressed')).toBe('true')
-  expect(w.find('[data-proxy-address]').exists()).toBe(true)
+  expect(w.get('.proxy-source-tab.is-active').attributes('data-proxy-source')).toBe('system')
+  expect(w.get('.proxy-source-tab.is-active').text()).toBe('使用平台自有代理')
+  expect(w.text()).not.toContain('待接入')
+  expect(w.find('[data-proxy-address]').exists()).toBe(false)
+  expect(w.find('select').exists()).toBe(false)
   expect(w.emitted('pending')).toBeUndefined()
-  await w.get('[data-proxy-address]').setValue('http://proxy.example.com:8080')
+  await w.get('[data-proxy-source="new"]').trigger('click')
   expect(w.emitted('pending')?.at(-1)).toEqual([true])
-  await w.get('[data-proxy-address]').setValue('')
+  expect(w.find('[data-proxy-address]').exists()).toBe(true)
+  await w.get('[data-proxy-source="system"]').trigger('click')
   expect(w.emitted('pending')?.at(-1)).toEqual([false])
   w.unmount()
-  const withPool = mount(OnboardingProxyPicker, {
-    props: { modelValue: '', proxies: [{ id: 'p', name: 'A', host: 'h', port: 1, scheme: 'http', enabled: true }] },
+  const bound = mount(OnboardingProxyPicker, {
+    props: {
+      modelValue: 'p',
+      proxies: [{ id: 'p', name: 'A', host: 'h', port: 1, scheme: 'http', enabled: true }],
+    },
     global: { stubs },
   })
-  expect(withPool.find('[data-proxy-address]').exists()).toBe(false)
-  expect(withPool.emitted('pending')).toBeUndefined()
-  await withPool.get('.proxy-source-tab:not(.is-active)').trigger('click')
-  expect(withPool.emitted('pending')?.at(-1)).toEqual([true])
-  expect(withPool.find('[data-proxy-address]').exists()).toBe(true)
-  withPool.unmount()
+  expect(bound.get('.proxy-source-tab.is-active').attributes('data-proxy-source')).toBe('existing')
+  bound.unmount()
 })

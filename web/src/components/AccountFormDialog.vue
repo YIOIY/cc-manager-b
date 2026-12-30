@@ -68,6 +68,52 @@
             {{ linkedReauth ? t('onboard.hintLinked', { name: linkedConnectionName }) : t('onboard.hintNoConnection') }}
           </div>
         </el-form-item>
+        <el-form-item v-if="!edit.id || !savedCredentials" :label="t('onboard.vendorLabel')">
+          <div class="vendor-row">
+            <el-radio-group
+              :model-value="edit.vendor || 'claude'"
+              :disabled="!!edit.id || busy || !!oauthSessionId || source === 'oauth'"
+              @update:model-value="edit.vendor = $event as typeof edit.vendor"
+            >
+              <el-radio value="claude">{{ t('onboard.vendorClaude') }}</el-radio>
+              <el-radio value="agy">{{ t('onboard.vendorAgy') }}</el-radio>
+              <el-radio v-if="edit.id" value="copilot">{{ t('onboard.vendorCopilot') }}</el-radio>
+            </el-radio-group>
+            <el-button
+              v-if="edit.vendor === 'agy'"
+              type="primary"
+              plain
+              size="small"
+              class="copilot-guide-entry-btn"
+              data-agy-guide-btn
+              @click="agyGuideOpen = true"
+            >
+              <BookOpen :size="14" />{{ t('onboard.agyGuideButton') }}
+            </el-button>
+            <el-button
+              v-else-if="edit.vendor === 'copilot'"
+              type="primary"
+              plain
+              size="small"
+              class="copilot-guide-entry-btn"
+              data-copilot-guide-btn
+              @click="copilotGuideOpen = true"
+            >
+              <BookOpen :size="14" />{{ t('onboard.copilotGuideButton') }}
+            </el-button>
+            <el-button
+              v-else
+              type="primary"
+              plain
+              size="small"
+              class="copilot-guide-entry-btn"
+              data-claude-guide-btn
+              @click="claudeGuideOpen = true"
+            >
+              <BookOpen :size="14" />{{ t('onboard.claudeGuideButton') }}
+            </el-button>
+          </div>
+        </el-form-item>
         <el-form-item
           :id="fieldAnchors.registerLocation"
           :label="t('onboard.regionLabel')"
@@ -103,6 +149,10 @@
             :model-value="edit.proxy_id"
             :proxies="availableProxies"
             :disabled="saving || oauthBusy"
+            :source="proxySource"
+            :hide-system="forceReauth"
+            :system-unsupported="locationNeedsCustomProxy"
+            @update:source="changeProxySource"
             @update:model-value="changeProxy"
             @created="proxyCreated"
             @busy="proxyBusy = $event"
@@ -166,83 +216,6 @@
           >
         </template>
         <template v-else>
-          <el-form-item v-if="!edit.id" :label="t('onboard.vendorLabel')">
-            <div class="vendor-row">
-              <el-radio-group v-model="edit.vendor" :disabled="busy || !!oauthSessionId || source === 'oauth'">
-                <el-radio value="claude">{{ t('onboard.vendorClaude') }}</el-radio>
-                <el-radio value="agy">{{ t('onboard.vendorAgy') }}</el-radio>
-                <el-radio value="copilot">{{ t('onboard.vendorCopilot') }}</el-radio>
-              </el-radio-group>
-              <el-button
-                v-if="edit.vendor === 'agy'"
-                type="primary"
-                plain
-                size="small"
-                class="copilot-guide-entry-btn"
-                data-agy-guide-btn
-                @click="agyGuideOpen = true"
-              >
-                <BookOpen :size="14" />{{ t('onboard.agyGuideButton') }}
-              </el-button>
-              <el-button
-                v-else-if="edit.vendor === 'copilot'"
-                type="primary"
-                plain
-                size="small"
-                class="copilot-guide-entry-btn"
-                data-copilot-guide-btn
-                @click="copilotGuideOpen = true"
-              >
-                <BookOpen :size="14" />{{ t('onboard.copilotGuideButton') }}
-              </el-button>
-              <el-button
-                v-else
-                type="primary"
-                plain
-                size="small"
-                class="copilot-guide-entry-btn"
-                data-claude-guide-btn
-                @click="claudeGuideOpen = true"
-              >
-                <BookOpen :size="14" />{{ t('onboard.claudeGuideButton') }}
-              </el-button>
-            </div>
-          </el-form-item>
-          <div v-else class="copilot-guide-entry-row">
-            <el-button
-              v-if="edit.vendor === 'agy'"
-              type="primary"
-              plain
-              size="small"
-              class="copilot-guide-entry-btn"
-              data-agy-guide-btn
-              @click="agyGuideOpen = true"
-            >
-              <BookOpen :size="14" />{{ t('onboard.agyGuideButton') }}
-            </el-button>
-            <el-button
-              v-else-if="edit.vendor === 'copilot'"
-              type="primary"
-              plain
-              size="small"
-              class="copilot-guide-entry-btn"
-              data-copilot-guide-btn
-              @click="copilotGuideOpen = true"
-            >
-              <BookOpen :size="14" />{{ t('onboard.copilotGuideButton') }}
-            </el-button>
-            <el-button
-              v-else
-              type="primary"
-              plain
-              size="small"
-              class="copilot-guide-entry-btn"
-              data-claude-guide-btn
-              @click="claudeGuideOpen = true"
-            >
-              <BookOpen :size="14" />{{ t('onboard.claudeGuideButton') }}
-            </el-button>
-          </div>
           <AgyOAuthPanel
             v-if="modelValue && edit.vendor === 'agy'"
             :id="fieldAnchors.credentials"
@@ -251,6 +224,7 @@
             :account-id="edit.id"
             :email="edit.account"
             :initial-mode="agyMode"
+            :system-proxy="systemProxy"
             :manual-auth="edit.agy_auth_json"
             :disabled="saving || proxyBusy || !connectionReady"
             @busy="oauthBusy = $event"
@@ -270,6 +244,7 @@
             :account-id="edit.id"
             :account="edit.account"
             :initial-mode="copilotMode"
+            :system-proxy="systemProxy"
             :manual-auth="edit.copilot_auth_json"
             :disabled="saving || proxyBusy || !connectionReady"
             @busy="oauthBusy = $event"
@@ -282,30 +257,16 @@
             @change-proxy="jumpTo(fieldAnchors.proxy)"
           />
           <template v-else-if="modelValue">
-            <div class="copilot-mode-switch" role="tablist" data-claude-mode-switch>
-              <button
-                type="button"
-                role="tab"
-                data-claude-mode="oauth"
-                :aria-selected="claudeMode === 'oauth'"
-                :class="['copilot-mode-tab', { 'is-active': claudeMode === 'oauth' }]"
-                :disabled="busy"
-                @click="setClaudeMode('oauth')"
-              >
-                {{ t('onboard.claudeModeOneClick') }}
-              </button>
-              <button
-                type="button"
-                role="tab"
-                data-claude-mode="manual"
-                :aria-selected="claudeMode === 'manual'"
-                :class="['copilot-mode-tab', { 'is-active': claudeMode === 'manual' }]"
-                :disabled="busy"
-                @click="setClaudeMode('manual')"
-              >
-                {{ t('onboard.claudeModeManual') }}
-              </button>
-            </div>
+            <AuthModeField
+              data-claude-mode-switch
+              vendor="claude"
+              :mode="claudeMode"
+              :one-click-label="t('onboard.claudeModeOneClick')"
+              :manual-label="t('onboard.claudeModeManual')"
+              :disabled="busy"
+              :system-proxy="systemProxy"
+              @change="setClaudeMode"
+            />
             <ClaudeOAuthPanel
               v-if="claudeMode === 'oauth'"
               :key="oauthGeneration"
@@ -840,6 +801,7 @@ import AccountCompletionChecklist from './AccountCompletionChecklist.vue'
 import OnboardingProxyPicker from './OnboardingProxyPicker.vue'
 import AccountOptionalFields from './AccountOptionalFields.vue'
 import ErrorNotice from './ErrorNotice.vue'
+import AuthModeField from './AuthModeField.vue'
 import { locationLabel } from '../model/platform-card'
 import { REGISTER_LOCATIONS } from '../model/register-location'
 
@@ -931,6 +893,9 @@ const {
   onAuthorizationStarted,
   proxyCreated,
   changeProxy,
+  proxySource,
+  systemProxy,
+  changeProxySource,
   startReauthorize,
   changeAccount,
   fillFromPaste,

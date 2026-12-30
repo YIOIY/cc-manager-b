@@ -1,29 +1,14 @@
 <template>
   <div class="agy-oauth-panel claude-oauth-panel">
-    <div class="copilot-mode-switch" role="tablist">
-      <button
-        type="button"
-        role="tab"
-        data-agy-mode="oauth"
-        :aria-selected="mode === 'oauth'"
-        :class="['copilot-mode-tab', { 'is-active': mode === 'oauth' }]"
-        :disabled="busy"
-        @click="switchMode('oauth')"
-      >
-        {{ t('components.agyOAuth.modeOneClick') }}
-      </button>
-      <button
-        type="button"
-        role="tab"
-        data-agy-mode="manual"
-        :aria-selected="mode === 'manual'"
-        :class="['copilot-mode-tab', { 'is-active': mode === 'manual' }]"
-        :disabled="busy"
-        @click="switchMode('manual')"
-      >
-        {{ t('components.agyOAuth.modeManual') }}
-      </button>
-    </div>
+    <AuthModeField
+      vendor="agy"
+      :mode="mode"
+      :one-click-label="t('components.agyOAuth.modeOneClick')"
+      :manual-label="t('components.agyOAuth.modeManual')"
+      :disabled="busy"
+      :system-proxy="systemProxy"
+      @change="switchMode"
+    />
 
     <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon />
 
@@ -143,9 +128,6 @@
           <el-button size="small" :disabled="busy" @click="triggerFilePicker">
             <Upload :size="14" />{{ t('components.agyOAuth.uploadJson') }}
           </el-button>
-          <el-button size="small" text type="primary" data-agy-fill-rt :disabled="busy" @click="fillRtTemplate">
-            {{ t('components.agyOAuth.fillRtTemplate') }}
-          </el-button>
         </div>
         <el-input
           v-model="manualText"
@@ -157,6 +139,7 @@
           autocomplete="off"
           spellcheck="false"
         />
+        <p class="field-hint">{{ t('components.agyOAuth.rtHint') }}</p>
         <div class="copilot-manual-actions">
           <el-button type="primary" data-agy-manual-parse :disabled="busy || !manualText.trim()" @click="parseManual">
             {{ t('components.agyOAuth.parseConfirm') }}
@@ -175,6 +158,7 @@ import { api, ApiError, errorMessage } from '../api'
 import { copyText } from '../utils/clipboard'
 import { onboardAllowed, onboardBlockedMessage } from '../composables/useSession'
 import { agyAuthModeOf, parseAgyAuthJson, type AgyAuthPayload } from '../model/account-form'
+import AuthModeField from './AuthModeField.vue'
 
 export type AgyOAuthSummary = {
   oauth_session_id: string
@@ -209,6 +193,7 @@ const props = defineProps<{
   disabled?: boolean
   compact?: boolean
   initialMode?: 'oauth' | 'manual'
+  systemProxy?: boolean
   manualAuth?: AgyAuthPayload | null
 }>()
 
@@ -225,7 +210,7 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
-const mode = ref<'oauth' | 'manual'>(props.initialMode || 'oauth')
+const mode = ref<'oauth' | 'manual'>(props.systemProxy ? 'manual' : props.initialMode || 'manual')
 const pending = ref<Pending | null>(null)
 const summary = ref<AgyOAuthSummary | null>(null)
 const authorizationResult = ref('')
@@ -285,6 +270,7 @@ async function cancel(id?: string) {
 }
 function switchMode(next: 'oauth' | 'manual') {
   if (mode.value === next || busy.value) return
+  if (next === 'oauth' && props.systemProxy) return
   if (next === 'manual' && pending.value) {
     const id = pending.value.id
     pending.value = null
@@ -405,14 +391,22 @@ async function onFileSelected(event: Event) {
     error.value = errorMessage(e)
   }
 }
-function fillRtTemplate() {
-  error.value = ''
-  manualText.value = '{"refresh_token":"EXAMPLE_REFRESH_TOKEN"}'
+/** A bare refresh token is wrapped into the RT shorthand; JSON input passes through. */
+function manualPayload(text: string) {
+  const value = text.trim()
+  if (/^[{[]/.test(value)) return value
+  let token = value
+  if (/^(['"]).*\1$/s.test(token)) {
+    token = token.slice(1, -1).trim()
+    if (/^[{[]/.test(token)) return value
+  }
+  if (!token || /[\s{}]/.test(token)) return value
+  return JSON.stringify({ refresh_token: token })
 }
 function parseManual() {
   error.value = ''
   try {
-    const parsed = parseAgyAuthJson(manualText.value)
+    const parsed = parseAgyAuthJson(manualPayload(manualText.value))
     if (
       props.accountId &&
       props.email &&

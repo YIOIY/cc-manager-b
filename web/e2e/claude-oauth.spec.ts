@@ -18,10 +18,13 @@ test('新建上号：页内保存代理、PKCE 授权、补充资料、核对与
   // US may omit a pool proxy; pick a region that requires one so login stays gated.
   await dialog.locator('#field-register-location .el-select').click()
   await page.getByRole('option', { name: '日本 (JP)', exact: true }).click()
-  await expect(dialog.getByRole('button', { name: '登录 Claude', exact: true })).toBeDisabled()
+  await expect(dialog.locator('[data-proxy-source="system"] input')).toBeDisabled()
+  await expect(dialog.locator('[data-proxy-source="existing"] input')).toBeChecked()
   await expect(dialog.locator('#field-password')).toHaveCount(0)
   // This saves a real pool entry through the app API, without probing the example proxy.
-  await dialog.getByRole('button', { name: '填写新代理', exact: true }).click()
+  await dialog.locator('[data-proxy-source="new"]').click()
+  await dialog.locator('[data-claude-mode="oauth"]').click()
+  await expect(dialog.getByRole('button', { name: '登录 Claude', exact: true })).toBeDisabled()
   await dialog.locator('[data-proxy-address]').fill('http://fixture-user:fixture-password@proxy.example.com:8080')
   await dialog.getByRole('button', { name: '检测并保存', exact: true }).click()
   await expect(dialog.getByText('新代理已保存并选中。')).toBeVisible()
@@ -117,12 +120,12 @@ test('新建上号：页内保存代理、PKCE 授权、补充资料、核对与
   await expect(dialog.locator('[data-submitted]')).toContainText('已提交')
   expect(submits).toBe(1)
   await expect(page.getByText('账号已提交，等待平台处理。可在账号卡片查看上号结果。')).toBeVisible()
-  // "Add another" keeps the platform and proxy but drops the previous account entirely.
+  // "Add another" drops the previous account entirely and needs a different Claude proxy.
   await dialog.locator('[data-add-another]').click()
   await expect(dialog.locator('[data-submitted]')).toHaveCount(0)
   await expect(dialog.locator('.oauth-done')).toHaveCount(0)
   await expect(dialog.locator('#field-password')).toHaveCount(0)
-  await expect(dialog.getByRole('button', { name: '登录 Claude', exact: true })).toBeEnabled()
+  await expect(dialog.getByRole('button', { name: '登录 Claude', exact: true })).toBeDisabled()
   // Finishing closes the wizard; reopening starts from an empty form.
   await dialog.getByRole('button', { name: '取消', exact: true }).click()
   await expect(dialog).toBeHidden()

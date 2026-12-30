@@ -10,7 +10,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
-	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -85,12 +84,12 @@ func newApp(path string, workers bool) (*App, error) {
 // baseSchema is the authoritative fresh-database layout. Every column is NOT
 // NULL with a default so a NULL can never make a row vanish from a list.
 const baseSchema = `
-CREATE TABLE IF NOT EXISTS accounts(id TEXT PRIMARY KEY, account TEXT NOT NULL, vendor TEXT NOT NULL DEFAULT 'claude', plan TEXT NOT NULL DEFAULT '', register_location TEXT NOT NULL DEFAULT '', register_time TEXT NOT NULL DEFAULT '', plan_start_time TEXT NOT NULL DEFAULT '', plan_end_time TEXT NOT NULL DEFAULT '', proxy_id TEXT NOT NULL DEFAULT '', metadata_json TEXT NOT NULL DEFAULT '{}', credentials_json TEXT NOT NULL DEFAULT '{}', version INTEGER NOT NULL DEFAULT 1, archived INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL DEFAULT '', created_by_user_id TEXT NOT NULL DEFAULT '', UNIQUE(vendor, account));
-CREATE TABLE IF NOT EXISTS proxies(id TEXT PRIMARY KEY,name TEXT NOT NULL DEFAULT '',scheme TEXT NOT NULL DEFAULT '',host TEXT NOT NULL DEFAULT '',port INTEGER NOT NULL DEFAULT 0,username TEXT NOT NULL DEFAULT '',password_secret TEXT NOT NULL DEFAULT '',enabled INTEGER NOT NULL DEFAULT 1,version INTEGER NOT NULL DEFAULT 1,created_at TEXT NOT NULL DEFAULT '',updated_at TEXT NOT NULL DEFAULT '',created_by_user_id TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS accounts(id TEXT PRIMARY KEY, account TEXT NOT NULL, vendor TEXT NOT NULL DEFAULT 'claude', plan TEXT NOT NULL DEFAULT '', register_location TEXT NOT NULL DEFAULT '', register_time TEXT NOT NULL DEFAULT '', plan_start_time TEXT NOT NULL DEFAULT '', plan_end_time TEXT NOT NULL DEFAULT '', proxy_id TEXT NOT NULL DEFAULT '', metadata_json TEXT NOT NULL DEFAULT '{}', credentials_json TEXT NOT NULL DEFAULT '{}', version INTEGER NOT NULL DEFAULT 1, archived INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL DEFAULT '', created_by_user_id TEXT NOT NULL DEFAULT '', agent_id TEXT NOT NULL DEFAULT '', UNIQUE(vendor, account));
+CREATE TABLE IF NOT EXISTS proxies(id TEXT PRIMARY KEY,name TEXT NOT NULL DEFAULT '',scheme TEXT NOT NULL DEFAULT '',host TEXT NOT NULL DEFAULT '',port INTEGER NOT NULL DEFAULT 0,username TEXT NOT NULL DEFAULT '',password_secret TEXT NOT NULL DEFAULT '',enabled INTEGER NOT NULL DEFAULT 1,version INTEGER NOT NULL DEFAULT 1,created_at TEXT NOT NULL DEFAULT '',updated_at TEXT NOT NULL DEFAULT '',created_by_user_id TEXT NOT NULL DEFAULT '',agent_id TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS platform_connections(id TEXT PRIMARY KEY,name TEXT NOT NULL DEFAULT '',base_url TEXT NOT NULL DEFAULT '',token_secret TEXT NOT NULL DEFAULT '',timezone TEXT NOT NULL DEFAULT '',allowed_plans_json TEXT NOT NULL DEFAULT '[]',enabled INTEGER NOT NULL DEFAULT 1,version INTEGER NOT NULL DEFAULT 1,created_at TEXT NOT NULL DEFAULT '',updated_at TEXT NOT NULL DEFAULT '',web_username TEXT NOT NULL DEFAULT '',web_password_secret TEXT NOT NULL DEFAULT '',web_suspended_at TEXT NOT NULL DEFAULT '',web_suspended_reason TEXT NOT NULL DEFAULT '',usd_cny_rate REAL NOT NULL DEFAULT 7.2);
 CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,kind TEXT NOT NULL DEFAULT '',state TEXT NOT NULL DEFAULT '',account_id TEXT NOT NULL DEFAULT '',connection_id TEXT NOT NULL DEFAULT '',payload_json TEXT NOT NULL DEFAULT '{}',result_json TEXT NOT NULL DEFAULT '{}',created_at TEXT NOT NULL DEFAULT '',updated_at TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS oauth_dispatch_settings(id INTEGER PRIMARY KEY CHECK(id=1),global_concurrency INTEGER NOT NULL,exit_concurrency INTEGER NOT NULL,exchange_interval_seconds INTEGER NOT NULL,probe_cache_seconds INTEGER NOT NULL,manual_preheat_seconds_min INTEGER NOT NULL,manual_preheat_seconds_max INTEGER NOT NULL,batch_preheat_seconds_min INTEGER NOT NULL,batch_preheat_seconds_max INTEGER NOT NULL,ua_pool_json TEXT NOT NULL DEFAULT '[]',version INTEGER NOT NULL);
-CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY,username TEXT UNIQUE NOT NULL,nickname TEXT NOT NULL DEFAULT '',remark TEXT NOT NULL DEFAULT '',password_hash TEXT NOT NULL,enabled INTEGER NOT NULL DEFAULT 1,can_onboard INTEGER NOT NULL DEFAULT 1,daily_onboard_limit INTEGER NOT NULL DEFAULT 0,version INTEGER NOT NULL DEFAULT 1,created_at TEXT NOT NULL,updated_at TEXT NOT NULL,last_login_at TEXT);
+CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY,username TEXT UNIQUE NOT NULL,nickname TEXT NOT NULL DEFAULT '',remark TEXT NOT NULL DEFAULT '',password_hash TEXT NOT NULL,enabled INTEGER NOT NULL DEFAULT 1,can_onboard INTEGER NOT NULL DEFAULT 1,daily_onboard_limit INTEGER NOT NULL DEFAULT 0,version INTEGER NOT NULL DEFAULT 1,created_at TEXT NOT NULL,updated_at TEXT NOT NULL,last_login_at TEXT,kind TEXT NOT NULL DEFAULT 'platform',agent_id TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS system_settings(id INTEGER PRIMARY KEY CHECK(id=1),daily_onboard_max INTEGER NOT NULL DEFAULT 0,onboard_window_start TEXT NOT NULL DEFAULT '',onboard_window_end TEXT NOT NULL DEFAULT '',version INTEGER NOT NULL DEFAULT 1);
 CREATE TABLE IF NOT EXISTS roles(id TEXT PRIMARY KEY,name TEXT UNIQUE NOT NULL,description TEXT NOT NULL DEFAULT '',builtin INTEGER NOT NULL DEFAULT 0,permissions_json TEXT NOT NULL DEFAULT '[]',version INTEGER NOT NULL DEFAULT 1,created_at TEXT NOT NULL,updated_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS user_roles(user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,role_id TEXT NOT NULL REFERENCES roles(id),PRIMARY KEY(user_id,role_id));
@@ -264,19 +263,12 @@ func (a *App) dashboard(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	scope := ownershipFrom(r)
 	accountScope, accountArgs := scope.sqlAnd("created_by_user_id")
+	accountAliasScope, _ := scope.sqlAnd("a.created_by_user_id")
 	proxyScope, proxyArgs := scope.sqlAnd("created_by_user_id")
 	jobScope, jobArgs := scope.jobsOwnershipSQL("account_id")
-	linkScope, linkArgs := "", []any(nil)
-	snapScope, snapArgs := "", []any(nil)
-	billScope, billArgs := "", []any(nil)
-	if !scope.Admin {
-		linkScope = ` AND account_id IN (SELECT id FROM accounts WHERE created_by_user_id=?)`
-		linkArgs = []any{scope.UserID}
-		snapScope = linkScope
-		snapArgs = linkArgs
-		billScope = ` AND account_id IN (SELECT id FROM accounts WHERE created_by_user_id=?)`
-		billArgs = []any{scope.UserID}
-	}
+	linkScope, linkArgs := scope.accountOwnerSQL("account_id")
+	snapScope, snapArgs := linkScope, linkArgs
+	billScope, billArgs := linkScope, linkArgs
 	var counts struct {
 		accounts, archived, ready, linked, observed, proxies, disabledProxies, jobsRunning, jobsQueued, jobsSucceeded, jobsFailed int
 		billRequests                                                                                                              int64
@@ -301,7 +293,7 @@ func (a *App) dashboard(w http.ResponseWriter, r *http.Request) {
 	err := a.DB.QueryRowContext(ctx, `SELECT
 (SELECT COUNT(*) FROM accounts WHERE archived=0`+accountScope+`),
 (SELECT COUNT(*) FROM accounts WHERE archived=1`+accountScope+`),
-(SELECT COUNT(*) FROM accounts a WHERE a.archived=0 AND a.proxy_id<>'' AND EXISTS(SELECT 1 FROM account_secrets s WHERE s.account_id=a.id AND s.password_secret<>'') AND a.credentials_json NOT IN ('','{}')`+strings.Replace(accountScope, "created_by_user_id", "a.created_by_user_id", 1)+`),
+(SELECT COUNT(*) FROM accounts a WHERE a.archived=0 AND a.proxy_id<>'' AND EXISTS(SELECT 1 FROM account_secrets s WHERE s.account_id=a.id AND s.password_secret<>'') AND a.credentials_json NOT IN ('','{}')`+accountAliasScope+`),
 (SELECT COUNT(*) FROM platform_links WHERE ingestion_state='accepted'`+linkScope+`),
 (SELECT COUNT(DISTINCT account_id) FROM platform_metric_snapshots WHERE fetched_at>=?`+snapScope+`),
 (SELECT COUNT(*) FROM proxies WHERE enabled=1`+proxyScope+`),
@@ -417,6 +409,7 @@ END AS onboarding_state,
 rem.five_hour_used AS five_hour_used,
 CASE WHEN rem.upstream_id IS NULL THEN '' WHEN COALESCE(rem.last_seen_at,'')>=COALESCE(m.fetched_at,'') THEN 'web' ELSE 'openapi' END AS platform_channel,
 COALESCE(a.created_by_user_id,'') AS created_by_user_id,
+COALESCE(a.agent_id,'') AS agent_id,
 COALESCE(u.nickname,'') AS created_by_nickname,
 COALESCE(u.username,'') AS created_by_username,
 COALESCE(px.host,'') AS proxy_host
@@ -617,8 +610,8 @@ func applyAccountOwnerScope(f *listFilter, scope string) {
 // the owner selection parameter is ignored for other roles.
 // owner_user_id / owner_user_ids accept user ids (comma-separated) or
 // "unassigned" for rows with an empty created_by_user_id.
-func applyAccountOwnerFilter(f *listFilter, q url.Values, admin bool) {
-	if !admin {
+func applyAccountOwnerFilter(f *listFilter, q url.Values, allow bool) {
+	if !allow {
 		return
 	}
 	raw := strings.TrimSpace(q.Get("owner_user_id"))
@@ -677,16 +670,20 @@ func (a *App) listAccounts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	scope := ownershipFrom(r)
-	// Operators can list all accounts. Keep detail and mutation ownership checks intact.
-	canListAll := scope.Admin || slices.ContainsFunc(sessionUser(r).Access.Roles, func(role roleRef) bool {
-		return role.ID == roleOperatorID
-	})
 	filterOwners := func(filter *listFilter) {
-		if !canListAll {
-			scope.filterCreatedBy(filter, "t.created_by_user_id")
-			return
+		if !scope.Admin {
+			scope.filterOwner(filter, "t.created_by_user_id")
 		}
-		applyAccountOwnerFilter(filter, r.URL.Query(), scope.Admin)
+		applyAccountOwnerFilter(filter, r.URL.Query(), scope.Admin || scope.Agent)
+		if scope.Admin {
+			if agentID := strings.TrimSpace(r.URL.Query().Get("agent_id")); agentID != "" {
+				if agentID == "platform" {
+					filter.where = append(filter.where, "t.agent_id=''")
+				} else {
+					filter.equals("t.agent_id", agentID)
+				}
+			}
+		}
 	}
 	filterOwners(&f)
 	applyAccountOwnerScope(&f, ownerScope)
@@ -726,12 +723,12 @@ func (a *App) listAccounts(w http.ResponseWriter, r *http.Request) {
 		var rid int64
 		var requests, prompt, completion, cost sql.NullInt64
 		var success, fiveHour, billRate sql.NullFloat64
-		var channel, createdByID, createdByNickname, createdByUsername, proxyHost string
-		if err = rows.Scan(&id, &account, &vendor, &plan, &loc, &rt, &ps, &pe, &proxy, &version, &archived, &created, &updated, &rid, &upstreamID, &alias, &platformStatus, &observed, &requests, &prompt, &completion, &success, &cost, &billRate, &onboarding, &fiveHour, &channel, &createdByID, &createdByNickname, &createdByUsername, &proxyHost); err != nil {
+		var channel, createdByID, agentID, createdByNickname, createdByUsername, proxyHost string
+		if err = rows.Scan(&id, &account, &vendor, &plan, &loc, &rt, &ps, &pe, &proxy, &version, &archived, &created, &updated, &rid, &upstreamID, &alias, &platformStatus, &observed, &requests, &prompt, &completion, &success, &cost, &billRate, &onboarding, &fiveHour, &channel, &createdByID, &agentID, &createdByNickname, &createdByUsername, &proxyHost); err != nil {
 			writeError(w, r, storageError(err, "账号读取失败"))
 			return
 		}
-		m := map[string]any{"id": id, "account": account, "vendor": vendor, "plan": plan, "register_location": loc, "register_time": rt, "plan_start_time": ps, "plan_end_time": pe, "proxy_id": proxy, "proxy_host": proxyHost, "version": version, "archived": archived == 1, "created_at": created, "updated_at": updated, "platform_account_id": upstreamID, "platform_alias": alias, "platform_status": platformStatus, "platform_observed_at": observed, "onboarding_state": onboarding, "created_by_user_id": createdByID, "created_by_nickname": createdByNickname, "created_by_username": createdByUsername}
+		m := map[string]any{"id": id, "account": account, "vendor": vendor, "plan": plan, "register_location": loc, "register_time": rt, "plan_start_time": ps, "plan_end_time": pe, "proxy_id": proxy, "proxy_host": proxyHost, "version": version, "archived": archived == 1, "created_at": created, "updated_at": updated, "platform_account_id": upstreamID, "platform_alias": alias, "platform_status": platformStatus, "platform_observed_at": observed, "onboarding_state": onboarding, "created_by_user_id": createdByID, "agent_id": agentID, "created_by_nickname": createdByNickname, "created_by_username": createdByUsername}
 		if requests.Valid {
 			m["platform_requests"] = requests.Int64
 		}
@@ -843,7 +840,7 @@ func (a *App) createAccount(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, e)
 		return
 	}
-	if _, err = tx.Exec(`INSERT INTO accounts(id,account,plan,register_location,register_time,plan_start_time,plan_end_time,proxy_id,metadata_json,credentials_json,created_at,updated_at,created_by_user_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`, id, account, plan, str(in, "register_location"), str(in, "register_time"), str(in, "plan_start_time"), str(in, "plan_end_time"), str(in, "proxy_id"), string(metadataJSON), `{}`, t, t, sessionUser(r).ID); err != nil {
+	if _, err = tx.Exec(`INSERT INTO accounts(id,account,plan,register_location,register_time,plan_start_time,plan_end_time,proxy_id,metadata_json,credentials_json,created_at,updated_at,created_by_user_id,agent_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, id, account, plan, str(in, "register_location"), str(in, "register_time"), str(in, "plan_start_time"), str(in, "plan_end_time"), str(in, "proxy_id"), string(metadataJSON), `{}`, t, t, sessionUser(r).ID, sessionUser(r).AgentID); err != nil {
 		dbError(w, r, err, "ACCOUNT_EXISTS", "账号已存在", "账号保存失败")
 		return
 	}
@@ -1320,9 +1317,9 @@ func (a *App) listProxies(w http.ResponseWriter, r *http.Request) {
 	scope := ownershipFrom(r)
 	query := `SELECT p.id,p.name,p.scheme,p.host,p.port,p.enabled,p.version,p.username,p.password_secret<>'',c.ok,c.latency_ms,COALESCE(c.exit_ip,''),COALESCE(c.error_code,''),COALESCE(c.checked_at,''),COALESCE(d.route_mode,'unknown'),COALESCE(d.message,''),COALESCE(p.created_by_user_id,''),COALESCE(u.nickname,''),COALESCE(u.username,'') FROM proxies p LEFT JOIN proxy_checks c ON c.id=(SELECT id FROM proxy_checks WHERE proxy_id=p.id ORDER BY checked_at DESC,rowid DESC LIMIT 1) LEFT JOIN proxy_check_details d ON d.check_id=c.id LEFT JOIN users u ON u.id=p.created_by_user_id`
 	args := []any{}
-	if !scope.Admin {
-		query += ` WHERE p.created_by_user_id=?`
-		args = append(args, scope.UserID)
+	if frag, ownerArgs := scope.sqlAnd("p.created_by_user_id"); frag != "" {
+		query += ` WHERE` + strings.TrimPrefix(frag, " AND")
+		args = append(args, ownerArgs...)
 	}
 	query += ` ORDER BY p.created_at DESC,p.rowid DESC`
 	rows, err := a.DB.QueryContext(r.Context(), query, args...)
@@ -1422,7 +1419,7 @@ func (a *App) createProxy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
-	if _, err = tx.ExecContext(r.Context(), `INSERT INTO proxies(id,name,scheme,host,port,username,password_secret,created_at,updated_at,created_by_user_id) VALUES(?,?,?,?,?,?,?,?,?,?)`, id, str(in, "name"), scheme, host, port, username, secret, t, t, sessionUser(r).ID); err != nil {
+	if _, err = tx.ExecContext(r.Context(), `INSERT INTO proxies(id,name,scheme,host,port,username,password_secret,created_at,updated_at,created_by_user_id,agent_id) VALUES(?,?,?,?,?,?,?,?,?,?,?)`, id, str(in, "name"), scheme, host, port, username, secret, t, t, sessionUser(r).ID, sessionUser(r).AgentID); err != nil {
 		dbError(w, r, err, "PROXY_EXISTS", "相同主机和端口的代理已存在", "代理保存失败")
 		return
 	}

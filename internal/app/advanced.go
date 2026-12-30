@@ -258,7 +258,7 @@ func (a *App) importCommit(w http.ResponseWriter, r *http.Request, id string) {
 			writeError(w, r, e)
 			return
 		}
-		if _, err = tx.Exec(`INSERT INTO accounts(id,account,plan,register_location,register_time,plan_start_time,plan_end_time,proxy_id,metadata_json,credentials_json,created_at,updated_at,created_by_user_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`, accountID, account, str(m, "plan"), str(m, "register_location"), str(m, "register_time"), str(m, "plan_start_time"), str(m, "plan_end_time"), str(m, "proxy_id"), string(metadataJSON), credentials, stamp, stamp, sessionUser(r).ID); err != nil {
+		if _, err = tx.Exec(`INSERT INTO accounts(id,account,plan,register_location,register_time,plan_start_time,plan_end_time,proxy_id,metadata_json,credentials_json,created_at,updated_at,created_by_user_id,agent_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, accountID, account, str(m, "plan"), str(m, "register_location"), str(m, "register_time"), str(m, "plan_start_time"), str(m, "plan_end_time"), str(m, "proxy_id"), string(metadataJSON), credentials, stamp, stamp, sessionUser(r).ID, sessionUser(r).AgentID); err != nil {
 			dbError(w, r, err, "ACCOUNT_EXISTS", "账号已存在", "导入失败")
 			return
 		}
@@ -310,7 +310,7 @@ func (a *App) proxyArchive(w http.ResponseWriter, r *http.Request) {
 
 func (a *App) proxyTest(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	if _, ok := a.requireVisible(w, r, "proxies", id, "代理不存在"); !ok {
+	if !a.requireMutable(w, r, "proxies", id, "代理不存在") {
 		return
 	}
 	var enabled int

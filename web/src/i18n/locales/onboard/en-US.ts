@@ -78,8 +78,12 @@ export default {
   regionAria: 'Registration region',
   selectRegion: 'Select registration region',
   hintRegionUS: 'US accounts can skip a custom proxy; the platform auto-assigns a US proxy.',
-  hintRegionCustomProxy: 'Non-US regions need your own custom proxy; without one the platform shows “bound failed”.',
+  hintRegionCustomProxy: 'The platform proxy is available only for the United States (US).',
+  authModeLabel: 'Authorization method',
   proxyLabel: 'Authorization & onboard proxy',
+  systemProxy: 'Platform proxy',
+  systemProxyNoOneClick:
+    'One-click proxy authorization is unavailable with the platform proxy. Select an existing proxy or enter a new one to use it.',
   hintProxySaved: 'Keeps proxy from saved credentials when unchanged.',
   hintProxyChange: 'Changing proxy requires re-authorization; delivery fields are kept.',
   hintProxyKeep: 'Keep the original proxy when reusing saved credentials; changing or clearing proxy requires re-auth.',

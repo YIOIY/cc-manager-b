@@ -424,9 +424,6 @@
 }
 
 /* Proxy source tabs + inline create fields are styled in OnboardingProxyPicker. */
-.account-wizard .proxy-source {
-  margin-bottom: 10px;
-}
 .account-wizard .proxy-inline-create {
   gap: 10px;
 }
@@ -520,41 +517,25 @@
   gap: 5px;
   font-weight: 500;
 }
-.copilot-mode-switch {
-  display: inline-flex;
-  gap: 4px;
-  padding: 3px;
-  margin-bottom: 12px;
-  border-radius: 8px;
-  background: #eef2f7;
-  border: 1px solid #d5dde8;
+.account-wizard .account-form .agy-oauth-panel,
+.account-wizard .account-form .copilot-oauth-panel.claude-oauth-panel {
+  padding-top: 0;
+  border-top: 0;
 }
-.copilot-mode-tab {
-  border: 0;
-  background: transparent;
-  color: #4b5563;
-  padding: 6px 14px;
-  border-radius: 6px;
-  font: 500 13px/1.25 inherit;
-  cursor: pointer;
-  transition:
-    background 0.15s ease,
-    color 0.15s ease,
-    box-shadow 0.15s ease;
+.auth-mode-options {
+  width: 100%;
+  min-height: 32px;
 }
-.copilot-mode-tab:hover:not(.is-active):not(:disabled) {
-  background: rgba(15, 23, 42, 0.06);
-  color: #111827;
+.auth-mode-options .el-radio:last-child {
+  margin-right: 0;
 }
-.copilot-mode-tab.is-active {
-  background: var(--accent, #0077fa);
-  color: #fff;
-  font-weight: 600;
-  box-shadow: 0 1px 3px rgba(0, 119, 250, 0.28);
-}
-.copilot-mode-tab:disabled {
-  opacity: 0.55;
-  cursor: not-allowed;
+.account-wizard .system-proxy-hint,
+.system-proxy-hint {
+  width: 100%;
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
 }
 .claude-manual-panel {
   padding: 20px;

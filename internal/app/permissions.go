@@ -21,47 +21,55 @@ type permissionModule struct {
 }
 
 const (
-	PermDashboardView        Permission = "dashboard.view"
-	PermAccountsView         Permission = "accounts.view"
-	PermAccountsCreate       Permission = "accounts.create"
-	PermAccountsUpdate       Permission = "accounts.update"
-	PermAccountsArchive      Permission = "accounts.archive"
-	PermAccountsDelete       Permission = "accounts.delete"
-	PermAccountsImport       Permission = "accounts.import"
-	PermAccountsCredential   Permission = "accounts.credentials"
-	PermAccountsOnboard      Permission = "accounts.onboard"
-	PermAccountsUsage        Permission = "accounts.usage"
-	PermAccountsPlatformEdit Permission = "accounts.platform_edit"
-	PermProxiesView          Permission = "proxies.view"
-	PermProxiesCreate        Permission = "proxies.create"
-	PermProxiesArchive       Permission = "proxies.archive"
-	PermProxiesUpdate        Permission = "proxies.update"
-	PermProxiesDelete        Permission = "proxies.delete"
-	PermProxiesTest          Permission = "proxies.test"
-	PermProxiesSettings      Permission = "proxies.settings"
-	PermOAuthSettingsView    Permission = "oauth.settings.view"
-	PermOAuthSettings        Permission = "oauth.settings"
-	PermJobsView             Permission = "jobs.view"
-	PermBillsView            Permission = "bills.view"
-	PermBillsQuery           Permission = "bills.query"
-	PermBillsSync            Permission = "bills.sync"
-	PermChannelUsageView     Permission = "channel_usage.view"
-	PermConnectionsView      Permission = "connections.view"
-	PermConnectionsCreate    Permission = "connections.create"
-	PermConnectionsUpdate    Permission = "connections.update"
-	PermConnectionsDelete    Permission = "connections.delete"
-	PermAuditView            Permission = "audit.view"
-	PermUsersView            Permission = "users.view"
-	PermUsersCreate          Permission = "users.create"
-	PermUsersUpdate          Permission = "users.update"
-	PermUsersDelete          Permission = "users.delete"
-	PermUsersResetPassword   Permission = "users.reset_password"
-	PermRolesView            Permission = "roles.view"
-	PermRolesManage          Permission = "roles.manage"
-	PermFeedbackManage       Permission = "feedback.manage"
-	PermAnnouncementManage   Permission = "announcement.manage"
-	PermSettingsView         Permission = "settings.view"
-	PermSettingsManage       Permission = "settings.manage"
+	PermDashboardView            Permission = "dashboard.view"
+	PermAccountsView             Permission = "accounts.view"
+	PermAccountsCreate           Permission = "accounts.create"
+	PermAccountsUpdate           Permission = "accounts.update"
+	PermAccountsArchive          Permission = "accounts.archive"
+	PermAccountsDelete           Permission = "accounts.delete"
+	PermAccountsImport           Permission = "accounts.import"
+	PermAccountsCredential       Permission = "accounts.credentials"
+	PermAccountsOnboard          Permission = "accounts.onboard"
+	PermAccountsUsage            Permission = "accounts.usage"
+	PermAccountsPlatformEdit     Permission = "accounts.platform_edit"
+	PermProxiesView              Permission = "proxies.view"
+	PermProxiesCreate            Permission = "proxies.create"
+	PermProxiesArchive           Permission = "proxies.archive"
+	PermProxiesUpdate            Permission = "proxies.update"
+	PermProxiesDelete            Permission = "proxies.delete"
+	PermProxiesTest              Permission = "proxies.test"
+	PermProxiesSettings          Permission = "proxies.settings"
+	PermOAuthSettingsView        Permission = "oauth.settings.view"
+	PermOAuthSettings            Permission = "oauth.settings"
+	PermJobsView                 Permission = "jobs.view"
+	PermBillsView                Permission = "bills.view"
+	PermBillsQuery               Permission = "bills.query"
+	PermBillsSync                Permission = "bills.sync"
+	PermChannelUsageView         Permission = "channel_usage.view"
+	PermConnectionsView          Permission = "connections.view"
+	PermConnectionsCreate        Permission = "connections.create"
+	PermConnectionsUpdate        Permission = "connections.update"
+	PermConnectionsDelete        Permission = "connections.delete"
+	PermAuditView                Permission = "audit.view"
+	PermUsersView                Permission = "users.view"
+	PermUsersCreate              Permission = "users.create"
+	PermUsersUpdate              Permission = "users.update"
+	PermUsersDelete              Permission = "users.delete"
+	PermUsersResetPassword       Permission = "users.reset_password"
+	PermRolesView                Permission = "roles.view"
+	PermRolesManage              Permission = "roles.manage"
+	PermFeedbackManage           Permission = "feedback.manage"
+	PermAnnouncementManage       Permission = "announcement.manage"
+	PermSettingsView             Permission = "settings.view"
+	PermSettingsManage           Permission = "settings.manage"
+	PermAgentsView               Permission = "agents.view"
+	PermAgentsCreate             Permission = "agents.create"
+	PermAgentsUpdate             Permission = "agents.update"
+	PermAgentsResetPassword      Permission = "agents.reset_password"
+	PermSubaccountsView          Permission = "subaccounts.view"
+	PermSubaccountsCreate        Permission = "subaccounts.create"
+	PermSubaccountsUpdate        Permission = "subaccounts.update"
+	PermSubaccountsResetPassword Permission = "subaccounts.reset_password"
 )
 
 var permissionCatalogue = []permissionModule{
@@ -114,6 +122,18 @@ var permissionCatalogue = []permissionModule{
 		{PermUsersDelete, "删除用户", ""},
 		{PermUsersResetPassword, "重置他人密码", ""},
 	}},
+	{"agents", "代理商", "代理商", []permissionDef{
+		{PermAgentsView, "查看代理商", ""},
+		{PermAgentsCreate, "新建代理商", ""},
+		{PermAgentsUpdate, "修改代理商资料与状态", "停用时会同时停用其全部子账号"},
+		{PermAgentsResetPassword, "重置代理商密码", ""},
+	}},
+	{"subaccounts", "子账号", "子账号", []permissionDef{
+		{PermSubaccountsView, "查看子账号", ""},
+		{PermSubaccountsCreate, "新建子账号", ""},
+		{PermSubaccountsUpdate, "修改子账号资料与状态", ""},
+		{PermSubaccountsResetPassword, "重置子账号密码", ""},
+	}},
 	{"roles", "角色管理", "", []permissionDef{
 		{PermRolesView, "查看角色与权限目录", ""},
 		{PermRolesManage, "新建 / 修改 / 删除角色", "可授予的权限不超过自身权限"},
@@ -160,7 +180,7 @@ func allPermissionKeys() []string {
 func viewPermissionKeys() []string {
 	out := []string{}
 	for _, mod := range permissionCatalogue {
-		if mod.Key == "users" || mod.Key == "roles" {
+		if mod.Key == "users" || mod.Key == "roles" || mod.Key == "agents" || mod.Key == "subaccounts" {
 			continue
 		}
 		for _, p := range mod.Permissions {
@@ -176,9 +196,11 @@ func viewPermissionKeys() []string {
 // is a superuser: it is never checked against the catalogue, so permissions
 // added in later versions apply to it automatically.
 const (
-	roleAdminID    = "role-admin"
-	roleOperatorID = "role-operator"
-	roleViewerID   = "role-viewer"
+	roleAdminID      = "role-admin"
+	roleOperatorID   = "role-operator"
+	roleViewerID     = "role-viewer"
+	roleAgentID      = "role-agent"
+	roleSubaccountID = "role-subaccount"
 )
 
 type builtinRole struct {
@@ -199,5 +221,21 @@ func builtinRoles() []builtinRole {
 			string(PermConnectionsView), string(PermAuditView),
 		}},
 		{roleViewerID, "只读", "只能查看页面与记录，不能执行任何修改", append(viewPermissionKeys(), string(PermAccountsUsage))},
+		{roleAgentID, "代理商", "管理自己的子账号，查看名下全部业务数据，只能修改自己创建的资源", append(operatorBusinessPermissions(),
+			string(PermSubaccountsView), string(PermSubaccountsCreate), string(PermSubaccountsUpdate), string(PermSubaccountsResetPassword),
+		)},
+		{roleSubaccountID, "子账号", "账号录入、上号、代理与账单；只能查看和操作自己创建的数据", operatorBusinessPermissions()},
+	}
+}
+
+func operatorBusinessPermissions() []string {
+	return []string{
+		string(PermDashboardView),
+		string(PermAccountsView), string(PermAccountsCreate), string(PermAccountsUpdate), string(PermAccountsArchive), string(PermAccountsDelete), string(PermAccountsImport), string(PermAccountsCredential), string(PermAccountsOnboard), string(PermAccountsUsage),
+		string(PermProxiesView), string(PermProxiesCreate), string(PermProxiesUpdate), string(PermProxiesArchive), string(PermProxiesDelete), string(PermProxiesTest), string(PermProxiesSettings),
+		string(PermJobsView),
+		string(PermBillsView), string(PermBillsQuery), string(PermBillsSync),
+		string(PermChannelUsageView),
+		string(PermConnectionsView), string(PermAuditView),
 	}
 }

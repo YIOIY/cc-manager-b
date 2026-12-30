@@ -58,7 +58,7 @@
         >
         <div class="access-role-options">
           <button
-            v-for="role in roles"
+            v-for="role in assignableRoles"
             :key="role.id"
             type="button"
             class="access-role-option"
@@ -115,7 +115,7 @@ import { Check } from 'lucide-vue-next'
 import { api, errorMessage } from '../../api'
 import { useSession } from '../../composables/useSession'
 import type { PermissionModule, RoleRecord, User } from '../../types/api'
-import { ADMIN_ROLE, effectivePermissionCount } from './access'
+import { ADMIN_ROLE, effectivePermissionCount, isHierarchyRole } from './access'
 
 const { t } = useI18n()
 
@@ -158,6 +158,7 @@ const passwordHint = computed(() => {
   if (missing <= 0) return t('users.form.passwordOk')
   return form.password ? t('users.form.passwordNeed', { n: missing }) : t('users.form.passwordSuggest')
 })
+const assignableRoles = computed(() => props.roles.filter((role) => !isHierarchyRole(role.id)))
 const effectiveCount = computed(() => effectivePermissionCount(form.role_ids, props.roles, props.catalogue))
 
 watch(

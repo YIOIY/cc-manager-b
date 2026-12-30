@@ -5,26 +5,43 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
+	"strings"
+)
+
+const (
+	kindPlatform   = "platform"
+	kindAgent      = "agent"
+	kindSubaccount = "subaccount"
 )
 
 // ownershipScope is the row-level view/mutate rule for accounts and proxies:
-// admins see everything; everyone else only sees rows they own
-// (created_by_user_id); empty created_by is admin-only. Mutations require
-// ownership, except admins may mutate unowned rows. Admins reassign ownership
-// via /assign without needing canMutate.
+// admins see everything; agents see every row under their agent_id; everyone
+// else only sees rows they own (created_by_user_id). Empty created_by is
+// admin-only. Mutations require ownership, except admins may mutate unowned
+// rows. Admins reassign ownership via /assign without needing canMutate.
 type ownershipScope struct {
-	Admin  bool
-	UserID string
+	Admin   bool
+	Agent   bool
+	UserID  string
+	AgentID string
 }
 
 func ownershipFrom(r *http.Request) ownershipScope {
 	u := sessionUser(r)
-	return ownershipScope{Admin: u.Access.Super, UserID: u.ID}
+	return ownershipScope{
+		Admin:   u.Access.Super,
+		Agent:   u.Kind == kindAgent,
+		UserID:  u.ID,
+		AgentID: u.AgentID,
+	}
 }
 
-func (s ownershipScope) canView(createdBy string) bool {
+func (s ownershipScope) canView(createdBy, agentID string) bool {
 	if s.Admin {
 		return true
+	}
+	if s.Agent {
+		return agentID != "" && agentID == s.AgentID
 	}
 	return createdBy != "" && createdBy == s.UserID
 }
@@ -36,33 +53,61 @@ func (s ownershipScope) canMutate(createdBy string) bool {
 	return createdBy == "" && s.Admin
 }
 
-// filterCreatedBy appends a listFilter constraint for non-admins.
-func (s ownershipScope) filterCreatedBy(f *listFilter, column string) {
+func agentColumn(createdByCol string) string {
+	return strings.Replace(createdByCol, "created_by_user_id", "agent_id", 1)
+}
+
+// filterOwner appends a listFilter constraint for non-admins.
+func (s ownershipScope) filterOwner(f *listFilter, createdByCol string) {
 	if s.Admin {
 		return
 	}
-	f.where = append(f.where, column+"=?")
+	if s.Agent {
+		f.where = append(f.where, agentColumn(createdByCol)+"=?")
+		f.args = append(f.args, s.AgentID)
+		return
+	}
+	f.where = append(f.where, createdByCol+"=?")
 	f.args = append(f.args, s.UserID)
 }
 
 // sqlAnd returns " AND col=?" args for non-admins, or empty for admins.
+// Agents are filtered by the matching agent_id column.
 func (s ownershipScope) sqlAnd(column string) (string, []any) {
 	if s.Admin {
 		return "", nil
 	}
+	if s.Agent {
+		return " AND " + agentColumn(column) + "=?", []any{s.AgentID}
+	}
 	return " AND " + column + "=?", []any{s.UserID}
 }
 
+// accountOwnerSQL limits rows joined through an account id.
+func (s ownershipScope) accountOwnerSQL(accountColumn string) (string, []any) {
+	if s.Admin {
+		return "", nil
+	}
+	if s.Agent {
+		return " AND " + accountColumn + ` IN (SELECT id FROM accounts WHERE agent_id=?)`, []any{s.AgentID}
+	}
+	return " AND " + accountColumn + ` IN (SELECT id FROM accounts WHERE created_by_user_id=?)`, []any{s.UserID}
+}
+
+func (a *App) resourceOwner(ctx context.Context, table, id string) (createdBy, agentID string, err error) {
+	err = a.DB.QueryRowContext(ctx, `SELECT COALESCE(created_by_user_id,''),COALESCE(agent_id,'') FROM `+table+` WHERE id=?`, id).Scan(&createdBy, &agentID)
+	return createdBy, agentID, err
+}
+
 func (a *App) creatorOf(ctx context.Context, table, id string) (string, error) {
-	var createdBy string
-	err := a.DB.QueryRowContext(ctx, `SELECT COALESCE(created_by_user_id,'') FROM `+table+` WHERE id=?`, id).Scan(&createdBy)
+	createdBy, _, err := a.resourceOwner(ctx, table, id)
 	return createdBy, err
 }
 
 // requireVisible ensures the caller may see the row. Invisible rows look like
 // missing ones so existence is not leaked across owners.
 func (a *App) requireVisible(w http.ResponseWriter, r *http.Request, table, id, notFoundMsg string) (createdBy string, ok bool) {
-	createdBy, err := a.creatorOf(r.Context(), table, id)
+	createdBy, agentID, err := a.resourceOwner(r.Context(), table, id)
 	if errors.Is(err, sql.ErrNoRows) {
 		fail(w, http.StatusNotFound, "NOT_FOUND", notFoundMsg)
 		return "", false
@@ -71,7 +116,7 @@ func (a *App) requireVisible(w http.ResponseWriter, r *http.Request, table, id, 
 		writeError(w, r, storageError(err, "读取失败"))
 		return "", false
 	}
-	if !ownershipFrom(r).canView(createdBy) {
+	if !ownershipFrom(r).canView(createdBy, agentID) {
 		fail(w, http.StatusNotFound, "NOT_FOUND", notFoundMsg)
 		return "", false
 	}
@@ -79,7 +124,8 @@ func (a *App) requireVisible(w http.ResponseWriter, r *http.Request, table, id, 
 }
 
 // requireMutable ensures the caller may change the row. Cross-owner access is
-// view-only even for admins; only the creator (or admin on unowned rows) may write.
+// view-only even for admins and agents; only the creator (or admin on unowned
+// rows) may write.
 func (a *App) requireMutable(w http.ResponseWriter, r *http.Request, table, id, notFoundMsg string) bool {
 	createdBy, ok := a.requireVisible(w, r, table, id, notFoundMsg)
 	if !ok {
@@ -121,8 +167,5 @@ func (a *App) requireProxyBindable(w http.ResponseWriter, r *http.Request, proxy
 // jobsOwnershipSQL limits jobs to those whose account the caller can see.
 // Jobs without an account_id are admin-only.
 func (s ownershipScope) jobsOwnershipSQL(accountColumn string) (string, []any) {
-	if s.Admin {
-		return "", nil
-	}
-	return " AND " + accountColumn + ` IN (SELECT id FROM accounts WHERE created_by_user_id=?)`, []any{s.UserID}
+	return s.accountOwnerSQL(accountColumn)
 }

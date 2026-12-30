@@ -321,10 +321,10 @@ func (a *App) remoteAccounts(w http.ResponseWriter, r *http.Request) {
 	summaryFrom := ` FROM platform_remote_accounts r`
 	summaryWhere := ` WHERE r.connection_id=?`
 	summaryArgs := []any{connectionID}
-	if !scope.Admin {
+	if frag, ownerArgs := scope.sqlAnd("a.created_by_user_id"); frag != "" {
 		summaryFrom += ` JOIN accounts a ON a.id=r.account_id`
-		summaryWhere += ` AND a.created_by_user_id=?`
-		summaryArgs = append(summaryArgs, scope.UserID)
+		summaryWhere += frag
+		summaryArgs = append(summaryArgs, ownerArgs...)
 	}
 	if err = a.DB.QueryRowContext(ctx, `SELECT COUNT(*),SUM(r.account_id<>''),SUM(r.auto_created),SUM(r.account_email=''),SUM(r.superseded_by<>''),SUM(r.missing_since<>'')`+summaryFrom+summaryWhere, summaryArgs...).Scan(sqlInt(summary, "total"), sqlInt(summary, "linked"), sqlInt(summary, "auto_created"), sqlInt(summary, "unmatched"), sqlInt(summary, "superseded"), sqlInt(summary, "missing")); err != nil {
 		writeError(w, r, storageError(err, "平台账号读取失败"))
@@ -425,9 +425,9 @@ func (a *App) webDashboard(ctx context.Context, scope ownershipScope) (map[strin
 	var nearLimit int
 	nearQuery := `SELECT COUNT(*) FROM platform_remote_accounts WHERE missing_since='' AND five_hour_used>=0.8`
 	nearArgs := []any{}
-	if !scope.Admin {
-		nearQuery = `SELECT COUNT(*) FROM platform_remote_accounts r JOIN accounts a ON a.id=r.account_id WHERE r.missing_since='' AND r.five_hour_used>=0.8 AND a.created_by_user_id=?`
-		nearArgs = []any{scope.UserID}
+	if frag, ownerArgs := scope.sqlAnd("a.created_by_user_id"); frag != "" {
+		nearQuery = `SELECT COUNT(*) FROM platform_remote_accounts r JOIN accounts a ON a.id=r.account_id WHERE r.missing_since='' AND r.five_hour_used>=0.8` + frag
+		nearArgs = ownerArgs
 	}
 	if err = a.DB.QueryRowContext(ctx, nearQuery, nearArgs...).Scan(&nearLimit); err != nil {
 		return nil, err

@@ -75,7 +75,7 @@ WHERE r.connection_id=? AND r.missing_since=''`
 			"owner_username":      username,
 		}
 		list = append(list, item)
-		if scope.Admin && ownerID != "" {
+		if (scope.Admin || scope.Agent) && ownerID != "" {
 			if owners[ownerID] == nil {
 				owners[ownerID] = map[string]any{"id": ownerID, "nickname": nick, "username": username}
 			}
@@ -88,7 +88,7 @@ WHERE r.connection_id=? AND r.missing_since=''`
 	}
 	rows.Close()
 	out := map[string]any{"list": list}
-	if scope.Admin {
+	if scope.Admin || scope.Agent {
 		ownerList := make([]any, 0, len(owners))
 		for _, o := range owners {
 			ownerList = append(ownerList, o)
@@ -156,7 +156,8 @@ func (a *App) parseChannelUsageFilter(w http.ResponseWriter, r *http.Request) (*
 	if frag, scopeArgs := scope.sqlAnd("a.created_by_user_id"); frag != "" {
 		ownerWhere += frag
 		ownerArgs = append(ownerArgs, scopeArgs...)
-	} else {
+	}
+	if scope.Admin || scope.Agent {
 		ownerRaw := strings.TrimSpace(q.Get("owner_user_ids"))
 		if ownerRaw == "" {
 			ownerRaw = strings.TrimSpace(q.Get("owner_user_id"))

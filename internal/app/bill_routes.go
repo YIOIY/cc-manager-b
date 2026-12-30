@@ -163,8 +163,8 @@ func (a *App) billRunDetail(id string, scope ownershipScope) (map[string]any, er
 		return nil, err
 	}
 	accountCount := len(spec.AccountIDs)
-	if !scope.Admin {
-		if err = a.DB.QueryRow(`SELECT COUNT(DISTINCT i.account_id) FROM bill_sync_items i JOIN accounts a ON a.id=i.account_id WHERE i.run_id=? AND a.created_by_user_id=?`, id, scope.UserID).Scan(&accountCount); err != nil {
+	if frag, ownerArgs := scope.sqlAnd("a.created_by_user_id"); frag != "" {
+		if err = a.DB.QueryRow(`SELECT COUNT(DISTINCT i.account_id) FROM bill_sync_items i JOIN accounts a ON a.id=i.account_id WHERE i.run_id=?`+frag, append([]any{id}, ownerArgs...)...).Scan(&accountCount); err != nil {
 			return nil, err
 		}
 	}
@@ -210,9 +210,9 @@ func (a *App) billRunList(w http.ResponseWriter, r *http.Request) {
 		query += ` AND connection_id=?`
 		args = append(args, conn)
 	}
-	if !scope.Admin {
-		query += ` AND EXISTS (SELECT 1 FROM bill_sync_items i JOIN accounts a ON a.id=i.account_id WHERE i.run_id=sync_runs.id AND a.created_by_user_id=?)`
-		args = append(args, scope.UserID)
+	if frag, ownerArgs := scope.sqlAnd("a.created_by_user_id"); frag != "" {
+		query += ` AND EXISTS (SELECT 1 FROM bill_sync_items i JOIN accounts a ON a.id=i.account_id WHERE i.run_id=sync_runs.id` + frag + `)`
+		args = append(args, ownerArgs...)
 	}
 	query += ` ORDER BY created_at DESC,id DESC LIMIT 20`
 	rows, err := a.DB.QueryContext(r.Context(), query, args...)
@@ -249,6 +249,10 @@ func (a *App) billRunList(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) legacySyncRunList(w http.ResponseWriter, r *http.Request) {
+	if !ownershipFrom(r).Admin {
+		write(w, 200, []any{})
+		return
+	}
 	query := `SELECT id,connection_id,kind,state,started_at,COALESCE(finished_at,''),COALESCE(last_success_at,''),COALESCE(error_message,''),processed,failed FROM sync_runs WHERE 1=1`
 	args := []any{}
 	if conn := r.URL.Query().Get("connection_id"); conn != "" {

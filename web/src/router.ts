@@ -11,10 +11,13 @@ import {
   UserCog,
   Settings,
   MessagesSquare,
+  Handshake,
+  UserPlus,
 } from 'lucide-vue-next'
 import type { Component } from 'vue'
 import type { Permission } from './types/api'
 import { can, sessionReady, signedIn } from './composables/useSession'
+import { session } from './api'
 import { t } from './i18n'
 
 declare module 'vue-router' {
@@ -28,6 +31,8 @@ declare module 'vue-router' {
     nav?: boolean
     /** permission needed to see the page; pages without it are always visible */
     permission?: Permission
+    /** when set, only these user kinds may open the page */
+    kinds?: Array<'platform' | 'agent' | 'subaccount'>
   }
 }
 
@@ -140,6 +145,32 @@ export const routes: RouteRecordRaw[] = [
     meta: { titleKey: 'nav.users', icon: UserCog, eyebrow: 'ACCESS CONTROL', nav: true, permission: 'users.view' },
   },
   {
+    path: '/agents',
+    name: 'agents',
+    component: () => import('./views/AgentsView.vue'),
+    meta: {
+      titleKey: 'nav.agents',
+      icon: Handshake,
+      eyebrow: 'ACCESS CONTROL',
+      nav: true,
+      permission: 'agents.view',
+      kinds: ['platform'],
+    },
+  },
+  {
+    path: '/subaccounts',
+    name: 'subaccounts',
+    component: () => import('./views/SubaccountsView.vue'),
+    meta: {
+      titleKey: 'nav.subaccounts',
+      icon: UserPlus,
+      eyebrow: 'ACCESS CONTROL',
+      nav: true,
+      permission: 'subaccounts.view',
+      kinds: ['agent'],
+    },
+  },
+  {
     path: '/system-settings',
     name: 'systemSettings',
     component: () => import('./views/SystemSettingsView.vue'),
@@ -158,8 +189,18 @@ export const routes: RouteRecordRaw[] = [
 export const router = createRouter({ history: createWebHistory(), routes })
 
 /** First page the current user may open; used when a route is forbidden. */
+function routeAllowed(meta?: { permission?: Permission; kinds?: Array<'platform' | 'agent' | 'subaccount'> }): boolean {
+  if (!meta) return true
+  if (meta.permission && !can(meta.permission)) return false
+  if (meta.kinds?.length) {
+    const kind = session.value?.user?.kind || 'platform'
+    if (!meta.kinds.includes(kind)) return false
+  }
+  return true
+}
+
 export function firstAllowedRoute(): string {
-  const hit = routes.find((r) => r.meta?.nav && r.meta.permission && can(r.meta.permission))
+  const hit = routes.find((r) => r.meta?.nav && r.meta.permission && routeAllowed(r.meta))
   if (hit) return String(hit.name)
   // Nobody is signed in yet: keep the dashboard address so signing in opens
   // it. A signed-in user with no page permission still has the feedback page.
@@ -170,7 +211,7 @@ router.beforeEach(async (to) => {
   // Permissions are only known after the session check; wait for it so a
   // deep link is judged against the real user instead of an empty session.
   await sessionReady()
-  if (to.meta.permission && !can(to.meta.permission)) {
+  if (!routeAllowed(to.meta)) {
     const fallback = firstAllowedRoute()
     return to.name === fallback ? true : { name: fallback }
   }

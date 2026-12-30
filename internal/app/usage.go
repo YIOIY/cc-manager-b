@@ -39,6 +39,10 @@ func (a *App) platformUsage(w http.ResponseWriter, r *http.Request, rest string)
 func (a *App) platformMetrics(w http.ResponseWriter, r *http.Request) {
 	query := `SELECT m.account_id,m.connection_id,m.upstream_id,m.upstream_aid,m.alias,m.runtime_status,m.runtime_status_raw,m.window_start,m.window_end,m.requests,m.prompt_tokens,m.completion_tokens,m.success_rate,m.fetched_at,m.freshness_state,a.account FROM platform_metric_snapshots m JOIN accounts a ON a.id=m.account_id WHERE 1=1`
 	args := []any{}
+	if frag, ownerArgs := ownershipFrom(r).sqlAnd("a.created_by_user_id"); frag != "" {
+		query += frag
+		args = append(args, ownerArgs...)
+	}
 	if v := strings.TrimSpace(r.URL.Query().Get("account_id")); v != "" {
 		query += " AND m.account_id=?"
 		args = append(args, v)
@@ -85,6 +89,10 @@ func (a *App) platformMetrics(w http.ResponseWriter, r *http.Request) {
 func (a *App) platformBills(w http.ResponseWriter, r *http.Request) {
 	query := `SELECT b.account_id,b.connection_id,b.upstream_id,b.bill_date,b.request_count,b.prompt_tokens,b.completion_tokens,b.cache_read_input_tokens,b.cache_write_input_tokens,b.cost_fen,b.fetched_at,b.revision,b.finalized,a.account,COALESCE(c.usd_cny_rate,?) FROM platform_bill_daily b JOIN accounts a ON a.id=b.account_id LEFT JOIN platform_connections c ON c.id=b.connection_id WHERE 1=1`
 	args := []any{defaultUSDCNYRate}
+	if frag, ownerArgs := ownershipFrom(r).sqlAnd("a.created_by_user_id"); frag != "" {
+		query += frag
+		args = append(args, ownerArgs...)
+	}
 	if v := strings.TrimSpace(r.URL.Query().Get("account_id")); v != "" {
 		query += " AND b.account_id=?"
 		args = append(args, v)

@@ -274,8 +274,13 @@ func (a *App) hourlyBurn(ctx context.Context, at time.Time, scope ownershipScope
 	ownerSQL := ""
 	args := []any{defaultUSDCNYRate, at.UTC().Format(time.RFC3339), from, from}
 	if !scope.Admin {
-		ownerSQL = ` AND EXISTS(SELECT 1 FROM platform_links l JOIN accounts a ON a.id=l.account_id WHERE l.connection_id=d.connection_id AND l.upstream_id=d.upstream_id AND l.ingestion_state='accepted' AND a.created_by_user_id=?)`
-		args = append(args, scope.UserID)
+		if scope.Agent {
+			ownerSQL = ` AND EXISTS(SELECT 1 FROM platform_links l JOIN accounts a ON a.id=l.account_id WHERE l.connection_id=d.connection_id AND l.upstream_id=d.upstream_id AND l.ingestion_state='accepted' AND a.agent_id=?)`
+			args = append(args, scope.AgentID)
+		} else {
+			ownerSQL = ` AND EXISTS(SELECT 1 FROM platform_links l JOIN accounts a ON a.id=l.account_id WHERE l.connection_id=d.connection_id AND l.upstream_id=d.upstream_id AND l.ingestion_state='accepted' AND a.created_by_user_id=?)`
+			args = append(args, scope.UserID)
+		}
 	}
 	// Walk ix_usage_snapshots_delivery once per delivery: from its last
 	// snapshot before the window (the baseline) to now, already in order.

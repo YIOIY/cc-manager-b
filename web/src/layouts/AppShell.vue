@@ -112,10 +112,15 @@ const { logout, user, can } = useSession()
 const passwordOpen = ref(false)
 const roleLabel = computed(() => (user.value?.roles || []).map((r) => r.name).join(' · ') || t('shell.noRole'))
 const navItems = computed(() =>
-  routes.filter(
-    (r): r is RouteRecordRaw & { meta: NonNullable<RouteRecordRaw['meta']> } =>
-      !!r.meta?.nav && (!r.meta.permission || can(r.meta.permission)),
-  ),
+  routes.filter((r): r is RouteRecordRaw & { meta: NonNullable<RouteRecordRaw['meta']> } => {
+    if (!r.meta?.nav) return false
+    if (r.meta.permission && !can(r.meta.permission)) return false
+    if (r.meta.kinds?.length) {
+      const kind = user.value?.kind || 'platform'
+      if (!r.meta.kinds.includes(kind)) return false
+    }
+    return true
+  }),
 )
 function navTitle(item: RouteRecordRaw) {
   return item.meta?.titleKey ? t(item.meta.titleKey) : ''

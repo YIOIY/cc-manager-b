@@ -22,6 +22,9 @@ func (a *App) accountAssign(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if !a.requirePlatformResource(w, r, "accounts", id) {
+		return
+	}
 	var in struct {
 		UserID string `json:"user_id"`
 	}
@@ -102,6 +105,9 @@ func (a *App) proxyAssign(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	currentOwner, ok := a.requireVisible(w, r, "proxies", id, "代理不存在")
 	if !ok {
+		return
+	}
+	if !a.requirePlatformResource(w, r, "proxies", id) {
 		return
 	}
 	var in struct {
@@ -300,17 +306,30 @@ func (a *App) assignProxyUnboundOrOwned(w http.ResponseWriter, r *http.Request, 
 	return true
 }
 
+func (a *App) requirePlatformResource(w http.ResponseWriter, r *http.Request, table, id string) bool {
+	agentID, err := a.resourceAgentID(table, id)
+	if err != nil {
+		writeError(w, r, storageError(err, "读取失败"))
+		return false
+	}
+	if agentID != "" {
+		fail(w, http.StatusUnprocessableEntity, "VALIDATION_FAILED", "代理商资源不能在平台与代理商之间转移")
+		return false
+	}
+	return true
+}
+
 // resolveAssignee validates the target user. Empty userID clears ownership
-// (admin-only orphan). Non-empty must refer to an enabled user.
+// (admin-only orphan). Non-empty must refer to an enabled platform user.
 func (a *App) resolveAssignee(w http.ResponseWriter, r *http.Request, userID string) (label string, ok bool) {
 	if userID == "" {
 		return "", true
 	}
-	var username, nickname string
+	var username, nickname, kind string
 	var enabled int
 	err := a.DB.QueryRowContext(r.Context(),
-		`SELECT username,COALESCE(nickname,''),enabled FROM users WHERE id=?`, userID,
-	).Scan(&username, &nickname, &enabled)
+		`SELECT username,COALESCE(nickname,''),enabled,COALESCE(kind,'platform') FROM users WHERE id=?`, userID,
+	).Scan(&username, &nickname, &enabled, &kind)
 	if errors.Is(err, sql.ErrNoRows) {
 		fail(w, http.StatusUnprocessableEntity, "USER_INVALID", "目标用户不存在")
 		return "", false
@@ -321,6 +340,10 @@ func (a *App) resolveAssignee(w http.ResponseWriter, r *http.Request, userID str
 	}
 	if enabled != 1 {
 		fail(w, http.StatusUnprocessableEntity, "USER_INVALID", "目标用户已停用")
+		return "", false
+	}
+	if kind != kindPlatform {
+		fail(w, http.StatusUnprocessableEntity, "USER_INVALID", "只能分配给平台直属用户")
 		return "", false
 	}
 	if nickname != "" {
