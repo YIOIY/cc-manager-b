@@ -465,12 +465,12 @@ func TestSyncRunListPreservesMetricsHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	legacy := httptest.NewRecorder()
-	a.billRunList(legacy, httptest.NewRequest("GET", "/sync-runs", nil))
+	a.billRunList(legacy, withAdminSession(httptest.NewRequest("GET", "/sync-runs", nil)))
 	if legacy.Code != 200 || !strings.Contains(legacy.Body.String(), "old-metrics") {
 		t.Fatalf("legacy=%s", legacy.Body.String())
 	}
 	bills := httptest.NewRecorder()
-	a.billRunList(bills, httptest.NewRequest("GET", "/sync-runs?kind=bill", nil))
+	a.billRunList(bills, withAdminSession(httptest.NewRequest("GET", "/sync-runs?kind=bill", nil)))
 	if bills.Code != 200 || strings.Contains(bills.Body.String(), "old-metrics") || !strings.Contains(bills.Body.String(), "run_id") {
 		t.Fatalf("bills=%s", bills.Body.String())
 	}
