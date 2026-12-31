@@ -77,7 +77,7 @@
             >
               <el-radio value="claude">{{ t('onboard.vendorClaude') }}</el-radio>
               <el-radio value="agy">{{ t('onboard.vendorAgy') }}</el-radio>
-              <el-radio v-if="edit.id" value="copilot">{{ t('onboard.vendorCopilot') }}</el-radio>
+              <el-radio value="copilot">{{ t('onboard.vendorCopilot') }}</el-radio>
             </el-radio-group>
             <el-button
               v-if="edit.vendor === 'agy'"

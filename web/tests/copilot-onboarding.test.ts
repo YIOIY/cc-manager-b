@@ -138,8 +138,8 @@ test('selecting Copilot shows guide entry button and opens CopilotGuideDialog wi
   // Before selecting Copilot, guide button is hidden.
   expect(wrapper.find('[data-copilot-guide-btn]').exists()).toBe(false)
 
-  expect(wrapper.find('[data-vendor-radio="copilot"]').exists()).toBe(false)
-  wrapper.getComponent({ name: 'ElRadioGroupStub' }).vm.$emit('update:modelValue', 'copilot')
+  expect(wrapper.find('[data-vendor-radio="copilot"]').exists()).toBe(true)
+  await wrapper.get('[data-vendor-radio="copilot"]').trigger('click')
   await flushPromises()
   await flushPromises()
 
