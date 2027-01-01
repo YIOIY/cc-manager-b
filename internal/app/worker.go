@@ -315,10 +315,6 @@ func (a *App) runOne(ctx context.Context) {
 		failed("CONNECTION_INVALID")
 		return
 	}
-	// The supplier call must finish even when shutdown begins: an aborted
-	// request has an unknown outcome and would block the account.
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), supplierRequestTimeout)
-	defer cancel()
 	var upstreamPayload map[string]any
 	switch vendor {
 	case "agy":
@@ -340,6 +336,7 @@ func (a *App) runOne(ctx context.Context) {
 			upstreamPayload["proxy_url"] = topProxyURL
 		}
 	default:
+		plan = a.alignPlanForSubmit(context.WithoutCancel(ctx), spec.ConnectionID, vendor, plan)
 		upstreamPayload = map[string]any{"plan": plan, "account": account, "password": password, "auth_json": auth, "register_location": location, "register_time": registered, "plan_start_time": start, "plan_end_time": end}
 	}
 	var metadata map[string]any
@@ -363,6 +360,10 @@ func (a *App) runOne(ctx context.Context) {
 			}
 		}
 	}
+	// The supplier call must finish even when shutdown begins: an aborted
+	// request has an unknown outcome and would block the account.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), supplierRequestTimeout)
+	defer cancel()
 	var result supplier.SubmitResult
 	switch vendor {
 	case "agy":

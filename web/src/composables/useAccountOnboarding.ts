@@ -2,7 +2,7 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { ElMessageBox } from 'element-plus'
 import { api, ApiError, errorMessage } from '../api'
 import { t } from '../i18n'
-import { planAliases, type Choice } from '../list-model'
+import { findPlanAlias, matchCatalogPlan, type Choice } from '../list-model'
 import {
   buildOnboardPayload,
   buildReauthorizePayload,
@@ -284,8 +284,8 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
       if (current && !planMatchesVendor(current, vendor)) {
         edit.value.plan = ''
       } else if (current && !catalogPlans.value.some((p) => p.value === current)) {
-        const matched = catalogPlans.value.find((p) => p.value.toLowerCase() === current.toLowerCase())
-        if (matched) edit.value.plan = matched.value
+        const matched = matchCatalogPlan(current, catalogPlans.value)
+        if (matched) edit.value.plan = matched
         else if (clearUnknown) edit.value.plan = ''
       }
     } catch (err) {
@@ -305,13 +305,13 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
       .filter((p) => planMatchesVendor(p.value, vendor))
       .map((p) => ({ ...p, label: p.label.includes('.') ? t(p.label) : p.label }))
     if (!current || !planMatchesVendor(current, vendor) || catalog.some((p) => p.value === current)) return catalog
-    const alias = planAliases.find((p) => p.value === current)
+    const alias = findPlanAlias(current)
     return [{ label: alias ? t(alias.label) : current, value: current }, ...catalog]
   })
   const planLabel = computed(() => {
     const raw =
       plans.value.find((p) => p.value === edit.value.plan)?.label ||
-      planAliases.find((p) => p.value === edit.value.plan)?.label ||
+      findPlanAlias(String(edit.value.plan || ''))?.label ||
       edit.value.plan ||
       ''
     return raw.includes('.') ? t(raw) : raw
@@ -565,6 +565,8 @@ export function useAccountOnboarding(props: AccountOnboardingProps, emit: Accoun
     try {
       const fillsPlan = !hasValue(edit.value.plan) && !!result.plan
       applyOAuthResult(edit.value, result)
+      const aligned = matchCatalogPlan(String(edit.value.plan || ''), catalogPlans.value)
+      if (aligned) edit.value.plan = aligned
       edit.value.vendor = 'claude'
       if (result.oauth_session_id) oauthSessionId.value = result.oauth_session_id
       pushBlocked.value = false

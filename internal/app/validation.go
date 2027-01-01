@@ -371,8 +371,8 @@ func validateAuth(auth map[string]any) []string {
 // Shared vocabularies. Every handler that accepts an account must agree on
 // these; keeping them in one place removes the four copies that drifted apart.
 // Plan values come from the console GET /api/models model_name list (may
-// include spaces, e.g. "claude/cc-Team Premium"); any non-empty trimmed
-// string is accepted locally and the upstream rejects unauthorized SKUs.
+// include spaces or hyphens, e.g. "claude/cc-team-premium"); any non-empty
+// trimmed string is accepted locally and the upstream rejects unauthorized SKUs.
 var allowedProxySchemes = map[string]bool{"http": true, "https": true, "socks5": true, "socks5h": true}
 
 // optionalMetadataKeys are the supplier-defined optional fields stored in

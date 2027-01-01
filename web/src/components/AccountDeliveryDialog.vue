@@ -327,7 +327,7 @@ import { copyText } from '../utils/clipboard'
 import { formatDateTime, planLabel } from '../utils/format'
 import { formatTags, locationLabel, paymentLabel, shortPlatformAlias } from '../model/platform-card'
 import { canEditPlatformProfile, hasPlatformReasonStatus, type DetailRow } from '../model/account-detail'
-import { planAliases, type Choice } from '../list-model'
+import { findPlanAlias, matchCatalogPlan, type Choice } from '../list-model'
 import AccountUsageTrend from './AccountUsageTrend.vue'
 import AccountActivity from './AccountActivity.vue'
 import {
@@ -384,15 +384,15 @@ const planOptions = computed(() => {
     label: p.label.includes('.') ? t(p.label) : p.label,
   }))
   if (!current || catalog.some((p) => p.value === current)) return catalog
-  const alias = planAliases.find((p) => p.value === current)
+  const alias = findPlanAlias(current)
   return [{ label: alias ? t(alias.label) : current, value: current }, ...catalog]
 })
 const planMismatchHint = computed(() => {
   const current = String(planId.value || '')
   if (!current || !catalogPlans.value.length) return ''
   if (catalogPlans.value.some((p) => p.value === current)) return ''
-  const matched = catalogPlans.value.find((p) => p.value.toLowerCase() === current.toLowerCase())
-  if (matched) return t('components.accountDelivery.planCaseHint', { plan: matched.value })
+  const matched = matchCatalogPlan(current, catalogPlans.value)
+  if (matched) return t('components.accountDelivery.planCaseHint', { plan: matched })
   return t('components.accountDelivery.planUnknownHint')
 })
 const needsCredentialReauth = computed(() =>
@@ -570,8 +570,8 @@ async function loadPlans(connection: string) {
     const current = String(planId.value || '')
     const exact = catalogPlans.value.find((p) => p.value === current)
     if (!exact && current) {
-      const matched = catalogPlans.value.find((p) => p.value.toLowerCase() === current.toLowerCase())
-      if (matched) planId.value = matched.value
+      const matched = matchCatalogPlan(current, catalogPlans.value)
+      if (matched) planId.value = matched
     }
   } catch {
     if (req !== plansRequest) return

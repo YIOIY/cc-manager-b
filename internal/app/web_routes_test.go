@@ -463,7 +463,7 @@ func TestConnectionModelsListsClaudePlans(t *testing.T) {
 	stub.mu.Unlock()
 	res = admin.do(http.MethodGet, "/api/v1/platform-connections/conn/models", "")
 	_ = jsonDecode(res, &out)
-	if res.StatusCode != http.StatusOK || len(out.Data) != 5 || out.Data[0].Value != "claude/cc-max-20x" || out.Data[1].Value != "claude/cc-max-5x" || out.Data[2].Value != "claude/cc-Pro" || out.Data[3].Value != "claude/cc-Team Premium" || out.Data[4].Value != "claude/cc-Team Standard" {
+	if res.StatusCode != http.StatusOK || len(out.Data) != 6 || out.Data[0].Value != "claude/cc-enterprise" || out.Data[1].Value != "claude/cc-max" || out.Data[2].Value != "claude/cc-pro" || out.Data[3].Value != "claude/cc-team-premium" || out.Data[4].Value != "claude/cc-team-standard" || out.Data[5].Value != "claude/cc-ultra" {
 		t.Fatalf("upstream failure fallback=%+v status=%d", out.Data, res.StatusCode)
 	}
 	if _, err := a.DB.Exec(`UPDATE platform_connections SET web_username='' WHERE id='conn'`); err != nil {
@@ -472,7 +472,7 @@ func TestConnectionModelsListsClaudePlans(t *testing.T) {
 	a.dropWebClient("conn")
 	res = admin.do(http.MethodGet, "/api/v1/platform-connections/conn/models", "")
 	_ = jsonDecode(res, &out)
-	if res.StatusCode != http.StatusOK || len(out.Data) != 5 || out.Data[2].Value != "claude/cc-Pro" || out.Data[3].Value != "claude/cc-Team Premium" || out.Data[4].Value != "claude/cc-Team Standard" {
+	if res.StatusCode != http.StatusOK || len(out.Data) != 6 || out.Data[2].Value != "claude/cc-pro" || out.Data[3].Value != "claude/cc-team-premium" || out.Data[4].Value != "claude/cc-team-standard" {
 		t.Fatalf("web-not-configured fallback=%+v status=%d", out.Data, res.StatusCode)
 	}
 }

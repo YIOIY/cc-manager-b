@@ -81,13 +81,13 @@ func TestLogPlanMappingRecordsRawOrganizationFields(t *testing.T) {
 		t.Fatalf("empty org should not log: %s", buf.String())
 	}
 
-	logPlanMapping(organization{OrganizationType: "claude_team", RateLimitTier: "default_claude_max_5x", SeatTier: "team_premium"}, "claude/cc-Team Premium", "")
+	logPlanMapping(organization{OrganizationType: "claude_team", RateLimitTier: "default_claude_max_5x", SeatTier: "team_premium"}, "claude/cc-team-premium", "")
 	mapped := buf.String()
 	if !strings.Contains(mapped, `"msg":"oauth profile plan mapped"`) ||
 		!strings.Contains(mapped, `"organization_type":"claude_team"`) ||
 		!strings.Contains(mapped, `"rate_limit_tier":"default_claude_max_5x"`) ||
 		!strings.Contains(mapped, `"seat_tier":"team_premium"`) ||
-		!strings.Contains(mapped, `"plan":"claude/cc-Team Premium"`) {
+		!strings.Contains(mapped, `"plan":"claude/cc-team-premium"`) {
 		t.Fatalf("mapped log missing fields: %s", mapped)
 	}
 
@@ -108,21 +108,21 @@ func TestPlanFromOrganizationPrefersTypeOverSharedMaxTier(t *testing.T) {
 		wantPlan        string
 		wantWarningPart string
 	}{
-		{organization{OrganizationType: "claude_max", RateLimitTier: "default_claude_max_5x"}, "claude/cc-max-5x", ""},
-		{organization{OrganizationType: "claude_max", RateLimitTier: "default_claude_max_20x"}, "claude/cc-max-20x", ""},
-		{organization{OrganizationType: "claude_pro"}, "claude/cc-Pro", ""},
+		{organization{OrganizationType: "claude_max", RateLimitTier: "default_claude_max_5x"}, "claude/cc-max", ""},
+		{organization{OrganizationType: "claude_max", RateLimitTier: "default_claude_max_20x"}, "claude/cc-ultra", ""},
+		{organization{OrganizationType: "claude_pro"}, "claude/cc-pro", ""},
 		// Team premium seats share Max 5x rate limits; type + seat must win.
-		{organization{OrganizationType: "claude_team", RateLimitTier: "default_claude_max_5x", SeatTier: "team_premium"}, "claude/cc-Team Premium", ""},
-		{organization{OrganizationType: "claude_team", RateLimitTier: "default_claude_max_5x", SeatTier: "team_tier_1"}, "claude/cc-Team Premium", ""},
-		{organization{OrganizationType: "claude_team", RateLimitTier: "default_raven", SeatTier: "team_standard"}, "claude/cc-Team Standard", ""},
-		{organization{OrganizationType: "claude_team", RateLimitTier: "default_claude_max_5x"}, "claude/cc-Team Standard", ""},
+		{organization{OrganizationType: "claude_team", RateLimitTier: "default_claude_max_5x", SeatTier: "team_premium"}, "claude/cc-team-premium", ""},
+		{organization{OrganizationType: "claude_team", RateLimitTier: "default_claude_max_5x", SeatTier: "team_tier_1"}, "claude/cc-team-premium", ""},
+		{organization{OrganizationType: "claude_team", RateLimitTier: "default_raven", SeatTier: "team_standard"}, "claude/cc-team-standard", ""},
+		{organization{OrganizationType: "claude_team", RateLimitTier: "default_claude_max_5x"}, "claude/cc-team-standard", ""},
 		{organization{OrganizationType: "claude_team", SeatTier: "unassigned"}, "", "未分配"},
 		{organization{OrganizationType: "claude_team", SeatTier: "team_tier_9"}, "", "席位档未知"},
-		{organization{OrganizationType: "claude_enterprise", RateLimitTier: "default_claude_max_20x"}, "", "Enterprise"},
+		{organization{OrganizationType: "claude_enterprise", RateLimitTier: "default_claude_max_20x"}, "claude/cc-enterprise", ""},
 		{organization{OrganizationType: "claude_max", RateLimitTier: "something_new"}, "", "Max"},
 		// Responses without organization_type still map known tiers.
-		{organization{RateLimitTier: "default_claude_max_5x"}, "claude/cc-max-5x", ""},
-		{organization{RateLimitTier: "default_claude_pro"}, "claude/cc-Pro", ""},
+		{organization{RateLimitTier: "default_claude_max_5x"}, "claude/cc-max", ""},
+		{organization{RateLimitTier: "default_claude_pro"}, "claude/cc-pro", ""},
 		{organization{RateLimitTier: "default_claude_ai"}, "", ""},
 	} {
 		plan, warning := planFromOrganization(tc.org)
@@ -164,8 +164,8 @@ func TestExchangeMapsTeamPremiumEvenWhenRateLimitLooksLikeMax5x(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.Plan != "claude/cc-Team Premium" {
-		t.Fatalf("team org mapped to %q, want claude/cc-Team Premium", result.Plan)
+	if result.Plan != "claude/cc-team-premium" {
+		t.Fatalf("team org mapped to %q, want claude/cc-team-premium", result.Plan)
 	}
 }
 
@@ -192,8 +192,8 @@ func TestExchangeMapsTeamStandardWhenSeatTierMissing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.Plan != "claude/cc-Team Standard" {
-		t.Fatalf("team org mapped to %q, want claude/cc-Team Standard", result.Plan)
+	if result.Plan != "claude/cc-team-standard" {
+		t.Fatalf("team org mapped to %q, want claude/cc-team-standard", result.Plan)
 	}
 }
 
@@ -229,7 +229,7 @@ func TestExchangeMapsActualFieldsAndKeepsUnknownsMissing(t *testing.T) {
 	if tokenBody["code_verifier"] != "verifier" || tokenBody["state"] != "state" || tokenBody["redirect_uri"] != RedirectURL {
 		t.Fatal(tokenBody)
 	}
-	if result.Auth["email"] != "test@example.com" || result.Auth["organization_name"] != "My org" || result.Plan != "claude/cc-max-5x" || result.RegisterTime != "2025-01-02" {
+	if result.Auth["email"] != "test@example.com" || result.Auth["organization_name"] != "My org" || result.Plan != "claude/cc-max" || result.RegisterTime != "2025-01-02" {
 		t.Fatalf("mapping: %+v", result)
 	}
 	for _, key := range []string{"claude_device_ids", "proxy_url", "password", "plan_start_time", "plan_end_time"} {
@@ -401,7 +401,7 @@ func TestExchangeResumesRateLimitedProfileWithoutRedeemingCodeAgain(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.Auth["email"] != "profile@example.com" || result.Auth["organization_name"] != "Resumed org" || result.Plan != "claude/cc-max-5x" || result.RegisterTime != "2025-01-02" {
+	if result.Auth["email"] != "profile@example.com" || result.Auth["organization_name"] != "Resumed org" || result.Plan != "claude/cc-max" || result.RegisterTime != "2025-01-02" {
 		t.Fatalf("profile was not completed: plan=%q registered=%q", result.Plan, result.RegisterTime)
 	}
 	if tokenCalls.Load() != 1 || profileCalls.Load() != 2 {

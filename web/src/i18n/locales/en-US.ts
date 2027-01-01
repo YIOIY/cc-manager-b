@@ -550,9 +550,12 @@ export default {
     plans: {
       ccMax20x: 'CC Max 20x',
       ccMax5x: 'CC Max 5x',
+      ccMax: 'CC Max',
+      ccUltra: 'CC Ultra',
       ccPro: 'CC Pro',
       ccTeamPremium: 'CC Team Premium',
       ccTeamStandard: 'CC Team Standard',
+      ccEnterprise: 'CC Enterprise',
     },
     bills: {
       tabDaily: 'Offline bills',

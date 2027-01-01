@@ -148,7 +148,7 @@ var remoteProfileFields = []struct{ key, local string }{{"plan", "plan"}, {"plan
 
 // fallbackClaudePlans is returned when the console model catalog cannot be
 // loaded (web channel missing/suspended or upstream /api/models failure).
-var fallbackClaudePlans = []string{"claude/cc-max-20x", "claude/cc-max-5x", "claude/cc-Pro", "claude/cc-Team Premium", "claude/cc-Team Standard"}
+var fallbackClaudePlans = []string{"claude/cc-enterprise", "claude/cc-max", "claude/cc-pro", "claude/cc-team-premium", "claude/cc-team-standard", "claude/cc-ultra"}
 var fallbackAgyPlans = []string{"agy/pro", "agy/ultra-20x", "agy/ultra-5x"}
 var fallbackCopilotPlans = []string{"copilot/business", "copilot/enterprise", "copilot/individual_max", "copilot/pro"}
 

@@ -1,6 +1,6 @@
 import { test } from 'vitest'
 import assert from 'node:assert/strict'
-import { filterRows, listConfigs } from '../src/list-model.ts'
+import { filterRows, listConfigs, matchCatalogPlan } from '../src/list-model.ts'
 
 const rows = [
   {
@@ -91,4 +91,18 @@ test('accounts list exposes status tabs, vendor select and platform status selec
   const status = accounts.filters.find((f) => f.key === 'platform_status')
   assert.equal(status?.type, 'select')
   assert.ok(status?.options?.some((o) => o.value === 'login_failed'))
+})
+
+test('catalog matching aligns retired Claude plan spellings to live model names', () => {
+  const catalog = [
+    { value: 'claude/cc-pro' },
+    { value: 'claude/cc-team-premium' },
+    { value: 'claude/cc-team-standard' },
+    { value: 'claude/cc-max' },
+    { value: 'claude/cc-ultra' },
+  ]
+  assert.equal(matchCatalogPlan('claude/cc-Team Premium', catalog), 'claude/cc-team-premium')
+  assert.equal(matchCatalogPlan('claude/cc-Pro', catalog), 'claude/cc-pro')
+  assert.equal(matchCatalogPlan('claude/cc-max-5x', catalog), 'claude/cc-max')
+  assert.equal(matchCatalogPlan('claude/cc-max-20x', catalog), 'claude/cc-ultra')
 })

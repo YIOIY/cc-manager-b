@@ -212,27 +212,27 @@ func planFromOrganization(org organization) (plan string, warning string) {
 	case "claude_max":
 		switch org.RateLimitTier {
 		case "default_claude_max_20x":
-			return "claude/cc-max-20x", ""
+			return "claude/cc-ultra", ""
 		case "default_claude_max_5x":
-			return "claude/cc-max-5x", ""
+			return "claude/cc-max", ""
 		default:
 			return "", "已识别为 Max，但额度档未知，请手动选择套餐。"
 		}
 	case "claude_pro":
-		return "claude/cc-Pro", ""
+		return "claude/cc-pro", ""
 	case "claude_team":
 		return planFromTeamSeat(org.SeatTier)
 	case "claude_enterprise":
-		return "", "已识别为 Enterprise，请手动选择套餐。"
+		return "claude/cc-enterprise", ""
 	}
 	// Older responses may omit organization_type; fall back to known tiers.
 	switch org.RateLimitTier {
 	case "default_claude_max_20x":
-		return "claude/cc-max-20x", ""
+		return "claude/cc-ultra", ""
 	case "default_claude_max_5x":
-		return "claude/cc-max-5x", ""
+		return "claude/cc-max", ""
 	case "default_claude_pro":
-		return "claude/cc-Pro", ""
+		return "claude/cc-pro", ""
 	default:
 		return "", ""
 	}
@@ -244,11 +244,11 @@ func planFromTeamSeat(seatTier string) (plan string, warning string) {
 	case seat == "unassigned":
 		return "", "Team 席位未分配，请手动选择套餐。"
 	case strings.Contains(seat, "premium") || seat == "team_tier_1":
-		return "claude/cc-Team Premium", ""
+		return "claude/cc-team-premium", ""
 	case seat == "" || strings.Contains(seat, "standard"):
 		// Missing seat_tier is treated as Standard: safer than Premium when
 		// the catalog has both, and matches observed personal-less Team orgs.
-		return "claude/cc-Team Standard", ""
+		return "claude/cc-team-standard", ""
 	default:
 		return "", "已识别为 Team，但席位档未知，请手动选择套餐。"
 	}

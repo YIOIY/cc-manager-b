@@ -55,10 +55,45 @@ const created: FilterField[] = [
 export const planAliases: Choice[] = [
   { label: 'list.plans.ccMax20x', value: 'claude/cc-max-20x' },
   { label: 'list.plans.ccMax5x', value: 'claude/cc-max-5x' },
+  { label: 'list.plans.ccUltra', value: 'claude/cc-ultra' },
+  { label: 'list.plans.ccMax', value: 'claude/cc-max' },
   { label: 'list.plans.ccPro', value: 'claude/cc-Pro' },
+  { label: 'list.plans.ccPro', value: 'claude/cc-pro' },
   { label: 'list.plans.ccTeamPremium', value: 'claude/cc-Team Premium' },
+  { label: 'list.plans.ccTeamPremium', value: 'claude/cc-team-premium' },
   { label: 'list.plans.ccTeamStandard', value: 'claude/cc-Team Standard' },
+  { label: 'list.plans.ccTeamStandard', value: 'claude/cc-team-standard' },
+  { label: 'list.plans.ccEnterprise', value: 'claude/cc-enterprise' },
 ]
+/** Retired Claude SKUs mapped onto the current catalog names when those exist. */
+const planRenameAliases: Record<string, string> = {
+  'claude/cc-max-5x': 'claude/cc-max',
+  'claude/cc-max-20x': 'claude/cc-ultra',
+}
+/** Compare catalog ids ignoring case and space/hyphen/underscore spelling. */
+export function planMatchKey(plan: string): string {
+  return plan
+    .trim()
+    .toLowerCase()
+    .replace(/[\s_]+/g, '-')
+}
+export function findPlanAlias(plan: string): Choice | undefined {
+  const key = planMatchKey(plan)
+  return planAliases.find((p) => p.value === plan || planMatchKey(p.value) === key)
+}
+/** Pick the live catalog value for a stored/OAuth plan, or '' when none match. */
+export function matchCatalogPlan(plan: string, catalog: { value: string }[]): string {
+  const current = plan.trim()
+  if (!current) return ''
+  const exact = catalog.find((p) => p.value === current)
+  if (exact) return exact.value
+  const key = planMatchKey(current)
+  const normalized = catalog.find((p) => planMatchKey(p.value) === key)
+  if (normalized) return normalized.value
+  const renamed = planRenameAliases[key]
+  if (!renamed) return ''
+  return catalog.find((p) => planMatchKey(p.value) === planMatchKey(renamed))?.value || ''
+}
 /** @deprecated Prefer planAliases + upstream models; kept for tests that still import `plans`. */
 export const plans = planAliases
 /** Job state value → i18n key (list.jobState.*) */
