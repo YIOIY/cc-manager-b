@@ -25,7 +25,21 @@ func (a *App) listUsersByKind(w http.ResponseWriter, r *http.Request, kind, agen
 		query += ` AND agent_id=?`
 		args = append(args, agentID)
 	}
-	query += ` ORDER BY created_at,rowid`
+	page, size, paged, ok := pageParams(w, r)
+	if !ok {
+		return
+	}
+	total := 0
+	if paged {
+		if err := a.DB.QueryRowContext(r.Context(), "SELECT COUNT(*) FROM ("+query+")", args...).Scan(&total); err != nil {
+			writeError(w, r, storageError(err, "读取用户数量失败"))
+			return
+		}
+		query += ` ORDER BY created_at DESC,rowid DESC LIMIT ? OFFSET ?`
+		args = append(args, size, (page-1)*size)
+	} else {
+		query += ` ORDER BY created_at,rowid`
+	}
 	rows, err := a.DB.QueryContext(r.Context(), query, args...)
 	if err != nil {
 		writeError(w, r, storageError(err, "读取用户失败"))
@@ -47,13 +61,14 @@ func (a *App) listUsersByKind(w http.ResponseWriter, r *http.Request, kind, agen
 		writeError(w, r, storageError(err, "读取用户失败"))
 		return
 	}
-	out := []any{}
-	for _, u := range users {
-		if kind == kindAgent {
-			out = append(out, a.agentPublic(u))
-			continue
-		}
-		out = append(out, a.userPublic(u))
+	out, err := a.teamRows(r.Context(), users, kind, agentID)
+	if err != nil {
+		writeError(w, r, storageError(err, "读取团队统计失败"))
+		return
+	}
+	if paged {
+		write(w, http.StatusOK, pagedEnvelope(out, page, size, total))
+		return
 	}
 	write(w, http.StatusOK, out)
 }
@@ -399,7 +414,7 @@ func (a *App) updateHierarchyUser(w http.ResponseWriter, r *http.Request, id, ki
 
 func (a *App) lookupOwners(w http.ResponseWriter, r *http.Request) {
 	scope := ownershipFrom(r)
-	query := `SELECT id,username,COALESCE(nickname,''),kind,COALESCE(agent_id,'') FROM users WHERE enabled=1`
+	query := `SELECT id,username,COALESCE(nickname,''),kind,COALESCE(agent_id,''),enabled FROM users WHERE 1=1`
 	args := []any{}
 	switch {
 	case scope.Admin:
@@ -420,11 +435,16 @@ func (a *App) lookupOwners(w http.ResponseWriter, r *http.Request) {
 	out := []any{}
 	for rows.Next() {
 		var id, username, nickname, kind, agentID string
-		if err = rows.Scan(&id, &username, &nickname, &kind, &agentID); err != nil {
+		var enabled bool
+		if err = rows.Scan(&id, &username, &nickname, &kind, &agentID, &enabled); err != nil {
 			writeError(w, r, storageError(err, "读取用户失败"))
 			return
 		}
-		out = append(out, map[string]any{"id": id, "username": username, "nickname": nickname, "kind": kind, "agent_id": agentID})
+		out = append(out, map[string]any{"id": id, "username": username, "nickname": nickname, "kind": kind, "agent_id": agentID, "enabled": enabled})
+	}
+	if err = rows.Err(); err != nil {
+		writeError(w, r, storageError(err, "读取所属用户失败"))
+		return
 	}
 	write(w, http.StatusOK, out)
 }

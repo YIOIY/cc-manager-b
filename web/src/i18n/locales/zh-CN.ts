@@ -1094,6 +1094,13 @@ export default {
     subaccountsTitle: '子账号 · {username}',
   },
   subaccounts: {
+    team: '全部团队',
+    self: '本人',
+    total: '账号总数',
+    linked: '已上号',
+    active: '有效账号',
+    bills: '累计账单 (USD)',
+    statsHint: '总数含归档账号。已上号按当前关联成功的账号去重，有效账号为其中未归档、使用中且无异常的账号。累计账单按当前归属汇总已同步模型金额，含未结算数据，缺少账单时显示 —。',
     title: '子账号',
     newSubaccount: '新建子账号',
     empty: '暂无子账号',

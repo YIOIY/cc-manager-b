@@ -1,4 +1,5 @@
 <template>
+  <el-alert v-if="ownerError" :title="ownerError" type="error" />
   <PageHead :eyebrow="route.meta.eyebrow || 'WORKSPACE'" :title="route.meta.titleKey ? t(route.meta.titleKey) : ''">
     <el-button v-if="listKey === 'accounts' && reconcileConnection" @click="reconcileOpen = true"
       ><ListChecks :size="16" />{{ t('list.reconcile') }}</el-button
@@ -307,7 +308,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { useTeamOwners } from '../composables/useTeamOwners'
+import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessageBox } from 'element-plus'
@@ -325,7 +327,7 @@ import RemoteAccountsDrawer from '../components/RemoteAccountsDrawer.vue'
 import ProxyNetworkPanel from '../components/ProxyNetworkPanel.vue'
 import OAuthSettingsPanel from '../components/OAuthSettingsPanel.vue'
 import { api, errorMessage } from '../api'
-import { listConfigs, states, type Choice, type Column } from '../list-model'
+import { listConfigs, states, type Column } from '../list-model'
 import { deliveryState, outcomeText } from '../account-workflow'
 import { useListPage, type AccountStatusTab } from '../composables/useListPage'
 import { useSession } from '../composables/useSession'
@@ -345,9 +347,9 @@ import type {
 const { t, te } = useI18n()
 const route = useRoute()
 const router = useRouter()
-const { can, canOnboard, onboardAllowed, onboardBlockedMessage, owns, user, check, isAgent } = useSession()
+const { can, canOnboard, onboardAllowed, onboardBlockedMessage, owns, user, check } = useSession()
 const isAdmin = computed(() => !!user.value?.is_admin)
-const canFilterOwners = computed(() => isAdmin.value || isAgent())
+const { canFilterOwners, ownerChoices, ownerError } = useTeamOwners()
 const listKey = computed(() => route.meta.list || 'accounts')
 // 未分配 accounts are visible to admins only, so only they get that tab.
 const accountStatusTabs = computed(() => {
@@ -367,7 +369,7 @@ const canCreate = computed(
     (listKey.value === 'proxies' && can('proxies.create')) ||
     (listKey.value === 'connections' && can('connections.create')),
 )
-const ownerChoices = ref<Choice[]>([])
+
 const config = computed(() => {
   const base = listConfigs[listKey.value] || listConfigs.accounts!
   const filters = base.filters
@@ -380,22 +382,6 @@ const proxies = ref<ProxyOption[]>([])
 const connections = ref<ConnectionOption[]>([])
 const reconcileOpen = ref(false)
 const reconcileConnection = computed(() => connections.value.find((c) => c.web_configured && c.enabled) || null)
-async function loadOwnerChoices() {
-  if (!canFilterOwners.value || listKey.value !== 'accounts') return
-  try {
-    const res = await api<{ id: string; username: string; nickname: string }[]>('/lookups/owners')
-    const users = (res.data || [])
-      .slice()
-      .sort((a, b) => (a.nickname || a.username).localeCompare(b.nickname || b.username, 'zh'))
-      .map((u) => ({
-        label: u.nickname ? `${u.nickname}（${u.username}）` : u.username,
-        value: u.id,
-      }))
-    ownerChoices.value = users
-  } catch {
-    // Owner options stay empty; the rest of the list still works.
-  }
-}
 async function loadLookups(keepAccountId?: string) {
   if (listKey.value !== 'accounts') return
   // Lookups only need accounts.view, so this page never depends on the proxies / connections modules.
@@ -408,11 +394,7 @@ async function loadLookups(keepAccountId?: string) {
   ])
   proxies.value = p.data
   connections.value = c.data
-  await loadOwnerChoices()
 }
-watch(canFilterOwners, () => {
-  void loadOwnerChoices()
-})
 async function refreshOnboardingProxies() {
   try {
     await loadLookups()

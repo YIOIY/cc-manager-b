@@ -13,6 +13,7 @@
   </div>
   <el-alert v-if="error" :title="error" type="error" show-icon @close="error = ''" />
   <section class="list-workspace panel access-table">
+    <p class="muted">{{ t('subaccounts.statsHint') }}</p>
     <el-table v-loading="loading" :data="rows" row-key="id">
       <el-table-column :label="t('users.colUsername')" min-width="200">
         <template #default="{ row }">
@@ -31,6 +32,12 @@
           </div>
         </template>
       </el-table-column>
+      <el-table-column prop="account_count" :label="t('subaccounts.total')" width="105" align="right" />
+      <el-table-column prop="linked_count" :label="t('subaccounts.linked')" width="95" align="right" />
+      <el-table-column prop="active_count" :label="t('subaccounts.active')" width="105" align="right" />
+      <el-table-column :label="t('subaccounts.bills')" width="155" align="right"
+        ><template #default="{ row }">{{ row.bill_usd ?? '—' }}</template></el-table-column
+      >
       <el-table-column :label="t('users.colNickname')" min-width="120">
         <template #default="{ row }">
           <span v-if="row.nickname">{{ row.nickname }}</span>
@@ -87,6 +94,13 @@
         </div></template
       >
     </el-table>
+    <el-pagination
+      v-model:current-page="page"
+      v-model:page-size="pageSize"
+      :total="total"
+      :page-sizes="[10, 20, 50, 100]"
+      layout="total, sizes, prev, pager, next"
+    />
   </section>
 
   <el-dialog
@@ -160,7 +174,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { useTeamPage } from '../composables/useTeamPage'
+import { computed, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessageBox } from 'element-plus'
 import { MoreHorizontal, Plus, RefreshCw } from 'lucide-vue-next'
@@ -172,13 +187,11 @@ import { formatDateTime } from '../utils/format'
 import type { User } from '../types/api'
 
 const props = defineProps<{ endpoint?: string; embedded?: boolean }>()
-const emit = defineEmits<{ changed: [] }>()
+
 const { t } = useI18n()
 const { can } = useSession()
 const canCreate = computed(() => can('subaccounts.create') || can('agents.update'))
-const rows = ref<User[]>([])
-const loading = ref(false)
-const error = ref('')
+const { rows, loading, error, page, pageSize, total, load } = useTeamPage(basePath())
 const saving = ref(false)
 const formOpen = ref(false)
 const formError = ref('')
@@ -213,19 +226,6 @@ const form = reactive({
 
 function basePath() {
   return props.endpoint || '/subaccounts'
-}
-
-async function load() {
-  loading.value = true
-  try {
-    rows.value = (await api<User[]>(basePath())).data || []
-    error.value = ''
-    emit('changed')
-  } catch (e) {
-    error.value = errorMessage(e)
-  } finally {
-    loading.value = false
-  }
 }
 
 function openCreate() {
@@ -281,7 +281,8 @@ async function save() {
       })
     }
     formOpen.value = false
-    await load()
+    if (!editing.value && page.value !== 1) page.value = 1
+    else await load()
   } catch (e) {
     showFormError(e)
   } finally {
@@ -341,6 +342,4 @@ async function savePassword() {
     saving.value = false
   }
 }
-
-onMounted(load)
 </script>

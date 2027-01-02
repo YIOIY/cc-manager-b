@@ -363,7 +363,7 @@ func (n *nullInt) Scan(v any) error {
 func (a *App) remoteStatusCounts(ctx context.Context, connectionID string, scope ownershipScope) (map[string]int, error) {
 	query := `SELECT r.ext_status,COUNT(*) FROM platform_remote_accounts r`
 	args := []any{}
-	if !scope.Admin {
+	if !scope.Admin || scope.FilterOwnerID != "" {
 		query += ` JOIN accounts a ON a.id=r.account_id`
 	}
 	query += ` WHERE r.missing_since=''`
@@ -682,7 +682,7 @@ func (a *App) billModels(w http.ResponseWriter, r *http.Request) {
 	}
 	where := ` WHERE b.connection_id=? AND b.bill_date>=? AND b.bill_date<=?`
 	args := []any{connectionID, dates.StartDate, dates.EndDate}
-	if frag, ownerArgs := ownershipFrom(r).sqlAnd("a.created_by_user_id"); frag != "" {
+	if frag, ownerArgs := readScope(r).sqlAnd("a.created_by_user_id"); frag != "" {
 		where += frag
 		args = append(args, ownerArgs...)
 	}

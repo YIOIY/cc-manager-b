@@ -261,7 +261,7 @@ func (a *App) healthz(w http.ResponseWriter, r *http.Request) {
 
 func (a *App) dashboard(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	scope := ownershipFrom(r)
+	scope := readScope(r)
 	accountScope, accountArgs := scope.sqlAnd("created_by_user_id")
 	accountAliasScope, _ := scope.sqlAnd("a.created_by_user_id")
 	proxyScope, proxyArgs := scope.sqlAnd("created_by_user_id")
@@ -1314,7 +1314,7 @@ func (a *App) proxies(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) listProxies(w http.ResponseWriter, r *http.Request) {
-	scope := ownershipFrom(r)
+	scope := readScope(r)
 	query := `SELECT p.id,p.name,p.scheme,p.host,p.port,p.enabled,p.version,p.username,p.password_secret<>'',c.ok,c.latency_ms,COALESCE(c.exit_ip,''),COALESCE(c.error_code,''),COALESCE(c.checked_at,''),COALESCE(d.route_mode,'unknown'),COALESCE(d.message,''),COALESCE(p.created_by_user_id,''),COALESCE(u.nickname,''),COALESCE(u.username,'') FROM proxies p LEFT JOIN proxy_checks c ON c.id=(SELECT id FROM proxy_checks WHERE proxy_id=p.id ORDER BY checked_at DESC,rowid DESC LIMIT 1) LEFT JOIN proxy_check_details d ON d.check_id=c.id LEFT JOIN users u ON u.id=p.created_by_user_id`
 	args := []any{}
 	if frag, ownerArgs := scope.sqlAnd("p.created_by_user_id"); frag != "" {
@@ -1722,7 +1722,7 @@ func (a *App) jobs(w http.ResponseWriter, r *http.Request) {
 	f.contains("connection_id", q.Get("connection_id"))
 	f.dateRange("created_at", q.Get("created_from"), q.Get("created_to"))
 	f.keyword(q.Get("q"), "id", "account_id", "kind", "state", "connection_id")
-	if frag, args := ownershipFrom(r).jobsOwnershipSQL("account_id"); frag != "" {
+	if frag, args := readScope(r).jobsOwnershipSQL("account_id"); frag != "" {
 		f.where = append(f.where, strings.TrimPrefix(frag, " AND "))
 		f.args = append(f.args, args...)
 	}

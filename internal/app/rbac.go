@@ -87,19 +87,7 @@ func (a *App) userAccess(userID string) (access, error) {
 		if err = rows.Scan(&ref.ID, &ref.Name, &builtin, &perms); err != nil {
 			return access{}, err
 		}
-		ref.Builtin = builtin == 1
-		ac.Roles = append(ac.Roles, ref)
-		if ref.ID == roleAdminID {
-			ac.Super = true
-			continue
-		}
-		var list []string
-		_ = json.Unmarshal([]byte(perms), &list)
-		for _, p := range list {
-			if permissionIndex[Permission(p)] {
-				ac.Permissions[Permission(p)] = true
-			}
-		}
+		ac.addRole(ref, builtin, perms)
 	}
 	if ac.Roles == nil {
 		ac.Roles = []roleRef{}
@@ -320,4 +308,20 @@ func (a *App) deleteRole(w http.ResponseWriter, r *http.Request) {
 	}
 	a.auditFor(r, "role.delete", "role", id, role.Name)
 	write(w, http.StatusOK, map[string]any{"id": id, "deleted": true})
+}
+
+func (ac *access) addRole(ref roleRef, builtin int, perms string) {
+	ref.Builtin = builtin == 1
+	ac.Roles = append(ac.Roles, ref)
+	if ref.ID == roleAdminID {
+		ac.Super = true
+		return
+	}
+	var list []string
+	_ = json.Unmarshal([]byte(perms), &list)
+	for _, p := range list {
+		if permissionIndex[Permission(p)] {
+			ac.Permissions[Permission(p)] = true
+		}
+	}
 }

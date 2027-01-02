@@ -1,5 +1,6 @@
 <template>
   <PageHead eyebrow="WORKSPACE" :title="t('dashboard.title')">
+    <TeamOwnerSelect v-model="owner_user_id" :disabled="loading" @update:model-value="changeOwner" />
     <el-button :loading="loading" @click="load"><RefreshCw :size="15" />{{ t('common.refresh') }}</el-button>
   </PageHead>
   <el-alert v-if="error" :title="error" type="error" show-icon @close="error = ''" />
@@ -86,7 +87,11 @@
       @open="(row) => go({ q: row.account || row.alias })"
       @all="go({})"
     />
-    <SpendPanel :platform="dash?.platform" :hourly="insights?.hourly" @bills="router.push({ name: 'platformBills' })" />
+    <SpendPanel
+      :platform="dash?.platform"
+      :hourly="insights?.hourly"
+      @bills="router.push({ name: 'platformBills', query: ownerQuery })"
+    />
   </div>
 
   <div class="dashboard-grid">
@@ -119,7 +124,7 @@
         :delivery-counts="insights?.composition.by_delivery"
         :expiry-counts="insights?.composition.expiry"
       />
-      <RecentJobs v-if="recentJobs" :jobs="recentJobs" @all="router.push({ name: 'jobs' })" />
+      <RecentJobs v-if="recentJobs" :jobs="recentJobs" @all="router.push({ name: 'jobs', query: ownerQuery })" />
       <section class="dashboard-panel system-panel">
         <div class="dashboard-panel-head">
           <div>
@@ -192,6 +197,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { RefreshCw } from 'lucide-vue-next'
+import TeamOwnerSelect from '../components/TeamOwnerSelect.vue'
 import PageHead from '../components/PageHead.vue'
 import AttentionList from '../components/AttentionList.vue'
 import SpendPanel from '../components/SpendPanel.vue'
@@ -207,6 +213,17 @@ import { formatUsd, formatUsdCents } from '../model/money'
 
 const { t } = useI18n()
 const router = useRouter()
+const owner_user_id = ref('')
+const ownerSuffix = computed(() =>
+  owner_user_id.value ? '?owner_user_id=' + encodeURIComponent(owner_user_id.value) : '',
+)
+const ownerQuery = computed(() => (owner_user_id.value ? { f_owner_user_id: owner_user_id.value } : {}))
+function changeOwner() {
+  dash.value = undefined
+  attention.value = undefined
+  insights.value = undefined
+  void load()
+}
 const dash = ref<Dashboard>()
 const attention = ref<AttentionResponse>()
 const insights = ref<DashboardInsights>()
@@ -285,7 +302,7 @@ const webHealth = computed<SyncHealthView>(() =>
 const systemAlert = computed(() => webHealth.value.tone === 'danger' || metricsHealth.value.tone === 'danger')
 
 function go(query: Record<string, string>) {
-  router.push({ name: 'accounts', query })
+  router.push({ name: 'accounts', query: { ...query, ...ownerQuery.value } })
 }
 function openAttention(item: AttentionItem) {
   go(accountQuery(item))
@@ -295,7 +312,7 @@ function openAttention(item: AttentionItem) {
 // missing says so, and the rest of the page stays usable.
 async function loadSummary() {
   try {
-    dash.value = (await api<Dashboard>('/dashboard')).data
+    dash.value = (await api<Dashboard>('/dashboard' + ownerSuffix.value)).data
     error.value = ''
   } catch (e) {
     error.value = errorMessage(e)
@@ -304,7 +321,7 @@ async function loadSummary() {
 async function loadAttention() {
   attentionLoading.value = true
   try {
-    attention.value = (await api<AttentionResponse>('/dashboard/attention')).data
+    attention.value = (await api<AttentionResponse>('/dashboard/attention' + ownerSuffix.value)).data
     attentionFailed.value = false
   } catch {
     attentionFailed.value = true
@@ -315,7 +332,7 @@ async function loadAttention() {
 async function loadInsights() {
   insightsLoading.value = true
   try {
-    insights.value = (await api<DashboardInsights>('/dashboard/insights')).data
+    insights.value = (await api<DashboardInsights>('/dashboard/insights' + ownerSuffix.value)).data
     insightsFailed.value = false
   } catch {
     insights.value = undefined

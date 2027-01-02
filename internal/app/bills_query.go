@@ -33,7 +33,7 @@ func (a *App) queryBills(w http.ResponseWriter, r *http.Request) {
 	if !decodeBillRequest(w, r, &in) {
 		return
 	}
-	result, err := a.readBills(r.Context(), in, ownershipFrom(r))
+	result, err := a.readBills(r.Context(), in, readScope(r))
 	if err != nil {
 		billFail(w, err)
 		return
@@ -310,7 +310,7 @@ func (a *App) billAccounts(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Query().Get("include_archived") != "true" {
 		query += ` AND a.archived=0`
 	}
-	if frag, ownerArgs := ownershipFrom(r).sqlAnd("a.created_by_user_id"); frag != "" {
+	if frag, ownerArgs := readScope(r).sqlAnd("a.created_by_user_id"); frag != "" {
 		query += frag
 		args = append(args, ownerArgs...)
 	}

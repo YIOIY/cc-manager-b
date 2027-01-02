@@ -1096,6 +1096,13 @@ export default {
     subaccountsTitle: 'Sub-accounts · {username}',
   },
   subaccounts: {
+    team: 'Whole team',
+    self: 'Me',
+    total: 'Accounts',
+    linked: 'Linked',
+    active: 'Active',
+    bills: 'Bills (USD)',
+    statsHint: 'Totals include archived accounts. Linked accounts count once. Active accounts are linked, in use, unarchived and healthy. Bills include all synced model amounts for the current owner, including provisional amounts. A dash indicates no bills.',
     title: 'Sub-accounts',
     newSubaccount: 'New sub-account',
     empty: 'No sub-accounts yet',

@@ -81,6 +81,13 @@
         </div></template
       >
     </el-table>
+    <el-pagination
+      v-model:current-page="page"
+      v-model:page-size="pageSize"
+      :total="total"
+      :page-sizes="[10, 20, 50, 100]"
+      layout="total, sizes, prev, pager, next"
+    />
   </section>
 
   <el-dialog
@@ -142,21 +149,23 @@
   </el-dialog>
 
   <el-drawer
+    destroy-on-close
     v-model="subsOpen"
     :title="t('agents.subaccountsTitle', { username: subsAgent?.username || '' })"
-    size="720px"
+    size="min(1200px, 96vw)"
   >
     <SubaccountsPanel
       v-if="subsAgent"
       embedded
       :endpoint="'/agents/' + subsAgent.id + '/subaccounts'"
-      @changed="load"
+      :key="subsAgent.id"
     />
   </el-drawer>
 </template>
 
 <script setup lang="ts">
-import { onMounted, reactive, ref, watch } from 'vue'
+import { useTeamPage } from '../composables/useTeamPage'
+import { reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessageBox } from 'element-plus'
 import { MoreHorizontal, Plus, RefreshCw } from 'lucide-vue-next'
@@ -170,9 +179,7 @@ import type { User } from '../types/api'
 
 const { t } = useI18n()
 const { can } = useSession()
-const rows = ref<User[]>([])
-const loading = ref(false)
-const error = ref('')
+const { rows, loading, error, page, pageSize, total, load } = useTeamPage('/agents')
 const saving = ref(false)
 const formOpen = ref(false)
 const formError = ref('')
@@ -199,18 +206,6 @@ const newPassword = ref('')
 const subsOpen = ref(false)
 const subsAgent = ref<User | null>(null)
 const form = reactive({ username: '', nickname: '', remark: '', password: '' })
-
-async function load() {
-  loading.value = true
-  try {
-    rows.value = (await api<User[]>('/agents')).data || []
-    error.value = ''
-  } catch (e) {
-    error.value = errorMessage(e)
-  } finally {
-    loading.value = false
-  }
-}
 
 function openCreate() {
   editing.value = null
@@ -262,7 +257,8 @@ async function save() {
       })
     }
     formOpen.value = false
-    await load()
+    if (!editing.value && page.value !== 1) page.value = 1
+    else await load()
   } catch (e) {
     showFormError(e)
   } finally {
@@ -320,6 +316,4 @@ async function savePassword() {
     saving.value = false
   }
 }
-
-onMounted(load)
 </script>

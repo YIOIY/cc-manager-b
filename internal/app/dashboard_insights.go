@@ -60,7 +60,7 @@ type idleRow struct {
 
 // dashboardInsights answers GET /api/v1/dashboard/insights.
 func (a *App) dashboardInsights(w http.ResponseWriter, r *http.Request) {
-	data, err := a.dashboardInsightsData(r.Context(), time.Now(), sessionUser(r).Access.allows(PermJobsView), ownershipFrom(r))
+	data, err := a.dashboardInsightsData(r.Context(), time.Now(), sessionUser(r).Access.allows(PermJobsView), readScope(r))
 	if err != nil {
 		writeError(w, r, storageError(err, "读取概览失败"))
 		return
@@ -273,14 +273,9 @@ func (a *App) hourlyBurn(ctx context.Context, at time.Time, scope ownershipScope
 	from := first.Format(time.RFC3339)
 	ownerSQL := ""
 	args := []any{defaultUSDCNYRate, at.UTC().Format(time.RFC3339), from, from}
-	if !scope.Admin {
-		if scope.Agent {
-			ownerSQL = ` AND EXISTS(SELECT 1 FROM platform_links l JOIN accounts a ON a.id=l.account_id WHERE l.connection_id=d.connection_id AND l.upstream_id=d.upstream_id AND l.ingestion_state='accepted' AND a.agent_id=?)`
-			args = append(args, scope.AgentID)
-		} else {
-			ownerSQL = ` AND EXISTS(SELECT 1 FROM platform_links l JOIN accounts a ON a.id=l.account_id WHERE l.connection_id=d.connection_id AND l.upstream_id=d.upstream_id AND l.ingestion_state='accepted' AND a.created_by_user_id=?)`
-			args = append(args, scope.UserID)
-		}
+	if frag, ownerArgs := scope.sqlAnd("a.created_by_user_id"); frag != "" {
+		ownerSQL = ` AND EXISTS(SELECT 1 FROM platform_links l JOIN accounts a ON a.id=l.account_id WHERE l.connection_id=d.connection_id AND l.upstream_id=d.upstream_id AND l.ingestion_state='accepted'` + frag + ")"
+		args = append(args, ownerArgs...)
 	}
 	// Walk ix_usage_snapshots_delivery once per delivery: from its last
 	// snapshot before the window (the baseline) to now, already in order.

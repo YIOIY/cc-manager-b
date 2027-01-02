@@ -26,7 +26,7 @@ func (a *App) queryBillSummary(w http.ResponseWriter, r *http.Request) {
 	if !decodeBillRequest(w, r, &in) {
 		return
 	}
-	result, err := a.readBillSummary(r.Context(), in, ownershipFrom(r))
+	result, err := a.readBillSummary(r.Context(), in, readScope(r))
 	if err != nil {
 		billFail(w, err)
 		return

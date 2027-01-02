@@ -352,6 +352,10 @@ import {
   Layers3,
   ListFilter,
 } from 'lucide-vue-next'
+const props = defineProps<{ owner_user_id?: string }>()
+const ownerParam = computed(() =>
+  props.owner_user_id ? 'owner_user_id=' + encodeURIComponent(props.owner_user_id) : '',
+)
 defineEmits<{ (event: 'configure'): void; (event: 'manage-accounts'): void }>()
 
 const connections = ref<BillConnection[]>([]),
@@ -453,7 +457,7 @@ async function runQuery() {
   result.value = undefined
   page.value = 1
   try {
-    const value = await billPost<SummaryResult>('/bills/summary', {
+    const value = await billPost<SummaryResult>('/bills/summary' + (ownerParam.value ? '?' + ownerParam.value : ''), {
       connection_id: connectionId.value,
       account_ids: accountIds.value.map(Number),
       start_ds: dates.value[0],
@@ -469,7 +473,7 @@ async function runQuery() {
     if (request === sequence) loading.value = false
   }
 }
-watch(connectionId, async (conn) => {
+watch([connectionId, ownerParam], async ([conn], [previous]) => {
   const request = ++sequence
   result.value = undefined
   accounts.value = []
@@ -477,11 +481,13 @@ watch(connectionId, async (conn) => {
   error.value = ''
   loading.value = false
   page.value = 1
-  quickRange(30)
+  if (conn !== previous) quickRange(30)
   if (!conn) return
   accountsLoading.value = true
   try {
-    const value = await billGet<SummaryAccount[]>('/bills/accounts?connection_id=' + encodeURIComponent(conn))
+    const value = await billGet<SummaryAccount[]>(
+      '/bills/accounts?connection_id=' + encodeURIComponent(conn) + (ownerParam.value ? '&' + ownerParam.value : ''),
+    )
     if (!stopped && request === sequence) {
       accounts.value = value
       if (eligibleAccounts.value.length <= 100) selectAll()

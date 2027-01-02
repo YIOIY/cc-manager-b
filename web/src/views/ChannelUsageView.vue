@@ -1,4 +1,5 @@
 <template>
+  <el-alert v-if="ownerError" :title="ownerError" type="error" />
   <PageHead eyebrow="CHANNEL USAGE" :title="t('channelUsage.title')" />
   <ErrorNotice :error="notice" compact closable @close="notice = null" />
   <div class="cu-toolbar">
@@ -45,7 +46,7 @@
       :placeholder="t('channelUsage.owner')"
       @change="onOwnerChange"
     >
-      <el-option v-for="o in owners" :key="o.id" :label="ownerLabel(o)" :value="o.id" />
+      <el-option v-for="o in ownerChoices" :key="o.value" :label="o.label" :value="o.value" />
     </el-select>
     <el-button class="cu-query" type="primary" :loading="loading" :disabled="!connectionId" @click="reload"
       ><Search :size="14" />{{ t('common.query') }}</el-button
@@ -111,6 +112,7 @@
 </template>
 
 <script setup lang="ts">
+import { useTeamOwners } from '../composables/useTeamOwners'
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Download, Search } from 'lucide-vue-next'
@@ -121,7 +123,6 @@ import { useSession } from '../composables/useSession'
 import type {
   ChannelUsageAccount,
   ChannelUsageAccountsResponse,
-  ChannelUsageOwner,
   ChannelUsageResponse,
   ChannelUsageRow,
   ConnectionOption,
@@ -141,7 +142,7 @@ const range = ref<[string, string]>(defaultRange())
 const upstreamIds = ref<string[]>([])
 const ownerUserIds = ref<string[]>([])
 const accountOptions = ref<ChannelUsageAccount[]>([])
-const owners = ref<ChannelUsageOwner[]>([])
+const { ownerChoices, ownerError } = useTeamOwners()
 const data = ref<ChannelUsageResponse | null>(null)
 const loading = ref(false)
 const exporting = ref(false)
@@ -199,9 +200,6 @@ function optionLabel(a: ChannelUsageAccount) {
   const owner = a.owner_nickname || a.owner_username || t('common.none')
   return `ID ${id} · ${account} · ${owner}`
 }
-function ownerLabel(o: ChannelUsageOwner) {
-  return o.nickname || o.username || o.id
-}
 /** Drop selected accounts that no longer match the owner filter. */
 function pruneUpstreamSelection() {
   const allowed = new Set(filteredAccounts.value.map((a) => a.upstream_id))
@@ -209,11 +207,12 @@ function pruneUpstreamSelection() {
 }
 function onOwnerChange() {
   pruneUpstreamSelection()
+  data.value = null
+  reload()
 }
 async function loadAccounts() {
   if (!connectionId.value) {
     accountOptions.value = []
-    owners.value = []
     return
   }
   const res = (
@@ -222,7 +221,6 @@ async function loadAccounts() {
     )
   ).data
   accountOptions.value = res.list || []
-  owners.value = res.owners || []
   pruneUpstreamSelection()
 }
 /** Shared filters for list + Excel export (export omits pagination). */
@@ -242,17 +240,24 @@ function filterParams(includePage: boolean) {
   return params
 }
 
+let sequence = 0
 async function load() {
-  if (!connectionId.value || !range.value?.[0] || !range.value?.[1]) return
+  const request = ++sequence
+  if (!connectionId.value || !range.value?.[0] || !range.value?.[1]) {
+    loading.value = false
+    return
+  }
   loading.value = true
   notice.value = null
   try {
-    data.value = (await api<ChannelUsageResponse>('/platform-usage/channel-usage?' + filterParams(true))).data
+    const result = (await api<ChannelUsageResponse>('/platform-usage/channel-usage?' + filterParams(true))).data
+    if (request === sequence) data.value = result
   } catch (e) {
+    if (request !== sequence) return
     notice.value = e
     data.value = null
   } finally {
-    loading.value = false
+    if (request === sequence) loading.value = false
   }
 }
 
@@ -328,6 +333,8 @@ function onSize(s: number) {
   reload()
 }
 async function onConnectionChange() {
+  sequence++
+  loading.value = false
   upstreamIds.value = []
   ownerUserIds.value = []
   data.value = null

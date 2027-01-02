@@ -20,10 +20,11 @@ const (
 // admin-only. Mutations require ownership, except admins may mutate unowned
 // rows. Admins reassign ownership via /assign without needing canMutate.
 type ownershipScope struct {
-	Admin   bool
-	Agent   bool
-	UserID  string
-	AgentID string
+	Admin         bool
+	Agent         bool
+	UserID        string
+	AgentID       string
+	FilterOwnerID string
 }
 
 func ownershipFrom(r *http.Request) ownershipScope {
@@ -34,6 +35,15 @@ func ownershipFrom(r *http.Request) ownershipScope {
 		UserID:  u.ID,
 		AgentID: u.AgentID,
 	}
+}
+
+// readScope only narrows list and summary queries. It never changes the actor.
+func readScope(r *http.Request) ownershipScope {
+	s := ownershipFrom(r)
+	if s.Admin || s.Agent {
+		s.FilterOwnerID = strings.TrimSpace(r.URL.Query().Get("owner_user_id"))
+	}
+	return s
 }
 
 func (s ownershipScope) canView(createdBy, agentID string) bool {
@@ -71,27 +81,29 @@ func (s ownershipScope) filterOwner(f *listFilter, createdByCol string) {
 	f.args = append(f.args, s.UserID)
 }
 
-// sqlAnd returns " AND col=?" args for non-admins, or empty for admins.
-// Agents are filtered by the matching agent_id column.
 func (s ownershipScope) sqlAnd(column string) (string, []any) {
-	if s.Admin {
-		return "", nil
+	var clause string
+	var args []any
+	if !s.Admin {
+		if !s.Agent {
+			return " AND " + column + "=?", []any{s.UserID}
+		}
+		clause = " AND " + agentColumn(column) + "=?"
+		args = append(args, s.AgentID)
 	}
-	if s.Agent {
-		return " AND " + agentColumn(column) + "=?", []any{s.AgentID}
+	if s.FilterOwnerID != "" {
+		clause += " AND " + column + "=?"
+		args = append(args, s.FilterOwnerID)
 	}
-	return " AND " + column + "=?", []any{s.UserID}
+	return clause, args
 }
 
-// accountOwnerSQL limits rows joined through an account id.
 func (s ownershipScope) accountOwnerSQL(accountColumn string) (string, []any) {
-	if s.Admin {
+	clause, args := s.sqlAnd("created_by_user_id")
+	if clause == "" {
 		return "", nil
 	}
-	if s.Agent {
-		return " AND " + accountColumn + ` IN (SELECT id FROM accounts WHERE agent_id=?)`, []any{s.AgentID}
-	}
-	return " AND " + accountColumn + ` IN (SELECT id FROM accounts WHERE created_by_user_id=?)`, []any{s.UserID}
+	return " AND " + accountColumn + " IN (SELECT id FROM accounts WHERE 1=1" + clause + ")", args
 }
 
 func (a *App) resourceOwner(ctx context.Context, table, id string) (createdBy, agentID string, err error) {

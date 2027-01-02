@@ -35,13 +35,16 @@
           :id="'filter-' + field.key"
           :model-value="draftConditions[field.key] ?? ''"
           clearable
-          :placeholder="t('list.panel.allField', { field: t(field.label) })"
+          :filterable="field.key === 'owner_user_id'"
+          :placeholder="
+            field.key === 'owner_user_id' ? t('subaccounts.team') : t('list.panel.allField', { field: t(field.label) })
+          "
           @update:model-value="set(field.key, $event)"
         >
           <el-option
             v-for="option in field.options"
             :key="option.value"
-            :label="optionLabel(option)"
+            :label="optionLabel(option, field)"
             :value="option.value"
           />
         </el-select>
@@ -121,7 +124,8 @@ const emit = defineEmits<{
   removeCondition: [key: string]
 }>()
 
-function optionLabel(option: Choice) {
+function optionLabel(option: Choice, field: FilterField) {
+  if (field.key === 'owner_user_id') return option.label
   return option.value === option.label ? option.value : t(option.label)
 }
 
@@ -135,7 +139,7 @@ function numberValue(key: string): number | undefined {
 function conditionLabel(field: FilterField) {
   const value = props.conditions[field.key]
   const option = field.options?.find((o) => o.value === value)
-  if (option) return optionLabel(option)
+  if (option) return optionLabel(option, field)
   return value
 }
 </script>

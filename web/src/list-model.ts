@@ -131,6 +131,14 @@ const platformStatusOptions: Choice[] = platformStatusValues.map((value) => ({
   value,
   label: `list.platformStatus.${value}`,
 }))
+const ownerFilter: FilterField = {
+  key: 'owner_user_id',
+  label: 'list.filters.owner',
+  field: 'created_by_user_id',
+  type: 'select',
+  adminOnly: true,
+  options: [],
+}
 export const listConfigs: Record<string, ListConfig> = {
   accounts: {
     name: 'list.configs.accounts.name',
@@ -149,14 +157,7 @@ export const listConfigs: Record<string, ListConfig> = {
     ],
     placeholder: 'list.configs.accounts.placeholder',
     filters: [
-      {
-        key: 'owner_user_id',
-        label: 'list.filters.owner',
-        field: 'created_by_user_id',
-        type: 'select',
-        adminOnly: true,
-        options: [],
-      },
+      ownerFilter,
       {
         key: 'vendor',
         label: 'list.filters.vendor',
@@ -246,6 +247,7 @@ export const listConfigs: Record<string, ListConfig> = {
     search: ['name', 'id', 'host', 'port', 'scheme'],
     placeholder: 'list.configs.proxies.placeholder',
     filters: [
+      ownerFilter,
       {
         key: 'scheme',
         label: 'list.filters.scheme',
@@ -271,6 +273,7 @@ export const listConfigs: Record<string, ListConfig> = {
     search: ['id', 'account_id', 'kind', 'state'],
     placeholder: 'list.configs.jobs.placeholder',
     filters: [
+      ownerFilter,
       {
         key: 'state',
         label: 'list.filters.state',
@@ -337,6 +340,7 @@ export const listConfigs: Record<string, ListConfig> = {
     search: ['id', 'action', 'resource_type', 'resource_id'],
     placeholder: 'list.configs.audit.placeholder',
     filters: [
+      ownerFilter,
       { key: 'action', label: 'list.filters.actionContains', field: 'action', type: 'text' },
       { key: 'resource_type', label: 'list.filters.resourceTypeContains', field: 'resource_type', type: 'text' },
       { key: 'resource_id', label: 'list.filters.resourceIdContains', field: 'resource_id', type: 'text' },

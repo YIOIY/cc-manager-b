@@ -120,7 +120,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RefreshCw } from 'lucide-vue-next'
 import { api, ApiError, errorMessage } from '../api'
@@ -152,7 +152,18 @@ function defaultRange(): [string, string] {
   const start = new Date(end.getTime() - 6 * 24 * 60 * 60 * 1000)
   return [dayString(start), dayString(end)]
 }
+const props = defineProps<{ owner_user_id?: string }>()
+let sequence = 0
+watch(
+  () => props.owner_user_id,
+  () => {
+    accountId.value = ''
+    data.value = null
+    reload()
+  },
+)
 async function load() {
+  const request = ++sequence
   if (!connectionId.value) return
   loading.value = true
   notice.value = null
@@ -164,16 +175,19 @@ async function load() {
       page: String(page.value),
       page_size: String(pageSize.value),
     })
+    if (props.owner_user_id) params.set('owner_user_id', props.owner_user_id)
     if (accountId.value) params.set('account_ids', accountId.value)
     const res = (await api<BillModelsResponse>('/platform-usage/bills/models?' + params)).data
+    if (request !== sequence) return
     data.value = {
       ...res,
       list: res.list.map((r) => ({ ...r, rowKey: r.upstream_id + '/' + r.bill_date + '/' + r.model_name })) as never,
     }
   } catch (e) {
+    if (request !== sequence) return
     notice.value = e
   } finally {
-    loading.value = false
+    if (request === sequence) loading.value = false
   }
 }
 function reload() {

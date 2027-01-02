@@ -172,7 +172,7 @@ WHERE l.ingestion_state='accepted' AND a.archived=0`+ownerSQL+` ORDER BY a.accou
 
 // dashboardAttention answers GET /api/v1/dashboard/attention.
 func (a *App) dashboardAttention(w http.ResponseWriter, r *http.Request) {
-	items, counts, err := a.attentionItems(r.Context(), time.Now(), ownershipFrom(r))
+	items, counts, err := a.attentionItems(r.Context(), time.Now(), readScope(r))
 	if err != nil {
 		writeError(w, r, storageError(err, "读取待处理账号失败"))
 		return

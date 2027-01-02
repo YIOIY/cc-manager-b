@@ -311,7 +311,7 @@ func (a *App) persistOnboard(r *http.Request, req *onboardInput) (resp map[strin
 			return resp, true, e
 		}
 	}
-	version, err := a.writeOnboardAccount(r.Context(), tx, req, accountID, stamp, sealedAuth, sessionUser(r).ID)
+	version, err := a.writeOnboardAccount(r.Context(), tx, req, accountID, stamp, sealedAuth, sessionUser(r))
 	if err != nil {
 		return nil, false, err
 	}
@@ -351,7 +351,7 @@ func replayOnboard(tx *sql.Tx, key, payloadHash string) (map[string]any, bool, e
 
 // writeOnboardAccount inserts a new account or bumps an existing one after
 // the delivery, archive and version guards; it returns the new version.
-func (a *App) writeOnboardAccount(ctx context.Context, tx *sql.Tx, req *onboardInput, accountID, stamp, sealedAuth, createdByUserID string) (int, error) {
+func (a *App) writeOnboardAccount(ctx context.Context, tx *sql.Tx, req *onboardInput, accountID, stamp, sealedAuth string, creator sessionUserInfo) (int, error) {
 	in := req.in
 	metadataJSON, _ := json.Marshal(pickMetadata(in))
 	vendor := vendorOf(in)
@@ -364,9 +364,7 @@ func (a *App) writeOnboardAccount(ctx context.Context, tx *sql.Tx, req *onboardI
 		if e := checkProxySharing(ctx, tx, req.proxyID, accountID, vendor); e != nil {
 			return 0, e
 		}
-		agentID := ""
-		_ = tx.QueryRow(`SELECT COALESCE(agent_id,'') FROM users WHERE id=?`, createdByUserID).Scan(&agentID)
-		if _, err := tx.Exec(`INSERT INTO accounts(id,account,vendor,plan,register_location,register_time,plan_start_time,plan_end_time,proxy_id,metadata_json,credentials_json,created_at,updated_at,created_by_user_id,agent_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, accountID, req.account, vendor, req.plan, str(in, "register_location"), str(in, "register_time"), str(in, "plan_start_time"), str(in, "plan_end_time"), req.proxyID, string(metadataJSON), sealedAuth, stamp, stamp, createdByUserID, agentID); err != nil {
+		if _, err := tx.Exec(`INSERT INTO accounts(id,account,vendor,plan,register_location,register_time,plan_start_time,plan_end_time,proxy_id,metadata_json,credentials_json,created_at,updated_at,created_by_user_id,agent_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, accountID, req.account, vendor, req.plan, str(in, "register_location"), str(in, "register_time"), str(in, "plan_start_time"), str(in, "plan_end_time"), req.proxyID, string(metadataJSON), sealedAuth, stamp, stamp, creator.ID, creator.AgentID); err != nil {
 			return 0, dbStepConflict(err, "ACCOUNT_EXISTS", "账号已存在，请在账号详情查看上号状态", "账号保存失败")
 		}
 		return 1, nil

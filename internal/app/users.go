@@ -55,6 +55,10 @@ func normalizeNickname(raw string) (string, string) {
 
 func (a *App) userPublic(u userRecord) map[string]any {
 	ac, _ := a.userAccess(u.ID)
+	return publicUser(u, ac)
+}
+
+func publicUser(u userRecord, ac access) map[string]any {
 	return map[string]any{"id": u.ID, "username": u.Username, "nickname": u.Nickname, "remark": u.Remark, "enabled": u.Enabled, "can_onboard": u.CanOnboard, "daily_onboard_limit": u.DailyOnboardLimit, "version": u.Version, "created_at": u.CreatedAt, "updated_at": u.UpdatedAt, "last_login_at": u.LastLogin, "kind": u.Kind, "agent_id": u.AgentID, "roles": ac.Roles, "permissions": ac.list(), "is_admin": ac.Super}
 }
 
@@ -137,6 +141,9 @@ func (a *App) userLoginAllowed(u userRecord) bool {
 	if !u.Enabled {
 		return false
 	}
+	if u.Kind == kindAgent {
+		return u.ID != "" && u.AgentID == u.ID
+	}
 	if u.Kind != kindSubaccount {
 		return true
 	}
@@ -144,7 +151,7 @@ func (a *App) userLoginAllowed(u userRecord) bool {
 		return false
 	}
 	agent, err := a.userByID(u.AgentID)
-	return err == nil && agent.Kind == kindAgent && agent.Enabled
+	return err == nil && agent.Kind == kindAgent && agent.AgentID == agent.ID && agent.Enabled
 }
 
 // ResetPassword sets a new password for username, re-enables the account and

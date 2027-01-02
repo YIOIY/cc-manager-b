@@ -107,6 +107,9 @@ export interface User {
   kind?: 'platform' | 'agent' | 'subaccount'
   agent_id?: string
   subaccount_count?: number
+  linked_count?: number
+  active_count?: number
+  bill_usd?: string | null
   account_count?: number
 }
 
